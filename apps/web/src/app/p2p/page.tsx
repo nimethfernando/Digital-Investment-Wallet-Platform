@@ -94,30 +94,30 @@ export interface P2PCorridorConfig {
 
 export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
   {
-    id: 'lk',
-    countryCode: 'LK',
-    countryName: 'Sri Lanka',
-    flag: '🇱🇰',
-    primaryCurrency: 'LKR',
-    supportedCurrencies: ['LKR', 'USD'],
-    allowedPaymentMethods: ['Commercial Bank CEFTS', 'Sampath Bank Vishwa', 'BOC / HNB', 'Bank Transfer'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD'],
-    priorityDeskEnabled: false,
-    enabled: true,
-  },
-  {
     id: 'in',
     countryCode: 'IN',
     countryName: 'India',
     flag: '🇮🇳',
     primaryCurrency: 'INR',
-    supportedCurrencies: ['INR', 'USD'],
+    supportedCurrencies: ['INR'],
     allowedPaymentMethods: ['UPI', 'IMPS', 'Bank Transfer', 'Paytm', 'PhonePe', 'Google Pay (GPay)'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: true,
     enabled: true,
+  },
+  {
+    id: 'lk',
+    countryCode: 'LK',
+    countryName: 'Sri Lanka',
+    flag: '🇱🇰',
+    primaryCurrency: 'LKR',
+    supportedCurrencies: ['LKR'],
+    allowedPaymentMethods: ['Commercial Bank CEFTS', 'Sampath Bank Vishwa', 'BOC / HNB', 'Bank Transfer'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
+    priorityDeskEnabled: false,
+    enabled: false,
   },
   {
     id: 'ae',
@@ -125,12 +125,12 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'United Arab Emirates',
     flag: '🇦🇪',
     primaryCurrency: 'AED',
-    supportedCurrencies: ['AED', 'USD'],
+    supportedCurrencies: ['AED'],
     allowedPaymentMethods: ['AED Bank Transfer', 'FAB i-Save', 'ADCB Hayyak'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'ge',
@@ -138,12 +138,12 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'Georgia',
     flag: '🇬🇪',
     primaryCurrency: 'GEL',
-    supportedCurrencies: ['GEL', 'USD', 'EUR'],
+    supportedCurrencies: ['GEL'],
     allowedPaymentMethods: ['Bank of Georgia', 'TBC Bank', 'Liberty Bank'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD', 'EUR'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'eu',
@@ -151,12 +151,12 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'European Union',
     flag: '🇪🇺',
     primaryCurrency: 'EUR',
-    supportedCurrencies: ['EUR', 'USD'],
+    supportedCurrencies: ['EUR'],
     allowedPaymentMethods: ['SEPA Instant', 'Revolut', 'Wise', 'N26 Transfer'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'us',
@@ -169,7 +169,7 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     crossBorderAllowed: false,
     crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'gb',
@@ -177,12 +177,12 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'United Kingdom',
     flag: '🇬🇧',
     primaryCurrency: 'GBP',
-    supportedCurrencies: ['GBP', 'EUR', 'USD'],
+    supportedCurrencies: ['GBP'],
     allowedPaymentMethods: ['Faster Payments (UK)', 'Revolut', 'Monzo', 'Bank Transfer'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['EUR', 'USD'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
 ];
 
@@ -705,9 +705,9 @@ function P2PPageContent() {
   const SAVED_CURRENCY_KEY = 'avora_p2p_saved_currency';
   const SAVED_COUNTRY_KEY = 'avora_p2p_saved_country_id';
 
-  // Express State
+  // Express State (Default to INR / India where Avora P2P is active)
   const [expressSide, setExpressSide] = useState<'BUY' | 'SELL'>('BUY');
-  const [expressCurrency, setExpressCurrency] = useState<string>('USD');
+  const [expressCurrency, setExpressCurrency] = useState<string>('INR');
   const [expressCrypto, setExpressCrypto] = useState<string>('USDT');
   const [expressAmount, setExpressAmount] = useState<string>('');
   const [expressInputMode, setExpressInputMode] = useState<'FIAT' | 'CRYPTO'>('FIAT');
@@ -830,8 +830,8 @@ function P2PPageContent() {
     return corridors.filter((c) => c.enabled);
   }, [corridors]);
 
-  // P2P Market State & Search Filters (Default to USD / United States)
-  const defaultCountry = COUNTRIES.find((c) => c.currency === 'USD') || COUNTRIES[5] || COUNTRIES[0];
+  // P2P Market State & Search Filters (Default to India / INR where Avora P2P is active)
+  const defaultCountry = COUNTRIES.find((c) => c.currency === 'INR') || COUNTRIES[0];
   const [marketSide, setMarketSide] = useState<'BUY' | 'SELL'>('BUY');
   const [selectedCountry, setSelectedCountry] = useState<CountryRail>(defaultCountry);
 
@@ -916,32 +916,36 @@ function P2PPageContent() {
     };
   }, []);
 
-  const availableCountries = useMemo(() => {
-    const list = activeCorridors.map((c) => ({
-      id: c.id,
-      name: c.countryName,
-      code: c.countryCode,
-      flag: c.flag,
-      currency: c.primaryCurrency,
-      methods: c.allowedPaymentMethods,
-    }));
-    return list.filter((c) => {
-      const curDisabled = featureMap[`CURRENCY_${c.currency}`]?.enabled === false;
-      const p2pDisabled = featureMap[`P2P_CURRENCY_${c.currency}`]?.enabled === false;
-      const countryDisabled = featureMap[`COUNTRY_${c.code}`]?.enabled === false;
-      return !curDisabled && !p2pDisabled && !countryDisabled;
+  const allCountries = useMemo(() => {
+    return corridors.map((c) => {
+      const curDisabled = featureMap[`CURRENCY_${c.primaryCurrency}`]?.enabled === false;
+      const p2pDisabled = featureMap[`P2P_CURRENCY_${c.primaryCurrency}`]?.enabled === false;
+      const countryDisabled = featureMap[`COUNTRY_${c.countryCode}`]?.enabled === false;
+      const isEnabled = Boolean(c.enabled) && !curDisabled && !p2pDisabled && !countryDisabled;
+      return {
+        id: c.id,
+        name: c.countryName,
+        code: c.countryCode,
+        flag: c.flag,
+        currency: c.primaryCurrency,
+        methods: c.allowedPaymentMethods,
+        enabled: isEnabled,
+        priorityDeskEnabled: Boolean(c.priorityDeskEnabled) && isEnabled,
+      };
     });
-  }, [activeCorridors, featureMap]);
+  }, [corridors, featureMap]);
 
-  // Fallback selectedCountry if current selection is disabled
-  useEffect(() => {
-    if (availableCountries.length > 0) {
-      const exists = availableCountries.some((c) => c.id === selectedCountry?.id);
-      if (!exists) {
-        setSelectedCountry(availableCountries[0]);
-      }
-    }
-  }, [availableCountries, selectedCountry]);
+  const availableCountries = useMemo(() => {
+    return allCountries.filter((c) => c.enabled);
+  }, [allCountries]);
+
+  const selectedCorridorConfig = useMemo(() => {
+    return allCountries.find(
+      (c) => c.id === selectedCountry?.id || c.code === selectedCountry?.code || c.currency === selectedCountry?.currency
+    );
+  }, [allCountries, selectedCountry]);
+
+  const isSelectedCountryP2PAvailable = Boolean(selectedCorridorConfig?.enabled);
 
   // Fallback expressCurrency if current selection is disabled
   useEffect(() => {
@@ -1053,19 +1057,19 @@ function P2PPageContent() {
 
   const effectiveP2pDeposit = Number(merchantStatus?.depositRequired ?? p2pPlatformDeposit ?? 50);
 
-  // Post Ad Form State
+  // Post Ad Form State (Default to India / INR where P2P is active)
   const [newAdSide, setNewAdSide] = useState<'BUY' | 'SELL'>('SELL');
   const [newAdCrypto, setNewAdCrypto] = useState<'USDT' | 'USDC' | 'BTC' | 'ETH'>('USDT');
-  const [newAdCountryCode, setNewAdCountryCode] = useState('LK');
-  const [newAdCountryName, setNewAdCountryName] = useState('Sri Lanka');
-  const [newAdCurrency, setNewAdCurrency] = useState('LKR');
-  const [newAdPrice, setNewAdPrice] = useState('332.68');
+  const [newAdCountryCode, setNewAdCountryCode] = useState('IN');
+  const [newAdCountryName, setNewAdCountryName] = useState('India');
+  const [newAdCurrency, setNewAdCurrency] = useState('INR');
+  const [newAdPrice, setNewAdPrice] = useState('93.96');
   const [newAdPriceType, setNewAdPriceType] = useState<'FIXED' | 'FLOATING'>('FIXED');
   const [newAdFloatingMargin, setNewAdFloatingMargin] = useState<string>('0.5');
   const [newAdAmount, setNewAdAmount] = useState('1000');
   const [newAdMinLimit, setNewAdMinLimit] = useState('');
   const [newAdMaxLimit, setNewAdMaxLimit] = useState('');
-  const [newAdMethods, setNewAdMethods] = useState<string[]>(['Commercial Bank CEFTS', 'Bank Transfer']);
+  const [newAdMethods, setNewAdMethods] = useState<string[]>(['UPI', 'IMPS', 'Bank Transfer']);
   const [newAdTerms, setNewAdTerms] = useState('Instant domestic bank transfer. 15-minute fast escrow release.');
   const [newAdPaymentDetails, setNewAdPaymentDetails] = useState('');
   const [newAdLocationCity, setNewAdLocationCity] = useState('');
@@ -1592,6 +1596,7 @@ function P2PPageContent() {
   const displayedOffers: P2POfferItem[] = (() => {
     const cur = selectedCountry.currency;
     const isCurPaused =
+      !isSelectedCountryP2PAvailable ||
       featureMap[`CURRENCY_${cur}`]?.enabled === false ||
       featureMap[`P2P_CURRENCY_${cur}`]?.enabled === false ||
       featureMap[`COUNTRY_${selectedCountry.code}`]?.enabled === false;
@@ -3230,7 +3235,7 @@ function P2PPageContent() {
 
             {/* Currency Rail Selector Pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
-              {availableCountries.map((c) => {
+              {allCountries.map((c) => {
                 const active = selectedCountry.id === c.id;
                 return (
                   <button
@@ -3239,11 +3244,20 @@ function P2PPageContent() {
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
                       active
                         ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-sm'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        : c.enabled
+                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white border border-emerald-500/30'
+                        : 'bg-slate-100/60 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
                     }`}
                   >
                     <span>{c.flag}</span>
                     <span>{c.currency}</span>
+                    {c.enabled ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="P2P Active" />
+                    ) : (
+                      <span className="text-[9px] px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400 font-semibold">
+                        N/A
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -3533,7 +3547,8 @@ function P2PPageContent() {
               </div>
             ) : displayedOffers.length === 0 ? (
               <div className="py-16 px-4 text-center space-y-3">
-                {featureMap[`P2P_CURRENCY_${selectedCountry.currency}`]?.enabled === false ||
+                {!isSelectedCountryP2PAvailable ||
+                featureMap[`P2P_CURRENCY_${selectedCountry.currency}`]?.enabled === false ||
                 featureMap[`CURRENCY_${selectedCountry.currency}`]?.enabled === false ||
                 featureMap[`COUNTRY_${selectedCountry.code}`]?.enabled === false ? (
                   <>
@@ -3541,11 +3556,22 @@ function P2PPageContent() {
                       ⚠️
                     </div>
                     <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                      P2P Trading in {selectedCountry.name} ({selectedCountry.currency}) is Currently Paused
+                      P2P is Not Available in {selectedCountry.name} ({selectedCountry.currency})
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                      Platform Administration has temporarily paused or restricted this regional corridor for regulatory compliance or local payment rail maintenance. Please switch to an active corridor above.
+                      Avora P2P Trading is currently available for enabled country corridors ({availableCountries.map((c) => `${c.name} (${c.currency})`).join(', ') || 'India (INR)'}). This corridor has not been enabled by Platform Administration yet.
                     </p>
+                    {availableCountries.length > 0 && (
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectCountry(availableCountries[0])}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer shadow-sm"
+                        >
+                          Switch to {availableCountries[0].flag} {availableCountries[0].name} ({availableCountries[0].currency})
+                        </button>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -3555,24 +3581,24 @@ function P2PPageContent() {
                     <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                       Clear the payment method filter or be the first to publish an advertisement in this currency.
                     </p>
+                    <div className="flex items-center justify-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setMarketPaymentFilter('ALL')}
+                        className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                      >
+                        Show All Methods
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('post-ad')}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Post an Advertisement
+                      </button>
+                    </div>
                   </>
                 )}
-                <div className="flex items-center justify-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setMarketPaymentFilter('ALL')}
-                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
-                  >
-                    Show All Methods
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('post-ad')}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
-                  >
-                    Post an Advertisement
-                  </button>
-                </div>
               </div>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800">

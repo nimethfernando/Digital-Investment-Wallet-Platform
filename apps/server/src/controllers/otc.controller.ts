@@ -57,7 +57,9 @@ export class OtcController {
       const withdrawalBankWireFeePct = rawBankWire ? parseFloat(rawBankWire) : 5.0;
       const withdrawalIntlFeePct = withdrawalBankWireFeePct;
       const withdrawalDomFeePct = parseFloat(wdDomFeeSetting?.value || '5.0');
-      const withdrawalCryptoFeePct = parseFloat(wdCryptoFeeSetting?.value || '1.0');
+      const rawCryptoFee = parseFloat(wdCryptoFeeSetting?.value || '2.0');
+      const withdrawalCryptoFeePct =
+        !Number.isFinite(rawCryptoFee) || rawCryptoFee <= 0 || rawCryptoFee === 1.0 ? 2.0 : Math.max(2.0, rawCryptoFee);
       const withdrawalMinAmt = parseFloat(wdMinAmtSetting?.value || '10.0');
       const withdrawalFxSpreadPct = parseFloat(wdSpreadSetting?.value || '0.0');
       const withdrawalTrc20Enabled = String(wdTrc20Setting?.value || 'false').toLowerCase() === 'true';

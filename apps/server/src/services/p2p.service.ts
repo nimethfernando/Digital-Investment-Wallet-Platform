@@ -55,10 +55,10 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'India',
     flag: '🇮🇳',
     primaryCurrency: 'INR',
-    supportedCurrencies: ['INR', 'USD'],
+    supportedCurrencies: ['INR'],
     allowedPaymentMethods: ['UPI', 'IMPS', 'Bank Transfer', 'Paytm', 'PhonePe', 'Google Pay (GPay)'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: true,
     enabled: true,
   },
@@ -68,12 +68,12 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'Sri Lanka',
     flag: '🇱🇰',
     primaryCurrency: 'LKR',
-    supportedCurrencies: ['LKR', 'USD'],
+    supportedCurrencies: ['LKR'],
     allowedPaymentMethods: ['Commercial Bank CEFTS', 'Sampath Bank Vishwa', 'BOC / HNB', 'Bank Transfer'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'ae',
@@ -81,12 +81,12 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'United Arab Emirates',
     flag: '🇦🇪',
     primaryCurrency: 'AED',
-    supportedCurrencies: ['AED', 'USD'],
+    supportedCurrencies: ['AED'],
     allowedPaymentMethods: ['AED Bank Transfer', 'FAB i-Save', 'ADCB Hayyak'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'ge',
@@ -94,12 +94,12 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'Georgia',
     flag: '🇬🇪',
     primaryCurrency: 'GEL',
-    supportedCurrencies: ['GEL', 'USD', 'EUR'],
+    supportedCurrencies: ['GEL'],
     allowedPaymentMethods: ['Bank of Georgia', 'TBC Bank', 'Liberty Bank'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD', 'EUR'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'eu',
@@ -107,12 +107,12 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'European Union',
     flag: '🇪🇺',
     primaryCurrency: 'EUR',
-    supportedCurrencies: ['EUR', 'USD'],
+    supportedCurrencies: ['EUR'],
     allowedPaymentMethods: ['SEPA Instant', 'Revolut', 'Wise', 'N26 Transfer'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['USD'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'us',
@@ -125,7 +125,7 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     crossBorderAllowed: false,
     crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'gb',
@@ -133,16 +133,17 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
     countryName: 'United Kingdom',
     flag: '🇬🇧',
     primaryCurrency: 'GBP',
-    supportedCurrencies: ['GBP', 'EUR', 'USD'],
+    supportedCurrencies: ['GBP'],
     allowedPaymentMethods: ['Faster Payments (UK)', 'Revolut', 'Monzo', 'Bank Transfer'],
-    crossBorderAllowed: true,
-    crossBorderCurrencies: ['EUR', 'USD'],
+    crossBorderAllowed: false,
+    crossBorderCurrencies: [],
     priorityDeskEnabled: false,
-    enabled: true,
+    enabled: false,
   },
 ];
 
 export const P2P_CORRIDORS_CONFIG_KEY = 'p2p_corridors_config';
+export const P2P_CORRIDORS_INDIA_ONLY_MIGRATION_KEY = 'p2p_corridors_india_only_v1';
 
 export class P2PService {
   private schemaAndOffersEnsured = false;
@@ -151,12 +152,43 @@ export class P2PService {
 
   /**
    * Retrieves active P2P Market Corridors (Country -> Supported Currencies -> Payment Rails)
+   * Defaults to India (IN / INR) enabled with Avora Priority P2P Desk; all other countries disabled unless explicitly enabled by Admin.
    */
   async getCorridorConfigs(): Promise<P2PCorridorConfig[]> {
     try {
-      const setting = await prisma.cmsSetting.findUnique({
-        where: { key: P2P_CORRIDORS_CONFIG_KEY },
-      });
+      const [setting, migratedFlag] = await Promise.all([
+        prisma.cmsSetting.findUnique({ where: { key: P2P_CORRIDORS_CONFIG_KEY } }),
+        prisma.cmsSetting.findUnique({ where: { key: P2P_CORRIDORS_INDIA_ONLY_MIGRATION_KEY } }),
+      ]);
+
+      if (!migratedFlag || migratedFlag.value !== 'true') {
+        await prisma.cmsSetting.upsert({
+          where: { key: P2P_CORRIDORS_CONFIG_KEY },
+          update: {
+            value: JSON.stringify(DEFAULT_P2P_CORRIDORS),
+            description: 'P2P Country, Currencies, and Payment Rails Corridor Configuration',
+            group: 'P2P',
+          },
+          create: {
+            key: P2P_CORRIDORS_CONFIG_KEY,
+            value: JSON.stringify(DEFAULT_P2P_CORRIDORS),
+            description: 'P2P Country, Currencies, and Payment Rails Corridor Configuration',
+            group: 'P2P',
+          },
+        });
+        await prisma.cmsSetting.upsert({
+          where: { key: P2P_CORRIDORS_INDIA_ONLY_MIGRATION_KEY },
+          update: { value: 'true', group: 'P2P' },
+          create: {
+            key: P2P_CORRIDORS_INDIA_ONLY_MIGRATION_KEY,
+            value: 'true',
+            description: 'Enforces India-only default P2P availability baseline',
+            group: 'P2P',
+          },
+        });
+        return DEFAULT_P2P_CORRIDORS;
+      }
+
       if (setting?.value) {
         const parsed = JSON.parse(setting.value);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -1249,11 +1281,20 @@ export class P2PService {
     ];
 
     for (const d of defaults) {
+      const isDefaultEnabledCorridor = d.fiatCurrency === 'INR';
       await prisma.p2POffer
         .upsert({
           where: { offerCode: d.offerCode },
-          update: { status: P2POfferStatus.OPEN, userId: d.userId, price: d.price, minLimit: d.minLimit },
-          create: d,
+          update: {
+            status: isDefaultEnabledCorridor ? P2POfferStatus.OPEN : P2POfferStatus.PAUSED,
+            userId: d.userId,
+            price: d.price,
+            minLimit: d.minLimit,
+          },
+          create: {
+            ...d,
+            status: isDefaultEnabledCorridor ? P2POfferStatus.OPEN : P2POfferStatus.PAUSED,
+          },
         })
         .catch(() => {});
     }
@@ -1292,6 +1333,18 @@ export class P2PService {
             paymentMethod: paymentMethodArg,
           };
 
+    const corridors = await this.getCorridorConfigs();
+    const enabledCorridors = corridors.filter((c) => c.enabled);
+    const enabledPrimaryCurrencies = new Set(
+      enabledCorridors.map((c) => String(c.primaryCurrency || '').toUpperCase()).filter(Boolean)
+    );
+    const priorityDeskCurrencies = new Set(
+      enabledCorridors
+        .filter((c) => c.priorityDeskEnabled)
+        .map((c) => String(c.primaryCurrency || '').toUpperCase())
+        .filter(Boolean)
+    );
+
     const where: any = {
       status: P2POfferStatus.OPEN,
       user: { status: 'ACTIVE', p2pBlocked: false },
@@ -1301,7 +1354,14 @@ export class P2PService {
       where.cryptoCurrency = filters.cryptoCurrency.toUpperCase();
     }
     if (filters.fiatCurrency && filters.fiatCurrency.toUpperCase() !== 'ALL') {
-      where.fiatCurrency = filters.fiatCurrency.toUpperCase();
+      const reqFiat = filters.fiatCurrency.toUpperCase();
+      // Strictly enforce country-based corridor availability: return empty if country/corridor is not enabled
+      if (!enabledPrimaryCurrencies.has(reqFiat)) {
+        return [];
+      }
+      where.fiatCurrency = reqFiat;
+    } else {
+      where.fiatCurrency = { in: Array.from(enabledPrimaryCurrencies) };
     }
 
     const offers = await prisma.p2POffer.findMany({
@@ -1338,9 +1398,11 @@ export class P2PService {
       );
       const isActiveSponsored = Boolean(o.isSponsored && o.promotedUntil && new Date(o.promotedUntil) > now);
       const activeTierSpec = isActiveSponsored && o.promotionTier ? P2P_PROMOTION_TIERS[o.promotionTier] : undefined;
+      const offerFiatUpper = (o.fiatCurrency || '').toUpperCase();
       const isPriorityDesk =
         (o.user.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(o.user.email)) &&
-        (o.fiatCurrency || '').toUpperCase() === 'INR';
+        offerFiatUpper === 'INR' &&
+        priorityDeskCurrencies.has(offerFiatUpper);
       const traderName = isPriorityDesk
         ? 'Avora Priority P2P Desk'
         : `${o.user.firstName || 'Avora'} ${o.user.lastName || 'Trader'}`.trim();
@@ -2299,6 +2361,21 @@ export class P2PService {
     }
     if (offer.user.status !== 'ACTIVE' || offer.user.p2pBlocked) {
       throw new Error('This trader is currently unavailable on the P2P desk');
+    }
+
+    // Strict Country / Corridor Availability Enforcement
+    const corridorsForOrder = await this.getCorridorConfigs();
+    const offerFiatUpper = String(offer.fiatCurrency || '').toUpperCase();
+    const activeCorridorForOrder = corridorsForOrder.find(
+      (c) => c.enabled && String(c.primaryCurrency || '').toUpperCase() === offerFiatUpper
+    );
+    if (!activeCorridorForOrder) {
+      const err: any = new Error(
+        `P2P Not Available: P2P trading is not currently available for the ${offerFiatUpper} market corridor. Only explicitly enabled country corridors (such as India / INR) are open for P2P trading.`
+      );
+      err.status = 403;
+      err.code = 'P2P_COUNTRY_NOT_AVAILABLE';
+      throw err;
     }
 
     await featureControlService.assertP2pCurrencyEnabled(offer.fiatCurrency);

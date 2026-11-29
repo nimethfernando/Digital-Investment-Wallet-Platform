@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const admin_controller_1 = require("../controllers/admin.controller");
 const ventureMatchmaking_controller_1 = require("../controllers/ventureMatchmaking.controller");
+const fdEarlyRedemption_service_1 = require("../services/fdEarlyRedemption.service");
 const auth_1 = require("../middleware/auth");
 const client_1 = require("@prisma/client");
 const router = (0, express_1.Router)();
@@ -37,6 +38,48 @@ router.post('/packages/:id/approve', (req, res, next) => admin_controller_1.admi
 router.post('/packages/:id/credit-yield', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.creditSinglePackageYield(req, res, next));
 router.post('/packages/:id/settle-full', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.settleFullPackage(req, res, next));
 router.patch('/packages/:id/tenure', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.updatePackageTenure(req, res, next));
+// FD Early Redemption ("Breaking an FD") review & processing — strictly ADMIN-only approval
+router.get('/packages/early-redemptions', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), async (req, res, next) => {
+    try {
+        const data = await fdEarlyRedemption_service_1.fdEarlyRedemptionService.listForAdmin({
+            status: req.query.status ? String(req.query.status) : undefined,
+            page: req.query.page ? Number(req.query.page) : 1,
+            limit: req.query.limit ? Number(req.query.limit) : 50,
+        });
+        res.json({ success: true, data, ...data });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.post('/packages/early-redemptions/:id/approve', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, async (req, res, next) => {
+    try {
+        const adminUserId = String(req.user.id);
+        const data = await fdEarlyRedemption_service_1.fdEarlyRedemptionService.adminApprove(String(req.params.id), adminUserId, req.body?.adminNotes, req.ip);
+        res.json({
+            success: true,
+            message: `FD early redemption approved: ${data.netAmount} ${data.currency} credited to client, ${data.penaltyAmount} ${data.currency} (${data.penaltyPct}%) recorded as platform income.`,
+            data,
+        });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.post('/packages/early-redemptions/:id/reject', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, async (req, res, next) => {
+    try {
+        const adminUserId = String(req.user.id);
+        const data = await fdEarlyRedemption_service_1.fdEarlyRedemptionService.adminReject(String(req.params.id), adminUserId, req.body?.reason || req.body?.adminNotes || 'Rejected by Admin', req.ip);
+        res.json({
+            success: true,
+            message: 'FD early redemption request rejected.',
+            data,
+        });
+    }
+    catch (err) {
+        next(err);
+    }
+});
 // Startup Equity & Token Allocation operations
 router.get('/investments', (req, res, next) => admin_controller_1.adminController.getInvestments(req, res, next));
 router.patch('/investments/listings/:id/valuation', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.updateStartupValuation(req, res, next));

@@ -38,9 +38,9 @@ export default function RiskDisclosurePage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">2. Fixed-Term Investment Package Lock-in</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">2. Fixed-Term Investment Package Lock-in &amp; Early Redemption Penalty</h2>
           <p>
-            Each investment package purchased on the platform is bound to an independent, non-negotiable minimum lock-in period of six (6) calendar months. During this lock-in period, the allocated principal cannot be prematurely released or liquidated. Investors must only commit capital they can afford to hold illiquid for the complete duration.
+            Each investment package purchased on the platform is bound to an independent minimum lock-in period (e.g., six calendar months or as configured for the selected tier). Standard principal release is unavailable prior to the contractual maturity date. Any request to break or redeem an FD early is not automatic and requires explicit Admin review and approval. Where an early FD redemption is approved by Administration, a mandatory 5% early redemption deduction/penalty is deducted from principal and recorded as platform income, and the net 95% balance is credited to the user&apos;s wallet.
           </p>
         </section>
 
@@ -59,9 +59,9 @@ export default function RiskDisclosurePage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">5. Withdrawal Window &amp; Administrative Processing</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">5. Withdrawal Window, BEP-20 Fee Schedule &amp; Administrative Processing</h2>
           <p>
-            Withdrawal requests are processed according to the platform&apos;s configured withdrawal schedule and settlement rules. Submitted requests undergo compliance verification, anti-fraud review, and banking or blockchain settlement processing before external disbursement via approved bank wire or crypto networks.
+            Withdrawal requests are processed according to the platform&apos;s configured withdrawal schedule and settlement rules. While BEP-20 (BNB Smart Chain) deposits carry a 0% Avora deposit service fee, all BEP-20 (BNB Smart Chain) withdrawals carry a mandatory 2% withdrawal fee deducted automatically from the requested withdrawal amount before processing. Submitted requests undergo compliance verification, anti-fraud review, and banking or blockchain settlement processing before external disbursement.
           </p>
         </section>
 

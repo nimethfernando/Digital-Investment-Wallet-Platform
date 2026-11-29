@@ -495,6 +495,7 @@ class AdminController {
         const p2pPromoTransactions = allCommissionTxs.filter((t) => String(t.transactionCode || '').startsWith('TX-P2PPROMO-'));
         const cardFeeTransactions = allCommissionTxs.filter((t) => String(t.transactionCode || '').startsWith('TX-CARDF-'));
         const swapFeeTransactions = allCommissionTxs.filter((t) => String(t.transactionCode || '').startsWith('TX-SWAPF-'));
+        const fdEarlyRedemptionFeeTransactions = allCommissionTxs.filter((t) => String(t.transactionCode || '').startsWith('TX-FDPEN-'));
         const claimTransactions = allCommissionTxs
             .filter((t) => String(t.transactionCode || '').startsWith('TX-ADMREV-'))
             .slice(0, 25);
@@ -592,6 +593,16 @@ class AdminController {
                 swapSpreadByCurrency[cur] = (swapSpreadByCurrency[cur] || new decimal_js_1.default(0)).plus(amt);
             }
         }
+        let fdEarlyRedemptionPenaltyTotalUsd = new decimal_js_1.default(0);
+        const fdEarlyRedemptionPenaltyByCurrency = {};
+        for (const tx of fdEarlyRedemptionFeeTransactions) {
+            const amt = new decimal_js_1.default(tx.amount?.toString() || '0');
+            const cur = (tx.currency || 'USD').toUpperCase();
+            if (amt.greaterThan(0)) {
+                fdEarlyRedemptionPenaltyTotalUsd = fdEarlyRedemptionPenaltyTotalUsd.plus(toUsdDec(amt, cur));
+                fdEarlyRedemptionPenaltyByCurrency[cur] = (fdEarlyRedemptionPenaltyByCurrency[cur] || new decimal_js_1.default(0)).plus(amt);
+            }
+        }
         const grandTotalModuleEarningsUsd = otcPlatformUsdt
             .plus(p2pFeeUsdEq)
             .plus(p2pPromotionFeeTotal)
@@ -601,7 +612,8 @@ class AdminController {
             .plus(withdrawalFeeUsdEq)
             .plus(razorpayMarginTotal)
             .plus(cardIssuanceFeeTotal)
-            .plus(swapSpreadFeeTotalUsd);
+            .plus(swapSpreadFeeTotalUsd)
+            .plus(fdEarlyRedemptionPenaltyTotalUsd);
         const ledgerRevenueAccounts = (reconcile.accounts || []).filter((a) => String(a.accountId || '').startsWith('PLATFORM_FEE_REVENUE'));
         const adminWalletBalances = (adminWallet?.balances || []).map((b) => ({
             currency: b.currency,
@@ -638,6 +650,9 @@ class AdminController {
                 withdrawalFeeTotal: withdrawalFeeTotal.toFixed(2),
                 razorpayMarginTotal: razorpayMarginTotal.toFixed(2),
                 cardIssuanceFeeTotal: cardIssuanceFeeTotal.toFixed(2),
+                fdEarlyRedemptionPenaltyTotalUsd: fdEarlyRedemptionPenaltyTotalUsd.toFixed(2),
+                fdEarlyRedemptionPenaltyByCurrency: Object.fromEntries(Object.entries(fdEarlyRedemptionPenaltyByCurrency).map(([k, v]) => [k, v.toFixed(2)])),
+                fdEarlyRedemptionCount: fdEarlyRedemptionFeeTransactions.length,
             },
             recentFeeTransactions: feeTransactions.map((t) => ({
                 id: t.id,
@@ -3228,7 +3243,9 @@ class AdminController {
                 withdrawal_bank_wire_fee_percent: configMap['withdrawal_bank_wire_fee_percent'] || configMap['withdrawal_international_fee_percent'] || '5.0',
                 withdrawal_international_fee_percent: configMap['withdrawal_international_fee_percent'] || configMap['withdrawal_bank_wire_fee_percent'] || '5.0',
                 withdrawal_domestic_fee_percent: configMap['withdrawal_domestic_fee_percent'] || '5.0',
-                withdrawal_crypto_fee_percent: configMap['withdrawal_crypto_fee_percent'] || '1.0',
+                withdrawal_crypto_fee_percent: !configMap['withdrawal_crypto_fee_percent'] || configMap['withdrawal_crypto_fee_percent'] === '1.0'
+                    ? '2.0'
+                    : configMap['withdrawal_crypto_fee_percent'],
                 withdrawal_fx_spread_percent: configMap['withdrawal_fx_spread_percent'] || '0.0',
                 withdrawal_min_amount_usd: configMap['withdrawal_min_amount_usd'] || '10.0',
                 withdrawal_trc20_enabled: configMap['withdrawal_trc20_enabled'] || 'false',

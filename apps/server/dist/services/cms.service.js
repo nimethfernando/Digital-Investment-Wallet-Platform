@@ -17,7 +17,7 @@ exports.PUBLIC_PLATFORM_CONFIG_DEFAULTS = {
     withdrawal_fee_percent: '0.0',
     withdrawal_international_fee_percent: '2.5',
     withdrawal_domestic_fee_percent: '1.0',
-    withdrawal_crypto_fee_percent: '1.0',
+    withdrawal_crypto_fee_percent: '2.0',
     withdrawal_fx_spread_percent: '0.0',
     withdrawal_min_amount_usd: '10.0',
     razorpay_commission_percent: '5.0',

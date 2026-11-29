@@ -411,6 +411,14 @@ function DashboardContent() {
   const [portfolioSubTab, setPortfolioSubTab] = useState<'ALL' | 'FD' | 'STARTUP' | 'TOKEN'>('ALL');
   const [selectedStartupDetail, setSelectedStartupDetail] = useState<StartupInvestmentItem | null>(null);
   const [selectedFdDetail, setSelectedFdDetail] = useState<PackageItem | null>(null);
+  const [fdEarlyRedeemModalPkg, setFdEarlyRedeemModalPkg] = useState<PackageItem | null>(null);
+  const [fdEarlyQuote, setFdEarlyQuote] = useState<any | null>(null);
+  const [fdEarlyQuoteLoading, setFdEarlyQuoteLoading] = useState(false);
+  const [fdEarlyReason, setFdEarlyReason] = useState('');
+  const [fdEarlyAck, setFdEarlyAck] = useState(false);
+  const [fdEarlySubmitting, setFdEarlySubmitting] = useState(false);
+  const [fdEarlyMsg, setFdEarlyMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [fdEarlyRedemptions, setFdEarlyRedemptions] = useState<any[]>([]);
   const [showTokenDetailModal, setShowTokenDetailModal] = useState(false);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [withdrawals, setWithdrawals] = useState<WithdrawalItem[]>([]);
@@ -517,7 +525,7 @@ function DashboardContent() {
     bankWireFeePct: 5.0,
     internationalFeePct: 5.0,
     domesticFeePct: 5.0,
-    cryptoFeePct: 1.0,
+    cryptoFeePct: 2.0,
     fxSpreadPct: 0,
     minAmountUsd: 10,
     trc20Enabled: false,
@@ -779,7 +787,7 @@ function DashboardContent() {
             bankWireFeePct: bankFee,
             internationalFeePct: bankFee,
             domesticFeePct: Number(cfg.domesticFeePct ?? bankFee ?? 5.0),
-            cryptoFeePct: Number(cfg.cryptoFeePct ?? 1.0),
+            cryptoFeePct: Math.max(2.0, Number(cfg.cryptoFeePct ?? 2.0) || 2.0),
             fxSpreadPct: Number(cfg.fxSpreadPct || 0),
             minAmountUsd: Number(cfg.minAmountUsd || 10),
             trc20Enabled: Boolean(cfg.trc20Enabled),
@@ -857,7 +865,7 @@ function DashboardContent() {
       }
 
       setInspectedUser(null);
-      const [walletRes, pkgRes, txRes, wthRes, ticketRes, depRes, investRes, tokenRes, notifRes] = await Promise.all([
+      const [walletRes, pkgRes, txRes, wthRes, ticketRes, depRes, investRes, tokenRes, notifRes, fdErRes] = await Promise.all([
         api.get('/wallet').catch(() => ({ data: { wallet: null } })),
         api.get('/packages?limit=500').catch(() => ({ data: { packages: [] } })),
         api.get('/wallet/transactions?limit=500').catch(() => ({ data: { transactions: [] } })),
@@ -867,7 +875,10 @@ function DashboardContent() {
         api.get('/investments/dashboard').catch(() => ({ data: { commitments: [], summary: null } })),
         api.get('/token/my-status').catch(() => ({ data: { earlyAccess: null, testnetBalance: 0 } })),
         api.get('/wallet/notifications').catch(() => ({ data: { notifications: [], summary: null } })),
+        api.get('/packages/early-redemptions').catch(() => ({ data: { data: [] } })),
       ]);
+      const erList = fdErRes.data?.data || fdErRes.data?.requests || [];
+      if (Array.isArray(erList)) setFdEarlyRedemptions(erList);
 
       const resolvedWallet = walletRes.data?.wallet || walletRes.data?.data;
       if (resolvedWallet) setWallet(resolvedWallet);
@@ -6402,11 +6413,11 @@ function DashboardContent() {
                       : 'Available USD Wallet'}
                   </span>
                 </div>
-                <div className="flex justify-between">
+                  <div className="flex justify-between">
                   <span className="text-slate-400">Payout Network / Rail:</span>
                   <span className="font-bold text-emerald-400">
                     {wthMethod === 'USDT_WALLET'
-                      ? `USDT Wallet • BNB Smart Chain (BEP20) • ${wthPricingConfig.cryptoFeePct || 1}% fee`
+                      ? `USDT Wallet • BNB Smart Chain (BEP20) • ${wthPricingConfig.cryptoFeePct || 2}% fee`
                       : wthBankRail === 'DOMESTIC_LOCAL'
                       ? `Domestic Clearing (ACH / Local) • ${wthPricingConfig.domesticFeePct || 5}% fee`
                       : `Bank Wire (SWIFT / International) • ${wthPricingConfig.bankWireFeePct || wthPricingConfig.internationalFeePct || 5}% fee`}
@@ -6495,14 +6506,14 @@ function DashboardContent() {
                 })()}
                 {wthMethod === 'USDT_WALLET' && (() => {
                   const rawAmt = parseFloat(wthAmount || '0') || 0;
-                  const cryptoFeePct = wthPricingConfig.cryptoFeePct || 1.0;
+                  const cryptoFeePct = wthPricingConfig.cryptoFeePct || 2.0;
                   const feeAmt = rawAmt * (cryptoFeePct / 100);
                   const netCrypto = Math.max(0, rawAmt - feeAmt);
                   return (
                     <>
                       <div className="flex justify-between text-[11px]">
                         <span className="text-slate-400">
-                          USDT Blockchain Network &amp; Processing Fee ({cryptoFeePct.toFixed(1)}%):
+                          BEP-20 (BNB Smart Chain) Withdrawal Fee ({cryptoFeePct.toFixed(1)}%):
                         </span>
                         <span className="font-mono font-bold text-rose-400">
                           -{feeAmt.toFixed(2)} {wthSelectedCurrency}
@@ -6515,18 +6526,18 @@ function DashboardContent() {
                         </span>
                       </div>
                       <div className="flex justify-between text-xs pt-1 border-t border-slate-800/70">
-                        <span className="text-slate-300 font-bold">Estimated USDT Delivered:</span>
+                        <span className="text-slate-300 font-bold">Net Amount Received by You:</span>
                         <span className="font-mono font-black text-emerald-400">
-                          ~{netCrypto.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
+                          {netCrypto.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
                         </span>
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-[10px] text-slate-400 space-y-1 mt-2">
                         <div className="flex items-center gap-1.5 font-bold text-cyan-400">
                           <Info className="w-3 h-3 shrink-0" />
-                          <span>Blockchain Settlement Notice</span>
+                          <span>BEP-20 Withdrawal Fee &amp; Settlement Notice</span>
                         </div>
                         <p className="leading-relaxed">
-                          USDT withdrawals are settled over BNB Smart Chain (BEP20). TRON (TRC20) is temporarily disabled. Network confirmation times and on-chain validator gas fees depend on blockchain network load.
+                          BEP-20 (BNB Smart Chain) deposits have 0% Avora service fee, while BEP-20 withdrawals carry a mandatory {cryptoFeePct.toFixed(1)}% withdrawal fee deducted automatically before processing (e.g., $1,000 requested → $20 fee → $980 net received).
                         </p>
                       </div>
                     </>
@@ -7081,18 +7092,49 @@ function DashboardContent() {
                 </div>
               );
             })()}
-            <div className="flex justify-between pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedFdDetail(null);
-                  setPortfolioSubTab('FD');
-                  setActiveTab('packages');
-                }}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-              >
-                View All Fixed Deposits →
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedFdDetail(null);
+                    setPortfolioSubTab('FD');
+                    setActiveTab('packages');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  View All Fixed Deposits →
+                </button>
+                {selectedFdDetail.status === 'ACTIVE' && !selectedFdDetail.isRedeemable && !isInspectMode && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const pkg = selectedFdDetail;
+                      setSelectedFdDetail(null);
+                      setFdEarlyRedeemModalPkg(pkg);
+                      setFdEarlyQuote(null);
+                      setFdEarlyReason('');
+                      setFdEarlyAck(false);
+                      setFdEarlyMsg(null);
+                      setFdEarlyQuoteLoading(true);
+                      try {
+                        const res = await api.get(`/packages/${pkg.id}/early-redemption/quote`);
+                        setFdEarlyQuote(res.data?.data || null);
+                      } catch (err: any) {
+                        setFdEarlyMsg({
+                          type: 'error',
+                          text: err.response?.data?.message || err.message || 'Unable to load early redemption quote.',
+                        });
+                      } finally {
+                        setFdEarlyQuoteLoading(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-xs font-bold cursor-pointer"
+                  >
+                    Request Early Redemption (5% Penalty)
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setSelectedFdDetail(null)}
@@ -7104,6 +7146,188 @@ function DashboardContent() {
           </div>
 
 
+        </div>
+      )}
+
+      {/* FD Early Redemption ("Breaking an FD") Request Modal */}
+      {fdEarlyRedeemModalPkg && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div>
+                <span className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
+                  {fdEarlyRedeemModalPkg.packageCode} • EARLY REDEMPTION REQUEST
+                </span>
+                <h3 className="text-lg font-black text-slate-900 dark:text-white">
+                  Request to Break / Redeem FD Early
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFdEarlyRedeemModalPkg(null)}
+                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {fdEarlyQuoteLoading ? (
+              <div className="py-8 text-center text-xs text-slate-500">
+                Calculating server-side early redemption breakdown...
+              </div>
+            ) : fdEarlyQuote ? (
+              <div className="space-y-3 text-xs">
+                <div className="p-4 rounded-2xl bg-slate-950 text-white border border-slate-800 space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">FD Principal Amount:</span>
+                    <span className="font-mono font-bold text-white">
+                      ${parseFloat(fdEarlyQuote.principalAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })} {fdEarlyQuote.currency}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">
+                      Early Redemption Deduction ({fdEarlyQuote.penaltyPct}%):
+                    </span>
+                    <span className="font-mono font-bold text-rose-400">
+                      -${parseFloat(fdEarlyQuote.penaltyAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })} {fdEarlyQuote.currency}
+                    </span>
+                  </div>
+                  <div className="flex justify-between pt-2 border-t border-slate-800">
+                    <span className="text-slate-300 font-bold">Net Amount Credited to Your Wallet (if approved):</span>
+                    <span className="font-mono font-black text-emerald-400 text-sm">
+                      ${parseFloat(fdEarlyQuote.netAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })} {fdEarlyQuote.currency}
+                    </span>
+                  </div>
+                </div>
+
+                {fdEarlyQuote.pendingRequest ? (
+                  <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 space-y-2">
+                    <div className="font-bold">
+                      Pending Admin Review — {fdEarlyQuote.pendingRequest.requestCode}
+                    </div>
+                    <p className="text-[11px]">
+                      Your early redemption request is awaiting Admin review and approval. It is not processed automatically.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={fdEarlySubmitting}
+                      onClick={async () => {
+                        setFdEarlySubmitting(true);
+                        try {
+                          await api.post(`/packages/early-redemptions/${fdEarlyQuote.pendingRequest.id}/cancel`);
+                          setFdEarlyMsg({ type: 'success', text: 'Pending early redemption request cancelled.' });
+                          const refreshed = await api.get(`/packages/${fdEarlyRedeemModalPkg.id}/early-redemption/quote`);
+                          setFdEarlyQuote(refreshed.data?.data || null);
+                          fetchDashboardData();
+                        } catch (err: any) {
+                          setFdEarlyMsg({
+                            type: 'error',
+                            text: err.response?.data?.message || 'Unable to cancel request.',
+                          });
+                        } finally {
+                          setFdEarlySubmitting(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] cursor-pointer"
+                    >
+                      Cancel Pending Request
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 space-y-1 text-[11px]">
+                      <div className="font-bold">Important Early Redemption Terms:</div>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        <li>Breaking an FD before maturity is <strong>not automatic</strong> and requires Admin review &amp; approval.</li>
+                        <li>An approved early redemption deducts a <strong>{fdEarlyQuote.penaltyPct}% early redemption penalty</strong> (${parseFloat(fdEarlyQuote.penaltyAmount).toFixed(2)} {fdEarlyQuote.currency}) from principal.</li>
+                        <li>Net amount credited to your available balance upon approval: <strong>${parseFloat(fdEarlyQuote.netAmount).toFixed(2)} {fdEarlyQuote.currency}</strong>.</li>
+                      </ul>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Reason for Early Redemption Request (Optional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={fdEarlyReason}
+                        onChange={(e) => setFdEarlyReason(e.target.value)}
+                        placeholder="Provide context for the Administration Treasury Desk..."
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-xs outline-none"
+                      />
+                    </div>
+
+                    <label className="flex items-start gap-2 cursor-pointer text-[11px] text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={fdEarlyAck}
+                        onChange={(e) => setFdEarlyAck(e.target.checked)}
+                        className="mt-0.5 rounded text-emerald-600"
+                      />
+                      <span>
+                        I understand and acknowledge that a <strong>{fdEarlyQuote.penaltyPct}% deduction (-${parseFloat(fdEarlyQuote.penaltyAmount).toFixed(2)} {fdEarlyQuote.currency})</strong> applies upon Admin approval and that I will receive <strong>${parseFloat(fdEarlyQuote.netAmount).toFixed(2)} {fdEarlyQuote.currency}</strong>.
+                      </span>
+                    </label>
+                  </>
+                )}
+              </div>
+            ) : null}
+
+            {fdEarlyMsg && (
+              <div
+                className={`p-3 rounded-xl text-xs font-semibold ${
+                  fdEarlyMsg.type === 'success'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
+                }`}
+              >
+                {fdEarlyMsg.text}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setFdEarlyRedeemModalPkg(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                Close
+              </button>
+              {fdEarlyQuote && !fdEarlyQuote.pendingRequest && (
+                <button
+                  type="button"
+                  disabled={!fdEarlyAck || fdEarlySubmitting}
+                  onClick={async () => {
+                    setFdEarlySubmitting(true);
+                    setFdEarlyMsg(null);
+                    try {
+                      const res = await api.post(`/packages/${fdEarlyRedeemModalPkg.id}/early-redemption`, {
+                        acknowledged: true,
+                        reason: fdEarlyReason,
+                      });
+                      setFdEarlyMsg({
+                        type: 'success',
+                        text: res.data?.message || 'Early redemption request submitted for Admin review.',
+                      });
+                      const refreshed = await api.get(`/packages/${fdEarlyRedeemModalPkg.id}/early-redemption/quote`);
+                      setFdEarlyQuote(refreshed.data?.data || null);
+                      fetchDashboardData();
+                    } catch (err: any) {
+                      setFdEarlyMsg({
+                        type: 'error',
+                        text: err.response?.data?.message || err.message || 'Failed to submit early redemption request.',
+                      });
+                    } finally {
+                      setFdEarlySubmitting(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                >
+                  {fdEarlySubmitting ? 'Submitting...' : 'Submit for Admin Approval'}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

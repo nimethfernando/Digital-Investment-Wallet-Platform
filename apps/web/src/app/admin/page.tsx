@@ -201,7 +201,7 @@ export default function AdminPortalPage() {
     withdrawal_bank_wire_fee_percent: '5.0',
     withdrawal_international_fee_percent: '5.0',
     withdrawal_domestic_fee_percent: '5.0',
-    withdrawal_crypto_fee_percent: '1.0',
+    withdrawal_crypto_fee_percent: '2.0',
     withdrawal_fx_spread_percent: '0.0',
     withdrawal_min_amount_usd: '10.0',
     withdrawal_trc20_enabled: 'false',
@@ -320,6 +320,8 @@ export default function AdminPortalPage() {
   const [ticketSearch, setTicketSearch] = useState('');
   const [ticketStatusFilter, setTicketStatusFilter] = useState<string>('ALL');
   const [adminPackages, setAdminPackages] = useState<any[]>([]);
+  const [adminFdEarlyRedemptions, setAdminFdEarlyRedemptions] = useState<any[]>([]);
+  const [fdErProcessingId, setFdErProcessingId] = useState<string | null>(null);
   const [packagesLoading, setPackagesLoading] = useState(false);
   const [returnsResult, setReturnsResult] = useState<any>(null);
 
@@ -650,15 +652,18 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'treasury' || activeTab === 'packages') {
       setPackagesLoading(true);
       try {
-        const [recRes, revRes, pkgRes] = await Promise.all([
+        const [recRes, revRes, pkgRes, fdErRes] = await Promise.all([
           api.get('/admin/ledger/reconcile').catch(() => ({ data: { data: null } })),
           api.get('/admin/ledger/revenue').catch(() => ({ data: { data: null } })),
           api.get('/admin/packages?limit=1000').catch(() => ({ data: { packages: [] } })),
+          api.get('/admin/packages/early-redemptions').catch(() => ({ data: { requests: [] } })),
         ]);
         if (recRes.data?.success) setLedgerReconciliation(recRes.data.data);
         if (revRes.data?.success) setPlatformRevenue(revRes.data.data);
         const pkgList = pkgRes.data?.data?.packages || pkgRes.data?.packages || (Array.isArray(pkgRes.data?.data) ? pkgRes.data.data : []);
         setAdminPackages(Array.isArray(pkgList) ? pkgList : []);
+        const erList = fdErRes.data?.requests || fdErRes.data?.data?.requests || [];
+        setAdminFdEarlyRedemptions(Array.isArray(erList) ? erList : []);
       } catch (e) {
         console.error('Failed to load treasury data:', e);
       } finally {
@@ -4078,19 +4083,19 @@ export default function AdminPortalPage() {
                         <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 space-y-1.5">
                           <label className="text-[10px] font-bold text-slate-300 uppercase font-mono flex items-center justify-between">
                             <span>USDT Crypto Withdrawal Fee (%)</span>
-                            <span className="text-[9px] text-emerald-400">BNB Chain (BEP20)</span>
+                            <span className="text-[9px] text-emerald-400">BNB Chain (BEP20) • Min 2%</span>
                           </label>
                           <input
                             type="number"
                             step="0.1"
-                            min="0"
-                            value={platformConfig.withdrawal_crypto_fee_percent || '1.0'}
+                            min="2"
+                            value={platformConfig.withdrawal_crypto_fee_percent || '2.0'}
                             onChange={(e) =>
                               setPlatformConfig({ ...platformConfig, withdrawal_crypto_fee_percent: e.target.value })
                             }
                             className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono outline-none focus:border-amber-500"
                           />
-                          <span className="text-[9px] text-slate-500 block">Independent blockchain gas and transaction fee</span>
+                          <span className="text-[9px] text-slate-500 block">BEP-20 deposits: 0% fee • BEP-20 withdrawals: mandatory 2% fee</span>
                         </div>
                       </div>
 
@@ -5256,6 +5261,124 @@ export default function AdminPortalPage() {
                 </p>
               </button>
             </div>
+
+            {/* FD Early Redemption ("Breaking an FD") Review Desk */}
+            {adminFdEarlyRedemptions.length > 0 && (
+              <div className="p-5 rounded-3xl bg-slate-900 border border-amber-500/40 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-400" />
+                      <h3 className="font-extrabold text-sm text-white">
+                        FD Early Redemption Requests (5% Penalty → Platform Income)
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                        {adminFdEarlyRedemptions.filter((r) => r.status === 'PENDING_REVIEW').length} Pending Review
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Breaking an FD before maturity requires Admin approval. Approved requests deduct 5% to Platform Revenue and credit 95% net principal to the client wallet.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {adminFdEarlyRedemptions.map((reqItem) => (
+                    <div
+                      key={reqItem.id}
+                      className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-amber-400">{reqItem.requestCode}</span>
+                          <span className="font-mono font-bold text-white">{reqItem.packageCode}</span>
+                          <span className="text-slate-300 font-semibold">{reqItem.userEmail || reqItem.userId}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              reqItem.status === 'PENDING_REVIEW'
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : reqItem.status === 'APPROVED'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {reqItem.status}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-300">
+                          <span>Principal: <strong>${reqItem.principalAmount} {reqItem.currency}</strong></span>
+                          <span className="text-rose-400">
+                            Deduction ({reqItem.penaltyPct}%): <strong>-${reqItem.penaltyAmount} {reqItem.currency}</strong>
+                          </span>
+                          <span className="text-emerald-400">
+                            Net to Client: <strong>${reqItem.netAmount} {reqItem.currency}</strong>
+                          </span>
+                        </div>
+                        {reqItem.userReason && (
+                          <p className="text-[11px] text-slate-400 italic">Client Reason: &ldquo;{reqItem.userReason}&rdquo;</p>
+                        )}
+                      </div>
+
+                      {reqItem.status === 'PENDING_REVIEW' && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={fdErProcessingId === reqItem.id}
+                            onClick={async () => {
+                              setFdErProcessingId(reqItem.id);
+                              try {
+                                const res = await api.post(`/admin/packages/early-redemptions/${reqItem.id}/approve`, {
+                                  adminNotes: 'Approved by Admin Treasury Desk (5% early redemption deduction applied)',
+                                });
+                                setFeedback({
+                                  type: 'success',
+                                  text: res.data?.message || 'FD early redemption approved and processed.',
+                                });
+                                fetchTabData();
+                              } catch (err: any) {
+                                setFeedback({
+                                  type: 'error',
+                                  text: err.response?.data?.message || 'Failed to approve early redemption.',
+                                });
+                              } finally {
+                                setFdErProcessingId(null);
+                              }
+                            }}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                          >
+                            Approve &amp; Deduct {reqItem.penaltyPct}%
+                          </button>
+                          <button
+                            type="button"
+                            disabled={fdErProcessingId === reqItem.id}
+                            onClick={async () => {
+                              const reason = window.prompt('Enter rejection reason for the client:', 'Early redemption not permitted under current lock-in cycle.');
+                              if (!reason) return;
+                              setFdErProcessingId(reqItem.id);
+                              try {
+                                await api.post(`/admin/packages/early-redemptions/${reqItem.id}/reject`, { reason });
+                                setFeedback({ type: 'success', text: 'FD early redemption request rejected.' });
+                                fetchTabData();
+                              } catch (err: any) {
+                                setFeedback({
+                                  type: 'error',
+                                  text: err.response?.data?.message || 'Failed to reject early redemption.',
+                                });
+                              } finally {
+                                setFdErProcessingId(null);
+                              }
+                            }}
+                            className="px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 font-bold text-xs cursor-pointer disabled:opacity-50"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Yield Due Alert Banner */}
             {(packageAnalytics.yieldDueCount > 0 || packageAnalytics.yieldDueSoonCount > 0) && (

@@ -113,9 +113,11 @@ export class DepositService {
           minDeposit: 50,
           confirmationBlocks: DEFAULT_REQUIRED_CONFIRMATIONS,
           sessionTtlMinutes: DEFAULT_SESSION_TTL_MINUTES,
-          tagline: 'Recommended • Lowest Network Fees (< $0.15) • Automatic Blockchain Confirmation',
+          depositFeePercent: 0,
+          tagline: 'Recommended • 0% Avora Deposit Service Fee • Automatic Blockchain Confirmation',
           explorerUrl: `https://bscscan.com/address/${bep20Address}`,
           instructions: [
+            '0% Avora deposit service fee — 100% of your verified BEP-20 deposit amount is credited to your wallet.',
             'Generate a QR Payment Session for your desired USDT deposit amount.',
             'Scan the QR code from Trust Wallet, Binance, MetaMask, OKX, or SafePal on BNB Smart Chain (BEP-20).',
             'Our BSC blockchain monitor automatically detects your transaction and credits your balance after 12 confirmations.',

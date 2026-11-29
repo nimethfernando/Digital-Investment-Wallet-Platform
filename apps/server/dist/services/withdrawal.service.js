@@ -152,12 +152,13 @@ class WithdrawalService {
                         : 'Available USD Wallet';
         }
         // 6. Compute Real-Time Currency Conversion & Withdrawal Pricing (Admin-controlled FX rates & fee/spread)
-        const [feeSetting, bankWireFeeSetting, intlFeeSetting, domFeeSetting, cryptoFeeSetting, fxSpreadSetting,] = await Promise.all([
+        const [feeSetting, bankWireFeeSetting, intlFeeSetting, domFeeSetting, cryptoFeeSetting, bep20FeeSetting, fxSpreadSetting,] = await Promise.all([
             prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'withdrawal_fee_percent' } }).catch(() => null),
             prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'withdrawal_bank_wire_fee_percent' } }).catch(() => null),
             prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'withdrawal_international_fee_percent' } }).catch(() => null),
             prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'withdrawal_domestic_fee_percent' } }).catch(() => null),
             prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'withdrawal_crypto_fee_percent' } }).catch(() => null),
+            prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'withdrawal_bep20_fee_percent' } }).catch(() => null),
             prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'withdrawal_fx_spread_percent' } }).catch(() => null),
         ]);
         const defaultFeePct = Math.max(0, Number(feeSetting?.value || '0') || 0);
@@ -168,17 +169,26 @@ class WithdrawalService {
                 : 5.0; // 5% minimum standard for bank withdrawals
         const intlFeePct = bankWireFeePct;
         const domFeePct = domFeeSetting?.value ? Math.max(0, Number(domFeeSetting.value)) : 5.0;
-        const cryptoFeePct = cryptoFeeSetting?.value ? Math.max(0, Number(cryptoFeeSetting.value)) : 1.0;
+        const rawCryptoFeeNum = Number(bep20FeeSetting?.value ?? cryptoFeeSetting?.value ?? '2.0');
+        // Mandatory 2% withdrawal fee for BEP-20 (BNB Smart Chain) withdrawals
+        const cryptoFeePct = !Number.isFinite(rawCryptoFeeNum) || rawCryptoFeeNum <= 0 || rawCryptoFeeNum === 1.0
+            ? 2.0
+            : Math.max(2.0, rawCryptoFeeNum);
         const fxSpreadPct = Math.max(0, Number(fxSpreadSetting?.value || '0') || 0);
         // Determine withdrawal rail & applicable fee percentage
         const isCrypto = params.payoutMethod === 'USDT_WALLET';
+        const isBep20Withdrawal = isCrypto && String(normalizedDetails.network || 'BEP20').toUpperCase() === 'BEP20';
         const isDomestic = params.payoutMethod === 'BANK_TRANSFER' &&
             (Boolean(normalizedDetails.isDomestic) ||
                 String(normalizedDetails.withdrawalRail || '').toUpperCase() === 'DOMESTIC_LOCAL' ||
                 String(normalizedDetails.withdrawalRail || '').toUpperCase() === 'DOMESTIC');
         let feePct = defaultFeePct;
         let effectiveRail = isCrypto ? 'USDT_BLOCKCHAIN' : 'INTERNATIONAL_SWIFT';
-        if (isCrypto) {
+        if (isBep20Withdrawal) {
+            feePct = cryptoFeePct; // Strictly 2% (or configured >= 2%) for BEP-20 withdrawals
+            effectiveRail = 'USDT_BEP20';
+        }
+        else if (isCrypto) {
             feePct = cryptoFeePct;
         }
         else if (isDomestic) {
@@ -200,15 +210,20 @@ class WithdrawalService {
         const effectiveRateDec = payoutCurrency === currency || (payoutCurrency === 'USDT' && currency === 'USDT')
             ? new decimal_js_1.default(1)
             : benchmarkRateDec.times(new decimal_js_1.default(1).minus(new decimal_js_1.default(fxSpreadPct).div(100)));
-        const withdrawalFeeAmount = amountDec.times(new decimal_js_1.default(feePct).div(100));
+        const withdrawalFeeAmount = amountDec
+            .times(new decimal_js_1.default(feePct).div(100))
+            .toDecimalPlaces(2, decimal_js_1.default.ROUND_HALF_UP);
         const netSettlementAmount = decimal_js_1.default.max(new decimal_js_1.default(0), amountDec.minus(withdrawalFeeAmount));
-        const estimatedPayoutAmount = netSettlementAmount.times(effectiveRateDec);
+        const estimatedPayoutAmount = netSettlementAmount
+            .times(effectiveRateDec)
+            .toDecimalPlaces(2, decimal_js_1.default.ROUND_HALF_UP);
         normalizedDetails.payoutCurrency = payoutCurrency;
         normalizedDetails.withdrawalRail = effectiveRail;
         normalizedDetails.benchmarkExchangeRate = Number(benchmarkRateDec.toFixed(6));
         normalizedDetails.effectiveExchangeRate = Number(effectiveRateDec.toFixed(6));
         normalizedDetails.withdrawalFeePct = feePct;
         normalizedDetails.fxSpreadPct = fxSpreadPct;
+        normalizedDetails.grossAmount = amountDec.toFixed(2);
         normalizedDetails.withdrawalFeeAmount = withdrawalFeeAmount.toFixed(2);
         normalizedDetails.netSettlementAmount = netSettlementAmount.toFixed(2);
         normalizedDetails.estimatedPayoutAmount = estimatedPayoutAmount.toFixed(2);
@@ -280,7 +295,7 @@ class WithdrawalService {
                     settlementReference: requestCode,
                     createdBy: userId,
                     idempotencyKey,
-                    notes: `Withdrawal requested via ${payoutDesc} (${normalizedDetails.sourceBalanceLabel})`,
+                    notes: `Withdrawal requested via ${payoutDesc} (${normalizedDetails.sourceBalanceLabel}) | Requested: ${amountDec.toFixed(2)} ${currency} | Fee (${feePct}%): -${withdrawalFeeAmount.toFixed(2)} ${currency} | Net Payout: ${netSettlementAmount.toFixed(2)} ${currency}`,
                 },
             });
             // Create WithdrawalRequest Record
@@ -394,9 +409,25 @@ class WithdrawalService {
                 : upperWthCur === 'USD'
                     ? 'PLATFORM_TREASURY_USD'
                     : `PLATFORM_TREASURY_${upperWthCur}`;
-            const rawFeeDec = new decimal_js_1.default(new decimal_js_1.default(String(parsedDetails?.withdrawalFeeAmount || '0')).toFixed(8));
+            const isBep20Settle = wth.payoutMethod === 'USDT_WALLET' &&
+                (netUpper.includes('BEP') || netUpper.includes('BSC') || !isTrc20);
+            const storedFeePctNum = Number(parsedDetails?.withdrawalFeePct ?? 0);
+            const effectiveSettleFeePct = isBep20Settle && (!Number.isFinite(storedFeePctNum) || storedFeePctNum < 2.0)
+                ? 2.0
+                : Number.isFinite(storedFeePctNum) && storedFeePctNum > 0
+                    ? storedFeePctNum
+                    : 0;
+            const computedFeeFromPct = amountDec
+                .times(new decimal_js_1.default(effectiveSettleFeePct).div(100))
+                .toDecimalPlaces(2, decimal_js_1.default.ROUND_HALF_UP);
+            const rawStoredFeeDec = new decimal_js_1.default(new decimal_js_1.default(String(parsedDetails?.withdrawalFeeAmount || '0')).toFixed(8));
+            const rawFeeDec = decimal_js_1.default.max(rawStoredFeeDec, computedFeeFromPct);
             const feeDec = rawFeeDec.greaterThan(0) && rawFeeDec.lessThan(amountDec) ? rawFeeDec : new decimal_js_1.default(0);
             const netSettlementDec = amountDec.minus(feeDec);
+            parsedDetails.withdrawalFeePct = effectiveSettleFeePct;
+            parsedDetails.grossAmount = amountDec.toFixed(2);
+            parsedDetails.withdrawalFeeAmount = feeDec.toFixed(2);
+            parsedDetails.netSettlementAmount = netSettlementDec.toFixed(2);
             const settleEntries = [
                 {
                     accountId: `PENDING_SETTLEMENT_TRANSIT_${upperWthCur}`,
@@ -474,6 +505,7 @@ class WithdrawalService {
                 where: { id: withdrawalId },
                 data: {
                     status: client_1.WithdrawalStatus.SETTLED,
+                    payoutDetails: JSON.stringify(parsedDetails),
                     settlementReference: finalRef,
                     adminNotes: adminNotes || null,
                     reviewedBy: adminUserId,
