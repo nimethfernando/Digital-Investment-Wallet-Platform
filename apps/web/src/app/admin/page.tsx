@@ -1982,11 +1982,11 @@ export default function AdminPortalPage() {
     p2p: (p2pOrders.length || 0) + (commandCenterSummary?.pendingP2PApplicationsCount ?? 0),
     otc: otcDesks.length > 0 ? otcDesks.length : (overviewAnalytics?.totalOtcDesks ?? 0),
     deposits: (Array.isArray(deposits) && deposits.length > 0)
-      ? deposits.filter((d) => d?.status === 'PENDING').length
-      : (overviewAnalytics?.pendingDeposits ?? 0),
+      ? deposits.length
+      : (overviewAnalytics?.totalDeposits ?? overviewAnalytics?.pendingDeposits ?? 0),
     withdrawals: (Array.isArray(withdrawals) && withdrawals.length > 0)
-      ? withdrawals.filter((w) => ['REQUESTED', 'UNDER_REVIEW', 'APPROVED'].includes(w?.status)).length
-      : (overviewAnalytics?.pendingWithdrawals ?? 0),
+      ? withdrawals.length
+      : (overviewAnalytics?.totalWithdrawals ?? overviewAnalytics?.pendingWithdrawals ?? 0),
     kyc: (overviewAnalytics?.securityMetrics?.pendingKycUsers !== undefined || overviewAnalytics?.securityMetrics?.underReviewKycUsers !== undefined)
       ? ((overviewAnalytics?.securityMetrics?.pendingKycUsers ?? 0) + (overviewAnalytics?.securityMetrics?.underReviewKycUsers ?? 0))
       : (kycDocs.length > 0 ? kycDocs.length : (overviewAnalytics?.pendingKyc ?? 0)),
@@ -2284,7 +2284,7 @@ export default function AdminPortalPage() {
             { id: 'token', label: `Avora Token ($AVR) (${overviewAnalytics?.sectionMetrics?.token?.paidHoldersCount ?? 0})`, icon: Coins },
             { id: 'p2p', label: `P2P Escrow (${tabBadgeCounts.p2p})`, icon: TrendingUp },
             { id: 'otc', label: `OTC Desks & Trades (${tabBadgeCounts.otc})`, icon: Building2 },
-            { id: 'deposits', label: `Deposits (${tabBadgeCounts.deposits})`, icon: Coins },
+            { id: 'deposits', label: `Deposits (${tabBadgeCounts.deposits})${depositAuditStats.pendingCount > 0 ? ` • ${depositAuditStats.pendingCount} Pending` : ''}`, icon: Coins },
             { id: 'withdrawals', label: `Settlements (${tabBadgeCounts.withdrawals})`, icon: Clock },
             { id: 'kyc', label: `KYC Compliance (${tabBadgeCounts.kyc})`, icon: UserCheck },
             { id: 'treasury', label: 'Treasury & Core Ledger', icon: Landmark },
