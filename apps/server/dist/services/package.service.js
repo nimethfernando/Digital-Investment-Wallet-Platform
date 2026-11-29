@@ -147,7 +147,11 @@ function buildCompletePackagePayoutSchedule(pkg, now = new Date()) {
             : getCycleDueDate(startDate, period);
         const matchedReturn = returnByPeriod.get(period);
         const isDueByDate = now.getTime() >= scheduledDate.getTime();
-        if (matchedReturn) {
+        // A future period whose scheduled calendar date has NOT arrived yet (scheduledDate > now)
+        // must NEVER be marked as PAID — only Period 1 (if anchored early on start date <= now) or periods with scheduledDate <= now can be PAID
+        const canBePaidNow = isDueByDate ||
+            (period === 1 && matchedReturn?.payoutDate && new Date(matchedReturn.payoutDate).getTime() <= now.getTime());
+        if (matchedReturn && canBePaidNow) {
             const rawPayoutDate = matchedReturn.payoutDate ? new Date(matchedReturn.payoutDate) : scheduledDate;
             const dayKey = rawPayoutDate.toISOString().split('T')[0];
             const hasDuplicateBatchDate = (dateCounts.get(dayKey) || 0) > 1;
@@ -362,8 +366,6 @@ class PackageService {
             const amountDec = new decimal_js_1.default(pkg.amount.toString());
             const rateDec = new decimal_js_1.default(pkg.returnRateSnapshot.toString());
             const projectedMonthly = amountDec.times(rateDec);
-            const totalEarned = pkg.returns.reduce((sum, r) => sum.plus(new decimal_js_1.default(r.returnAmount.toString())), new decimal_js_1.default(0));
-            let daysRemaining = 0;
             let progressPercent = 0;
             if (pkg.lockInStart && pkg.lockInEnd) {
                 const start = pkg.lockInStart.getTime();
@@ -372,15 +374,16 @@ class PackageService {
                 const totalDuration = end - start;
                 const elapsed = current - start;
                 progressPercent = totalDuration > 0 ? Math.min(100, Math.round((elapsed / totalDuration) * 100)) : 0;
-                const msRemaining = Math.max(0, end - now.getTime());
-                daysRemaining = Math.ceil(msRemaining / (1000 * 60 * 60 * 24));
             }
             const yieldSchedule = computePackageYieldSchedule(pkg, now);
             const payoutSchedule = buildCompletePackagePayoutSchedule(pkg, now);
             const redemptionCheck = evaluatePackageRedemptionEligibility(pkg, now);
+            const paidSchedulePeriods = new Set(payoutSchedule.filter((p) => p.payoutStatus === 'PAID').map((p) => p.periodIndex));
+            const validReturns = pkg.returns.filter((r) => paidSchedulePeriods.has(r.periodIndex));
+            const totalEarned = validReturns.reduce((sum, r) => sum.plus(new decimal_js_1.default(r.returnAmount.toString())), new decimal_js_1.default(0));
             // Detect if multiple returns share the same date so each return uses its scheduled monthly date
             const returnDateCounts = new Map();
-            for (const r of pkg.returns) {
+            for (const r of validReturns) {
                 if (r.payoutDate) {
                     const dayKey = new Date(r.payoutDate).toISOString().split('T')[0];
                     returnDateCounts.set(dayKey, (returnDateCounts.get(dayKey) || 0) + 1);
@@ -420,7 +423,7 @@ class PackageService {
                 depositMethod: pkg.depositMethod,
                 depositProofUrl: pkg.depositProofUrl,
                 payoutSchedule,
-                returns: [...pkg.returns]
+                returns: [...validReturns]
                     .sort((a, b) => a.periodIndex - b.periodIndex)
                     .map((r) => {
                     const amtStr = new decimal_js_1.default(r.returnAmount.toString()).toFixed(2);
@@ -853,28 +856,14 @@ class PackageService {
                 const amountDec = new decimal_js_1.default(pkg.amount.toString());
                 const monthlyRateDecimal = new decimal_js_1.default(pkg.returnRateSnapshot.toString());
                 const lockMonths = pkg.lockInMonths || 6;
-                const returnsCount = pkg.returns.length;
                 const isSettled = pkg.status === 'MATURED' ||
                     pkg.status === 'SETTLED' ||
                     pkg.status === 'CANCELLED';
-                const totalYieldPaidDec = pkg.returns.reduce((sum, r) => sum.plus(new decimal_js_1.default(r.returnAmount.toString())), new decimal_js_1.default(0));
-                const monthlyYieldDec = amountDec.times(monthlyRateDecimal);
-                const remainingMonths = isSettled ? 0 : Math.max(0, lockMonths - returnsCount);
-                const remainingYieldLiabilityDec = monthlyYieldDec.times(remainingMonths);
-                const totalExpectedYieldDec = monthlyYieldDec.times(lockMonths);
-                const outstandingLiabilityDec = pkg.status === 'ACTIVE' || pkg.status === 'WITHDRAWAL_REQUESTED'
-                    ? amountDec.plus(remainingYieldLiabilityDec)
-                    : pkg.status === 'PENDING_PAYMENT'
-                        ? amountDec
-                        : new decimal_js_1.default(0);
-                let daysRemaining = 0;
                 let progressPercent = 0;
                 if (pkg.status === 'PENDING_PAYMENT') {
-                    daysRemaining = null;
                     progressPercent = 0;
                 }
                 else if (isSettled) {
-                    daysRemaining = 0;
                     progressPercent = 100;
                 }
                 else if (pkg.lockInStart && pkg.lockInEnd) {
@@ -886,15 +875,27 @@ class PackageService {
                         totalDuration > 0
                             ? Math.min(100, Math.max(0, Math.round((elapsed / totalDuration) * 100)))
                             : 0;
-                    daysRemaining = Math.ceil((end - nowMs) / (1000 * 60 * 60 * 24));
                 }
-                const lastPayoutDate = pkg.returns.length > 0 ? pkg.returns[0].payoutDate : null;
                 const nowObj = new Date(nowMs);
                 const yieldSchedule = computePackageYieldSchedule(pkg, nowObj);
                 const payoutSchedule = buildCompletePackagePayoutSchedule(pkg, nowObj);
                 const redemptionCheck = evaluatePackageRedemptionEligibility(pkg, nowObj);
+                const paidSchedulePeriods = new Set(payoutSchedule.filter((p) => p.payoutStatus === 'PAID').map((p) => p.periodIndex));
+                const validReturns = pkg.returns.filter((r) => paidSchedulePeriods.has(r.periodIndex));
+                const returnsCount = validReturns.length;
+                const totalYieldPaidDec = validReturns.reduce((sum, r) => sum.plus(new decimal_js_1.default(r.returnAmount.toString())), new decimal_js_1.default(0));
+                const monthlyYieldDec = amountDec.times(monthlyRateDecimal);
+                const remainingMonths = isSettled ? 0 : Math.max(0, lockMonths - returnsCount);
+                const remainingYieldLiabilityDec = monthlyYieldDec.times(remainingMonths);
+                const totalExpectedYieldDec = monthlyYieldDec.times(lockMonths);
+                const outstandingLiabilityDec = pkg.status === 'ACTIVE' || pkg.status === 'WITHDRAWAL_REQUESTED'
+                    ? amountDec.plus(remainingYieldLiabilityDec)
+                    : pkg.status === 'PENDING_PAYMENT'
+                        ? amountDec
+                        : new decimal_js_1.default(0);
+                const lastPayoutDate = validReturns.length > 0 ? validReturns[0].payoutDate : null;
                 const returnDateCounts = new Map();
-                for (const r of pkg.returns) {
+                for (const r of validReturns) {
                     if (r.payoutDate) {
                         const dayKey = new Date(r.payoutDate).toISOString().split('T')[0];
                         returnDateCounts.set(dayKey, (returnDateCounts.get(dayKey) || 0) + 1);
@@ -943,7 +944,7 @@ class PackageService {
                     adminNotes: pkg.adminNotes,
                     returnsCount,
                     payoutSchedule,
-                    returns: [...pkg.returns]
+                    returns: [...validReturns]
                         .sort((a, b) => a.periodIndex - b.periodIndex)
                         .map((r) => {
                         const amtStr = new decimal_js_1.default(r.returnAmount.toString()).toFixed(2);
@@ -977,7 +978,8 @@ class PackageService {
     }
     /**
      * Repairs any existing PackageReturn records in the database that were batch-created
-     * with identical payoutDate values or prematurely marked MATURED before their lockInEnd date.
+     * with identical payoutDate values, future payout dates that have not yet arrived,
+     * or prematurely marked MATURED before their lockInEnd date.
      */
     async repairDuplicateReturnDates() {
         const now = new Date();
@@ -1000,7 +1002,7 @@ class PackageService {
                     .catch(() => { });
                 repairedCount++;
             }
-            if (!pkg.returns || pkg.returns.length <= 1)
+            if (!pkg.returns || pkg.returns.length === 0)
                 continue;
             const dateCounts = new Map();
             for (const r of pkg.returns) {
@@ -1008,38 +1010,29 @@ class PackageService {
                 dateCounts.set(dayKey, (dateCounts.get(dayKey) || 0) + 1);
             }
             const hasDuplicateDates = Array.from(dateCounts.values()).some((cnt) => cnt > 1);
-            if (!hasDuplicateDates)
-                continue;
-            if (isStillLockedByDate) {
-                // 2. For an active/unmatured FD whose future periods were batch-created on the same day (e.g. 11/14/2026),
-                // remove the unearned future periods (periodIndex >= 2 whose scheduled cycle date > now)
-                const p1 = pkg.returns.find((r) => r.periodIndex === 1);
-                const anchor = p1?.payoutDate ? new Date(p1.payoutDate) : new Date(startBase);
-                for (const r of pkg.returns) {
-                    if (r.periodIndex === 1)
-                        continue;
-                    const periodDueDate = getCycleDueDate(anchor, r.periodIndex - 1);
-                    if (periodDueDate.getTime() > now.getTime()) {
-                        await prisma_1.prisma.packageReturn
-                            .delete({ where: { id: r.id } })
-                            .catch(() => { });
-                        repairedCount++;
-                    }
-                    else {
-                        await prisma_1.prisma.packageReturn
-                            .update({
-                            where: { id: r.id },
-                            data: { payoutDate: periodDueDate },
-                        })
-                            .catch(() => { });
-                        repairedCount++;
-                    }
+            const firstMonthEnd = getCycleDueDate(startBase, 1);
+            const p1 = pkg.returns.find((r) => r.periodIndex === 1);
+            const p1PaidEarlyAnchor = p1 &&
+                p1.payoutDate &&
+                new Date(p1.payoutDate).getTime() < firstMonthEnd.getTime() - 24 * 60 * 60 * 1000
+                ? new Date(p1.payoutDate)
+                : null;
+            for (const r of pkg.returns) {
+                const scheduledDate = p1PaidEarlyAnchor
+                    ? getCycleDueDate(p1PaidEarlyAnchor, r.periodIndex - 1)
+                    : getCycleDueDate(startBase, r.periodIndex);
+                const rawPayoutDate = r.payoutDate ? new Date(r.payoutDate) : scheduledDate;
+                // Any return record whose scheduled payout date OR stored payoutDate is in the future (> now)
+                // must NOT exist as PAID/CREDITED before that date arrives!
+                if (scheduledDate.getTime() > now.getTime() || rawPayoutDate.getTime() > now.getTime()) {
+                    await prisma_1.prisma.packageReturn
+                        .delete({ where: { id: r.id } })
+                        .catch(() => { });
+                    repairedCount++;
+                    continue;
                 }
-            }
-            else {
-                // 3. For a genuinely matured FD (lockInEnd <= now) with duplicate batch dates, assign each period's distinct monthly date
-                for (const r of pkg.returns) {
-                    const scheduledDate = getCycleDueDate(startBase, r.periodIndex);
+                // For genuinely past/due periods that had duplicate batch dates, normalize their payoutDate
+                if (hasDuplicateDates && rawPayoutDate.getTime() !== scheduledDate.getTime()) {
                     await prisma_1.prisma.packageReturn
                         .update({
                         where: { id: r.id },

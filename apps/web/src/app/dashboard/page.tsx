@@ -138,17 +138,39 @@ interface PackageItem {
   lockInStart?: string;
   lockInEnd?: string;
   withdrawalEligibilityDate?: string;
+  eligibleRedemptionDate?: string;
+  isRedeemable?: boolean;
+  isLocked?: boolean;
+  redemptionLockStatusLabel?: string;
+  redemptionBlockReason?: string | null;
   daysRemaining?: number;
   progressPercent?: number;
   totalReturnsPaid?: string;
   totalEarned?: string;
   status: string;
+  payoutSchedule?: Array<{
+    periodNumber: number;
+    periodIndex: number;
+    scheduledPayoutDate: string;
+    expectedPayoutAmount: string;
+    actualPayoutDate: string | null;
+    actualPayoutAmount: string | null;
+    payoutStatus: string;
+    transactionReference: string | null;
+    ledgerJournalId: string | null;
+    processingStatus: string;
+    isEligibleToProcess: boolean;
+  }>;
   returns?: Array<{
     periodIndex: number;
+    periodNumber?: number;
     amount?: string;
     returnAmount?: string;
+    expectedAmount?: string;
+    scheduledPayoutDate?: string;
     payoutDate?: string;
     paidAt?: string;
+    transactionReference?: string | null;
     status: string;
   }>;
 }
@@ -3291,31 +3313,40 @@ function DashboardContent() {
 
                         {/* Complete Monthly Payout Schedule (Individual Scheduled Monthly Dates) */}
                         {((pkg.payoutSchedule && pkg.payoutSchedule.length > 0) ||
-                          (pkg.returns && pkg.returns.length > 0)) && (
-                          <div className="space-y-1.5 pt-1 text-[11px]">
-                            <span className="font-bold text-slate-400 uppercase tracking-wider text-[10px] block">
-                              Monthly Payout Schedule ({pkg.returns ? pkg.returns.length : 0} / {pkg.lockInMonths || 6} Periods Paid)
-                            </span>
-                            <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
-                              {(pkg.payoutSchedule && pkg.payoutSchedule.length > 0
-                                ? pkg.payoutSchedule
-                                : pkg.returns
-                              ).map((item: any, idx: number) => {
-                                const periodNum = item.periodNumber ?? item.periodIndex ?? idx + 1;
-                                const schedRaw = item.scheduledPayoutDate || item.payoutDate || item.paidAt;
-                                const isPaid = item.payoutStatus === 'PAID' || item.status === 'CREDITED';
-                                const isDue = item.payoutStatus === 'DUE';
-                                const amtVal = parseFloat(
-                                  String(
-                                    item.actualPayoutAmount ??
-                                      item.expectedPayoutAmount ??
-                                      item.amount ??
-                                      item.returnAmount ??
-                                      pkg.projectedMonthly ??
-                                      '0'
-                                  )
-                                );
-                                return (
+                          (pkg.returns && pkg.returns.length > 0)) && (() => {
+                          const nowMs = Date.now();
+                          const rawList =
+                            pkg.payoutSchedule && pkg.payoutSchedule.length > 0
+                              ? pkg.payoutSchedule
+                              : pkg.returns;
+                          const normalizedList = rawList.map((item: any, idx: number) => {
+                            const periodNum = item.periodNumber ?? item.periodIndex ?? idx + 1;
+                            const schedRaw = item.scheduledPayoutDate || item.payoutDate || item.paidAt;
+                            const schedMs = schedRaw ? new Date(schedRaw).getTime() : 0;
+                            const isFutureDate = schedMs > nowMs;
+                            // A payout period whose scheduled date has not arrived yet is NEVER displayed as PAID
+                            const isPaid = !isFutureDate && (item.payoutStatus === 'PAID' || item.status === 'CREDITED');
+                            const isDue = !isFutureDate && !isPaid && item.payoutStatus === 'DUE';
+                            const amtVal = parseFloat(
+                              String(
+                                item.actualPayoutAmount ??
+                                  item.expectedPayoutAmount ??
+                                  item.amount ??
+                                  item.returnAmount ??
+                                  pkg.projectedMonthly ??
+                                  '0'
+                              )
+                            );
+                            return { item, periodNum, schedRaw, isPaid, isDue, amtVal };
+                          });
+                          const paidPeriodsCount = normalizedList.filter((x: any) => x.isPaid).length;
+                          return (
+                            <div className="space-y-1.5 pt-1 text-[11px]">
+                              <span className="font-bold text-slate-400 uppercase tracking-wider text-[10px] block">
+                                Monthly Payout Schedule ({paidPeriodsCount} / {pkg.lockInMonths || 6} Periods Paid)
+                              </span>
+                              <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
+                                {normalizedList.map(({ periodNum, schedRaw, isPaid, isDue, amtVal }: any, idx: number) => (
                                   <div
                                     key={idx}
                                     className="flex items-center justify-between text-slate-600 dark:text-slate-300 font-mono text-[10px] py-0.5 border-b border-slate-100 dark:border-slate-800/60 last:border-0"
@@ -3345,11 +3376,11 @@ function DashboardContent() {
                                       </span>
                                     </span>
                                   </div>
-                                );
-                              })}
+                                ))}
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
 
                         <button
                           type="button"
@@ -6948,35 +6979,43 @@ function DashboardContent() {
             </div>
 
             {((selectedFdDetail.payoutSchedule && selectedFdDetail.payoutSchedule.length > 0) ||
-              (selectedFdDetail.returns && selectedFdDetail.returns.length > 0)) && (
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 max-h-56 overflow-y-auto text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                    Monthly Payout Schedule ({selectedFdDetail.lockInMonths || 6} Periods)
-                  </span>
-                  <span className="text-[10px] font-mono text-slate-400">
-                    Paid: {selectedFdDetail.returns?.length || 0} / {selectedFdDetail.lockInMonths || 6}
-                  </span>
-                </div>
-                {(selectedFdDetail.payoutSchedule && selectedFdDetail.payoutSchedule.length > 0
+              (selectedFdDetail.returns && selectedFdDetail.returns.length > 0)) && (() => {
+              const nowMs = Date.now();
+              const rawModalList =
+                selectedFdDetail.payoutSchedule && selectedFdDetail.payoutSchedule.length > 0
                   ? selectedFdDetail.payoutSchedule
-                  : selectedFdDetail.returns
-                ).map((r: any, i: number) => {
-                  const periodNum = r.periodNumber ?? r.periodIndex ?? i + 1;
-                  const schedRaw = r.scheduledPayoutDate || r.payoutDate || r.paidAt;
-                  const isPaid = r.payoutStatus === 'PAID' || r.status === 'CREDITED';
-                  const isDue = r.payoutStatus === 'DUE';
-                  const amtVal = parseFloat(
-                    String(
-                      r.actualPayoutAmount ??
-                        r.expectedPayoutAmount ??
-                        r.amount ??
-                        r.returnAmount ??
-                        selectedFdDetail.projectedMonthly ??
-                        '0'
-                    )
-                  );
-                  return (
+                  : selectedFdDetail.returns;
+              const normalizedModalList = rawModalList.map((r: any, i: number) => {
+                const periodNum = r.periodNumber ?? r.periodIndex ?? i + 1;
+                const schedRaw = r.scheduledPayoutDate || r.payoutDate || r.paidAt;
+                const schedMs = schedRaw ? new Date(schedRaw).getTime() : 0;
+                const isFutureDate = schedMs > nowMs;
+                const isPaid = !isFutureDate && (r.payoutStatus === 'PAID' || r.status === 'CREDITED');
+                const isDue = !isFutureDate && !isPaid && r.payoutStatus === 'DUE';
+                const amtVal = parseFloat(
+                  String(
+                    r.actualPayoutAmount ??
+                      r.expectedPayoutAmount ??
+                      r.amount ??
+                      r.returnAmount ??
+                      selectedFdDetail.projectedMonthly ??
+                      '0'
+                  )
+                );
+                return { r, periodNum, schedRaw, isPaid, isDue, amtVal };
+              });
+              const paidCount = normalizedModalList.filter((x: any) => x.isPaid).length;
+              return (
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 max-h-56 overflow-y-auto text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                      Monthly Payout Schedule ({selectedFdDetail.lockInMonths || 6} Periods)
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      Paid: {paidCount} / {selectedFdDetail.lockInMonths || 6}
+                    </span>
+                  </div>
+                  {normalizedModalList.map(({ r, periodNum, schedRaw, isPaid, isDue, amtVal }: any, i: number) => (
                     <div
                       key={i}
                       className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-1.5 border-b border-slate-200/70 dark:border-slate-800/70 last:border-0 font-mono text-[11px] text-slate-600 dark:text-slate-300"
@@ -6995,7 +7034,7 @@ function DashboardContent() {
                               })
                             : 'Scheduled'}
                         </span>
-                        {r.transactionReference && (
+                        {isPaid && r.transactionReference && (
                           <span className="block text-[9px] text-slate-400">
                             Ref: {r.transactionReference}
                           </span>
@@ -7014,10 +7053,10 @@ function DashboardContent() {
                         {isPaid ? 'PAID' : isDue ? 'DUE NOW' : 'SCHEDULED'})
                       </span>
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  ))}
+                </div>
+              );
+            })()}
             <div className="flex justify-between pt-2">
               <button
                 type="button"
