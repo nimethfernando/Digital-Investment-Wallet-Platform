@@ -56,6 +56,9 @@ router.get('/dealflow/my-posts', (req, res, next) =>
 router.get('/dealflow/my-applications', (req, res, next) =>
   ventureMatchmakingController.getMyApplications(req, res, next)
 );
+router.get('/dealflow/my-matches', (req, res, next) =>
+  ventureMatchmakingController.getMyMatches(req, res, next)
+);
 
 export default router;
 

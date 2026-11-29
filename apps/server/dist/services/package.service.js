@@ -314,6 +314,7 @@ class PackageService {
                         'package_monthly_return_rate',
                         'package_lock_in_months',
                         'package_min_lockin_months',
+                        'package_maturity_deduction_pct',
                         'package_early_exit_penalty_pct',
                         'payout_day_of_month',
                         'withdrawal_processing_days',
@@ -332,12 +333,15 @@ class PackageService {
         const baseApr = (baseRate * 12 * 100).toFixed(1);
         const shortApr = (shortRate * 12 * 100).toFixed(1);
         const longApr = (longRate * 12 * 100).toFixed(1);
+        const parsedMaturityDeduction = parseFloat(settingsMap['package_maturity_deduction_pct'] || '2.00');
+        const parsedEarlyPenalty = parseFloat(settingsMap['package_early_exit_penalty_pct'] || '5.00');
         return {
             minAmount: parseFloat(settingsMap['package_min_amount'] || '1000'),
             maxAmount: parseFloat(settingsMap['package_max_amount'] || '10000'),
             monthlyReturnRate: baseRate,
             lockInMonths,
-            earlyExitPenaltyPct: parseFloat(settingsMap['package_early_exit_penalty_pct'] || '5.00'),
+            maturityDeductionPct: Number.isFinite(parsedMaturityDeduction) && parsedMaturityDeduction >= 0 ? parsedMaturityDeduction : 2.0,
+            earlyExitPenaltyPct: Number.isFinite(parsedEarlyPenalty) && parsedEarlyPenalty >= 0 ? parsedEarlyPenalty : 5.0,
             payoutDayOfMonth: parseInt(settingsMap['payout_day_of_month'] || '1', 10),
             withdrawalProcessingDays: parseInt(settingsMap['withdrawal_processing_days'] || '15', 10),
             availableTerms: [
@@ -352,20 +356,29 @@ class PackageService {
      */
     async getUserPackages(userId) {
         await this.repairDuplicateReturnDates().catch(() => { });
-        const packages = await prisma_1.prisma.investmentPackage.findMany({
-            where: { userId },
-            include: {
-                returns: {
-                    orderBy: { periodIndex: 'desc' },
+        const [packages, rules] = await Promise.all([
+            prisma_1.prisma.investmentPackage.findMany({
+                where: { userId },
+                include: {
+                    returns: {
+                        orderBy: { periodIndex: 'desc' },
+                    },
                 },
-            },
-            orderBy: { createdAt: 'desc' },
-        });
+                orderBy: { createdAt: 'desc' },
+            }),
+            this.getPackageSettings(),
+        ]);
         const now = new Date();
+        const maturityDeductionPctDec = new decimal_js_1.default(rules.maturityDeductionPct);
+        const earlyExitPenaltyPctDec = new decimal_js_1.default(rules.earlyExitPenaltyPct);
         return packages.map((pkg) => {
             const amountDec = new decimal_js_1.default(pkg.amount.toString());
             const rateDec = new decimal_js_1.default(pkg.returnRateSnapshot.toString());
             const projectedMonthly = amountDec.times(rateDec);
+            const maturityDeductionAmt = new decimal_js_1.default(amountDec.mul(maturityDeductionPctDec).div(100).toFixed(2));
+            const netMaturityPayout = decimal_js_1.default.max(new decimal_js_1.default(0), amountDec.minus(maturityDeductionAmt));
+            const earlyExitDeductionAmt = new decimal_js_1.default(amountDec.mul(earlyExitPenaltyPctDec).div(100).toFixed(2));
+            const netEarlyExitPayout = decimal_js_1.default.max(new decimal_js_1.default(0), amountDec.minus(earlyExitDeductionAmt));
             let progressPercent = 0;
             if (pkg.lockInStart && pkg.lockInEnd) {
                 const start = pkg.lockInStart.getTime();
@@ -394,11 +407,22 @@ class PackageService {
                 id: pkg.id,
                 packageCode: pkg.packageCode,
                 amount: amountDec.toFixed(2),
+                grossAmount: amountDec.toFixed(2),
                 currency: pkg.currency,
                 returnRateSnapshot: rateDec.toFixed(4),
                 returnRatePercent: rateDec.times(100).toFixed(1) + '%',
                 projectedMonthly: projectedMonthly.toFixed(2),
                 totalEarned: totalEarned.toFixed(2),
+                maturityDeductionPct: Number(maturityDeductionPctDec.toFixed(2)),
+                maturityDeductionAmount: maturityDeductionAmt.toFixed(2),
+                netMaturityPayout: netMaturityPayout.toFixed(2),
+                maturityDeductionReason: maturityDeductionAmt.greaterThan(0)
+                    ? `${maturityDeductionPctDec.toFixed(2)}% FD Maturity / Redemption Deduction`
+                    : '0% FD Maturity Deduction',
+                earlyExitPenaltyPct: Number(earlyExitPenaltyPctDec.toFixed(2)),
+                earlyExitDeductionAmount: earlyExitDeductionAmt.toFixed(2),
+                netEarlyExitPayout: netEarlyExitPayout.toFixed(2),
+                earlyExitDeductionReason: `${earlyExitPenaltyPctDec.toFixed(2)}% FD Early Redemption Deduction (Admin Review Required)`,
                 lockInMonths: pkg.lockInMonths,
                 status: pkg.status,
                 purchaseDate: pkg.purchaseDate,
@@ -518,6 +542,11 @@ class PackageService {
                     depositProofUrl: params.proofUrl || null,
                 },
             });
+            // For UPI without uploaded proof yet, DepositModal immediately collects the INR UPI payment proof & UTR
+            // so we avoid creating an orphaned USD deposit row without proof/UTR.
+            if (String(params.depositMethod || '').toUpperCase() === 'UPI' && !params.proofUrl) {
+                return [newPkg, null];
+            }
             const newDeposit = await tx.depositRequest.create({
                 data: {
                     depositCode,

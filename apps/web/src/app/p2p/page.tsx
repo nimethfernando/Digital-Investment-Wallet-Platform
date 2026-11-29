@@ -92,7 +92,7 @@ export interface P2PCorridorConfig {
   enabled: boolean;
 }
 
-export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
+const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
   {
     id: 'in',
     countryCode: 'IN',
@@ -242,6 +242,7 @@ interface P2POfferItem {
   isCuratedOffline?: boolean;
   lastSeen?: string;
   isDeskConcierge?: boolean;
+  isPriorityDesk?: boolean;
   trader: {
     id: string;
     name: string;
@@ -263,6 +264,8 @@ interface P2POfferItem {
     reviewCount?: number;
     reputationScore?: number;
     reputationTier?: 'INSTITUTIONAL' | 'TRUSTED' | 'STANDARD' | 'CAUTION';
+    credibilityLevel?: string;
+    memberSince?: string;
     hasDisputeWarning?: boolean;
     accountAgeDays?: number;
   };
@@ -2564,7 +2567,7 @@ function P2PPageContent() {
               )}
 
               {/* Admin Priority Desk Direct Fulfillment Action (INR transactions) */}
-              {(user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN' || user?.role === 'STAFF') &&
+              {(user?.role === 'ADMIN' || (user?.role as string) === 'SUPER_ADMIN' || user?.role === 'STAFF') &&
                 activeChatOrder.fiatCurrency === 'INR' &&
                 !['COMPLETED', 'CANCELLED', 'DECLINED', 'EXPIRED'].includes(activeChatOrder.status) && (
                   <button
@@ -3086,7 +3089,7 @@ function P2PPageContent() {
                     setExpressAmount(avail > 0 ? avail.toFixed(2) : '0');
                   } else {
                     const fiatMax = avail * expressRate;
-                    const finalAmt = Math.min(fiatMax, expressMaxLimit);
+                    const finalAmt = Math.min(fiatMax, Number(expressMaxLimit) || fiatMax);
                     setExpressAmount(finalAmt > 0 ? Math.floor(finalAmt).toString() : '0');
                   }
                 } else {
@@ -4047,7 +4050,7 @@ function P2PPageContent() {
                       Trader: <span className="font-bold text-slate-700 dark:text-slate-200">{order.counterparty.name}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {(user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN' || user?.role === 'STAFF') &&
+                      {(user?.role === 'ADMIN' || (user?.role as string) === 'SUPER_ADMIN' || user?.role === 'STAFF') &&
                         order.fiatCurrency === 'INR' &&
                         !['COMPLETED', 'CANCELLED', 'DECLINED', 'EXPIRED'].includes(order.status) && (
                           <button
@@ -4270,7 +4273,7 @@ function P2PPageContent() {
             merchantMsg={merchantMsg}
             effectiveP2pDeposit={effectiveP2pDeposit}
             onApplyMerchant={handleApplyMerchant}
-            onRefundMerchant={() => setRefundConfirmModalOpen(true)}
+            onRefundMerchant={async () => setRefundConfirmModalOpen(true)}
             onApplicationSubmitted={fetchMerchantStatus}
             onNavigateToPostAd={() => navigateTo('post-ad')}
             onViewPublicProfile={(uid) => setViewingTraderId(uid)}

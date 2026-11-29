@@ -19,6 +19,26 @@ export type OpportunityStatus =
   | 'CLOSED';
 export type OpportunityVisibility = 'CLIENT_DEALFLOW' | 'MATCHED_ONLY';
 export type ApplicationStatus = 'PENDING_REVIEW' | 'SHORTLISTED' | 'CONNECTED' | 'DECLINED';
+export type MatchStatus =
+  | 'PENDING'
+  | 'CONTACTED'
+  | 'MEETING_SCHEDULED'
+  | 'IN_DISCUSSION'
+  | 'COMPLETED'
+  | 'SUCCESSFUL'
+  | 'REJECTED'
+  | 'CLOSED';
+
+export const MATCH_LIFECYCLE_STATUSES: MatchStatus[] = [
+  'PENDING',
+  'CONTACTED',
+  'MEETING_SCHEDULED',
+  'IN_DISCUSSION',
+  'COMPLETED',
+  'SUCCESSFUL',
+  'REJECTED',
+  'CLOSED',
+];
 
 export const OPPORTUNITY_LIFECYCLE_STATUSES: OpportunityStatus[] = [
   'DRAFT',
@@ -142,6 +162,8 @@ export interface CreateOpportunityInput {
   locationCountryCode?: string;
   contactEmail?: string;
   contactPhone?: string;
+  documentUrl?: string;
+  externalUrl?: string;
   saveAsDraft?: boolean;
   status?: OpportunityStatus;
   visibility?: OpportunityVisibility;
@@ -233,6 +255,8 @@ export class VentureMatchmakingService {
         `ALTER TABLE diw_venture_opportunities ADD COLUMN expiresAt DATETIME NULL`,
         `ALTER TABLE diw_venture_opportunities ADD COLUMN adminNotes TEXT NULL`,
         `ALTER TABLE diw_venture_opportunities ADD COLUMN promotedListingId VARCHAR(64) NULL`,
+        `ALTER TABLE diw_venture_opportunities ADD COLUMN documentUrl VARCHAR(500) NULL`,
+        `ALTER TABLE diw_venture_opportunities ADD COLUMN externalUrl VARCHAR(500) NULL`,
       ];
       for (const sql of alterColumns) {
         try {
@@ -241,6 +265,45 @@ export class VentureMatchmakingService {
           // Column already exists
         }
       }
+
+      // Create Mediated Startup–Investor / Startup–Lender Matches & Meetings table
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS diw_venture_matches (
+          id VARCHAR(36) NOT NULL PRIMARY KEY,
+          matchCode VARCHAR(32) NOT NULL UNIQUE,
+          initiatorDirection VARCHAR(32) NOT NULL DEFAULT 'ADMIN_CURATED',
+          investorOpportunityId VARCHAR(36) NULL,
+          investorUserId VARCHAR(36) NOT NULL,
+          startupListingId VARCHAR(36) NULL,
+          startupOpportunityId VARCHAR(36) NULL,
+          startupUserId VARCHAR(36) NULL,
+          dealType VARCHAR(32) NOT NULL DEFAULT 'EQUITY_INVESTMENT',
+          proposedAmount DECIMAL(20, 2) NULL,
+          currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+          matchScore INT NOT NULL DEFAULT 0,
+          matchReasons TEXT NULL,
+          status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+          internalNotes TEXT NULL,
+          sharedSummary TEXT NULL,
+          contactedInvestorAt DATETIME NULL,
+          contactedStartupAt DATETIME NULL,
+          meetingScheduledAt DATETIME NULL,
+          meetingMode VARCHAR(40) NULL,
+          meetingLink VARCHAR(500) NULL,
+          meetingAgenda TEXT NULL,
+          meetingNotes TEXT NULL,
+          activityLog LONGTEXT NULL,
+          createdByAdminId VARCHAR(36) NULL,
+          createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          INDEX idx_vm_investor (investorUserId),
+          INDEX idx_vm_startup (startupUserId),
+          INDEX idx_vm_status (status),
+          INDEX idx_vm_inv_opp (investorOpportunityId),
+          INDEX idx_vm_st_list (startupListingId),
+          INDEX idx_vm_st_opp (startupOpportunityId)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
 
       // Normalize legacy 'ACTIVE' rows to 'PUBLISHED' so lifecycle status is explicit
       try {
@@ -563,8 +626,9 @@ export class VentureMatchmakingService {
         expectedInterestRate, tenureMonths, industry, stage, locationCountry,
         locationCountryCode, status, contactEmail, contactPhone,
         visibility, approvedBy, approvedByEmail, approvedAt,
-        publishedBy, publishedByEmail, publishedAt, expiresAt, adminNotes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        publishedBy, publishedByEmail, publishedAt, expiresAt, adminNotes,
+        documentUrl, externalUrl
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       oppId,
       oppCode,
@@ -595,7 +659,9 @@ export class VentureMatchmakingService {
       publishedByEmail,
       publishedAt,
       expiresAtDate && !isNaN(expiresAtDate.getTime()) ? expiresAtDate : null,
-      data.adminNotes ? data.adminNotes.trim() : null
+      data.adminNotes ? data.adminNotes.trim() : null,
+      data.documentUrl ? String(data.documentUrl).trim().slice(0, 500) : null,
+      data.externalUrl ? String(data.externalUrl).trim().slice(0, 500) : null
     );
 
     // Notify Admin of new opportunity
@@ -1332,12 +1398,14 @@ export class VentureMatchmakingService {
               connectedAt: a.connectedAt,
             }))
           : [],
-      contactEmail: r.contactEmail || null,
-      contactPhone: r.contactPhone || null,
+      contactEmail: context?.isAdmin || r.userId === viewerId ? r.contactEmail || null : null,
+      contactPhone: context?.isAdmin || r.userId === viewerId ? r.contactPhone || null : null,
+      documentUrl: r.documentUrl || null,
+      externalUrl: r.externalUrl || null,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       creator: {
-        email: r.creatorEmail || 'Confidential Member',
+        email: context?.isAdmin || r.userId === viewerId ? r.creatorEmail || 'Confidential Member' : 'Mediated via Avora Desk',
         firstName: r.creatorFirstName || '',
         lastName: r.creatorLastName || '',
         country: r.creatorCountry || '',
@@ -1390,6 +1458,1109 @@ export class VentureMatchmakingService {
           }
         : undefined,
     };
+  }
+
+  // =========================================================================
+  // MEDIATED STARTUP–INVESTOR / STARTUP–LENDER MATCHING & MEETING WORKFLOW
+  // =========================================================================
+
+  private computeCompatibilityScore(
+    investorOpp: any,
+    startup: {
+      dealType: string;
+      targetAmount: number;
+      minAmount?: number | null;
+      industry: string;
+      stage?: string | null;
+      country?: string | null;
+      tenureMonths?: number | null;
+    }
+  ): { score: number; reasons: string[] } {
+    let score = 20; // Baseline active-profile score
+    const reasons: string[] = [];
+
+    const invDeal = String(investorOpp.dealType || '').toUpperCase();
+    const stDeal = String(startup.dealType || '').toUpperCase();
+    if (invDeal === stDeal) {
+      score += 28;
+      reasons.push(invDeal === 'DEBT_LOAN' ? 'Funding Type Match: Loan / Debt' : 'Funding Type Match: Equity');
+    } else if (stDeal === 'HYBRID' || invDeal === 'HYBRID') {
+      score += 14;
+      reasons.push('Flexible / Hybrid Funding Structure');
+    }
+
+    // Industry / Sector overlap
+    const invInd = String(investorOpp.industry || '').toLowerCase();
+    const stInd = String(startup.industry || '').toLowerCase();
+    const invTokens = invInd.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+    const stTokens = stInd.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+    if (invInd && stInd && (invInd === stInd || invTokens.some((t) => stTokens.includes(t)))) {
+      score += 22;
+      reasons.push(`Sector Match: ${startup.industry}`);
+    } else if (invInd.includes('general') || invInd.includes('all') || invInd.includes('multi')) {
+      score += 10;
+      reasons.push('Sector-Agnostic Investor Mandate');
+    }
+
+    // Budget vs Target Amount overlap
+    const invTarget = Number(investorOpp.targetAmount || 0);
+    const invMin = Number(investorOpp.minAmount || 0);
+    const invMax = Number(investorOpp.maxAmount || invTarget || 0);
+    const stTarget = Number(startup.targetAmount || 0);
+    const stMin = Number(startup.minAmount || 0);
+
+    if (stTarget > 0 && invMax > 0) {
+      if ((invMin <= stTarget && invMax >= stTarget) || (stMin > 0 && invMax >= stMin && invMin <= stTarget)) {
+        score += 18;
+        reasons.push(
+          `Budget Fit ($${(invMin || invTarget).toLocaleString()}–$${invMax.toLocaleString()} vs $${stTarget.toLocaleString()} target)`
+        );
+      } else if (invMax >= stTarget * 0.25) {
+        score += 9;
+        reasons.push('Partial / Co-Investment Ticket Fit');
+      }
+    }
+
+    // Geography / Market alignment
+    const invGeo = String(investorOpp.locationCountry || 'Global').toLowerCase();
+    const stGeo = String(startup.country || '').toLowerCase();
+    if (invGeo === 'global' || invGeo.includes('global') || invGeo.includes('worldwide')) {
+      score += 6;
+      reasons.push('Global Geography Mandate');
+    } else if (invGeo && stGeo && (invGeo === stGeo || invGeo.includes(stGeo) || stGeo.includes(invGeo))) {
+      score += 7;
+      reasons.push(`Market Match: ${startup.country}`);
+    }
+
+    // Stage alignment
+    const invStage = String(investorOpp.stage || '').toLowerCase();
+    const stStage = String(startup.stage || '').toLowerCase();
+    if (invStage && stStage && (invStage === stStage || invStage.includes(stStage) || stStage.includes(invStage))) {
+      score += 5;
+      reasons.push(`Stage Match: ${startup.stage}`);
+    }
+
+    return { score: Math.min(100, score), reasons };
+  }
+
+  /**
+   * ADMIN: Smart Match Suggestions Engine
+   * Cross-matches Investor/Lender profiles (OFFERING_CAPITAL) against BOTH:
+   *  1) Full Startup Profiles (diw_startup_listings)
+   *  2) Seeking Capital Startup/Borrower Dealflow Posts (diw_venture_opportunities where intent='SEEKING_CAPITAL')
+   */
+  async getAdminMatchSuggestions(filters?: {
+    investorOpportunityId?: string;
+    startupListingId?: string;
+    startupOpportunityId?: string;
+    dealType?: string;
+    search?: string;
+  }) {
+    await this.ensureSchema();
+
+    const [investorOpps, startupOpps, startupListings, existingMatches] = await Promise.all([
+      prisma.$queryRawUnsafe(`
+        SELECT o.*, u.email as creatorEmail, u.firstName as creatorFirstName, u.lastName as creatorLastName,
+               u.phone as creatorPhone, u.country as creatorCountry, u.kycStatus as creatorKycStatus
+        FROM diw_venture_opportunities o
+        LEFT JOIN diw_users u ON o.userId = u.id
+        WHERE o.intent = 'OFFERING_CAPITAL'
+          AND o.status NOT IN ('REJECTED', 'SUSPENDED', 'CLOSED', 'EXPIRED')
+        ORDER BY o.createdAt DESC
+        LIMIT 100
+      `) as Promise<any[]>,
+      prisma.$queryRawUnsafe(`
+        SELECT o.*, u.email as creatorEmail, u.firstName as creatorFirstName, u.lastName as creatorLastName,
+               u.phone as creatorPhone, u.country as creatorCountry, u.kycStatus as creatorKycStatus
+        FROM diw_venture_opportunities o
+        LEFT JOIN diw_users u ON o.userId = u.id
+        WHERE o.intent = 'SEEKING_CAPITAL'
+          AND o.status NOT IN ('REJECTED', 'SUSPENDED', 'CLOSED', 'EXPIRED')
+        ORDER BY o.createdAt DESC
+        LIMIT 100
+      `) as Promise<any[]>,
+      prisma.startupListing
+        .findMany({
+          where: { status: { notIn: ['REJECTED', 'SUSPENDED', 'CLOSED'] } },
+          include: {
+            fundSeeker: {
+              select: { id: true, email: true, firstName: true, lastName: true, phone: true, country: true, kycStatus: true },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        })
+        .catch(() => [] as any[]),
+      prisma.$queryRawUnsafe(`
+        SELECT investorOpportunityId, startupListingId, startupOpportunityId, status
+        FROM diw_venture_matches
+        WHERE status NOT IN ('REJECTED', 'CLOSED')
+      `) as Promise<any[]>,
+    ]);
+
+    const matchedPairs = new Set<string>();
+    for (const m of existingMatches || []) {
+      if (m.investorOpportunityId && m.startupListingId) {
+        matchedPairs.add(`IO:${m.investorOpportunityId}|SL:${m.startupListingId}`);
+      }
+      if (m.investorOpportunityId && m.startupOpportunityId) {
+        matchedPairs.add(`IO:${m.investorOpportunityId}|SO:${m.startupOpportunityId}`);
+      }
+    }
+
+    const suggestions: any[] = [];
+    const q = (filters?.search || '').trim().toLowerCase();
+
+    for (const inv of investorOpps || []) {
+      if (filters?.investorOpportunityId && filters.investorOpportunityId !== 'ALL' && inv.id !== filters.investorOpportunityId) {
+        continue;
+      }
+      if (filters?.dealType && filters.dealType !== 'ALL' && inv.dealType !== filters.dealType) {
+        continue;
+      }
+
+      // 1. Pair with full StartupListing profiles
+      for (const st of startupListings || []) {
+        if (filters?.startupListingId && filters.startupListingId !== 'ALL' && st.id !== filters.startupListingId) {
+          continue;
+        }
+        if (st.fundSeekerUserId && st.fundSeekerUserId === inv.userId) continue;
+        if (matchedPairs.has(`IO:${inv.id}|SL:${st.id}`)) continue;
+
+        const stDealType = String(st.instrument || '').toUpperCase() === 'DEBT' ? 'DEBT_LOAN' : 'EQUITY_INVESTMENT';
+        const { score, reasons } = this.computeCompatibilityScore(inv, {
+          dealType: stDealType,
+          targetAmount: Number(st.fundingTarget || 0),
+          minAmount: Number(st.minInvestment || 0),
+          industry: st.industry || 'General',
+          stage: st.stage || '',
+          country: st.country || '',
+          tenureMonths: st.lockInMonths || null,
+        });
+
+        if (q) {
+          const hay = `${inv.title} ${inv.creatorEmail} ${inv.industry} ${st.companyName} ${st.industry} ${st.country}`.toLowerCase();
+          if (!hay.includes(q)) continue;
+        }
+
+        suggestions.push({
+          suggestionKey: `IO:${inv.id}|SL:${st.id}`,
+          score,
+          reasons,
+          dealType: inv.dealType,
+          suggestedAmount: Math.min(
+            Number(inv.maxAmount || inv.targetAmount || 0) || Number(st.fundingTarget || 0),
+            Number(st.fundingTarget || 0)
+          ),
+          investor: {
+            opportunityId: inv.id,
+            opportunityCode: inv.opportunityCode,
+            userId: inv.userId,
+            title: inv.title,
+            name: `${inv.creatorFirstName || ''} ${inv.creatorLastName || ''}`.trim() || inv.creatorEmail || 'Investor',
+            email: inv.creatorEmail || inv.contactEmail || '',
+            phone: inv.creatorPhone || inv.contactPhone || '',
+            dealType: inv.dealType,
+            budget: Number(inv.targetAmount || 0),
+            minTicket: inv.minAmount ? Number(inv.minAmount) : null,
+            maxTicket: inv.maxAmount ? Number(inv.maxAmount) : null,
+            industry: inv.industry,
+            stage: inv.stage,
+            country: inv.locationCountry || inv.creatorCountry || 'Global',
+            tenureMonths: inv.tenureMonths ? Number(inv.tenureMonths) : null,
+            kycStatus: inv.creatorKycStatus || 'NOT_STARTED',
+          },
+          startup: {
+            source: 'STARTUP_LISTING',
+            startupListingId: st.id,
+            startupOpportunityId: null,
+            code: st.slug,
+            userId: st.fundSeekerUserId || null,
+            companyName: st.companyName,
+            founderName: st.fundSeeker
+              ? `${st.fundSeeker.firstName || ''} ${st.fundSeeker.lastName || ''}`.trim() || st.fundSeeker.email
+              : 'Listed Venture',
+            founderEmail: st.fundSeeker?.email || '',
+            dealType: stDealType,
+            instrument: st.instrument,
+            fundingTarget: Number(st.fundingTarget || 0),
+            industry: st.industry,
+            stage: st.stage,
+            country: st.country,
+            pitchDeckUrl: st.pitchDeckUrl || null,
+            dueDiligenceStatus: st.dueDiligenceStatus,
+          },
+        });
+      }
+
+      // 2. Pair with SEEKING_CAPITAL startup/borrower posts
+      for (const stOpp of startupOpps || []) {
+        if (filters?.startupOpportunityId && filters.startupOpportunityId !== 'ALL' && stOpp.id !== filters.startupOpportunityId) {
+          continue;
+        }
+        if (stOpp.userId === inv.userId) continue;
+        if (matchedPairs.has(`IO:${inv.id}|SO:${stOpp.id}`)) continue;
+
+        const { score, reasons } = this.computeCompatibilityScore(inv, {
+          dealType: stOpp.dealType,
+          targetAmount: Number(stOpp.targetAmount || 0),
+          minAmount: stOpp.minAmount ? Number(stOpp.minAmount) : null,
+          industry: stOpp.industry || 'General',
+          stage: stOpp.stage || '',
+          country: stOpp.locationCountry || '',
+          tenureMonths: stOpp.tenureMonths ? Number(stOpp.tenureMonths) : null,
+        });
+
+        if (q) {
+          const hay = `${inv.title} ${inv.creatorEmail} ${inv.industry} ${stOpp.title} ${stOpp.creatorEmail} ${stOpp.industry}`.toLowerCase();
+          if (!hay.includes(q)) continue;
+        }
+
+        suggestions.push({
+          suggestionKey: `IO:${inv.id}|SO:${stOpp.id}`,
+          score,
+          reasons,
+          dealType: inv.dealType,
+          suggestedAmount: Math.min(
+            Number(inv.maxAmount || inv.targetAmount || 0) || Number(stOpp.targetAmount || 0),
+            Number(stOpp.targetAmount || 0)
+          ),
+          investor: {
+            opportunityId: inv.id,
+            opportunityCode: inv.opportunityCode,
+            userId: inv.userId,
+            title: inv.title,
+            name: `${inv.creatorFirstName || ''} ${inv.creatorLastName || ''}`.trim() || inv.creatorEmail || 'Investor',
+            email: inv.creatorEmail || inv.contactEmail || '',
+            phone: inv.creatorPhone || inv.contactPhone || '',
+            dealType: inv.dealType,
+            budget: Number(inv.targetAmount || 0),
+            minTicket: inv.minAmount ? Number(inv.minAmount) : null,
+            maxTicket: inv.maxAmount ? Number(inv.maxAmount) : null,
+            industry: inv.industry,
+            stage: inv.stage,
+            country: inv.locationCountry || inv.creatorCountry || 'Global',
+            tenureMonths: inv.tenureMonths ? Number(inv.tenureMonths) : null,
+            kycStatus: inv.creatorKycStatus || 'NOT_STARTED',
+          },
+          startup: {
+            source: 'SEEKING_OPPORTUNITY',
+            startupListingId: null,
+            startupOpportunityId: stOpp.id,
+            code: stOpp.opportunityCode,
+            userId: stOpp.userId,
+            companyName: stOpp.title,
+            founderName:
+              `${stOpp.creatorFirstName || ''} ${stOpp.creatorLastName || ''}`.trim() ||
+              stOpp.creatorEmail ||
+              'Startup Applicant',
+            founderEmail: stOpp.creatorEmail || stOpp.contactEmail || '',
+            dealType: stOpp.dealType,
+            instrument: stOpp.dealType === 'DEBT_LOAN' ? 'DEBT' : 'EQUITY',
+            fundingTarget: Number(stOpp.targetAmount || 0),
+            industry: stOpp.industry,
+            stage: stOpp.stage || 'Seed',
+            country: stOpp.locationCountry || stOpp.creatorCountry || 'Global',
+            pitchDeckUrl: stOpp.documentUrl || null,
+            externalUrl: stOpp.externalUrl || null,
+            dueDiligenceStatus: stOpp.status,
+          },
+        });
+      }
+    }
+
+    suggestions.sort((a, b) => b.score - a.score);
+
+    return {
+      suggestions: suggestions.slice(0, 60),
+      investorProfiles: (investorOpps || []).map((inv) => ({
+        id: inv.id,
+        opportunityCode: inv.opportunityCode,
+        userId: inv.userId,
+        title: inv.title,
+        name: `${inv.creatorFirstName || ''} ${inv.creatorLastName || ''}`.trim() || inv.creatorEmail || 'Investor',
+        email: inv.creatorEmail || inv.contactEmail || '',
+        dealType: inv.dealType,
+        targetAmount: Number(inv.targetAmount || 0),
+        industry: inv.industry,
+        stage: inv.stage,
+        country: inv.locationCountry || 'Global',
+        status: inv.status,
+      })),
+      startupProfiles: [
+        ...(startupListings || []).map((st: any) => ({
+          source: 'STARTUP_LISTING',
+          id: st.id,
+          code: st.slug,
+          userId: st.fundSeekerUserId || null,
+          companyName: st.companyName,
+          email: st.fundSeeker?.email || '',
+          dealType: String(st.instrument || '').toUpperCase() === 'DEBT' ? 'DEBT_LOAN' : 'EQUITY_INVESTMENT',
+          fundingTarget: Number(st.fundingTarget || 0),
+          industry: st.industry,
+          stage: st.stage,
+          country: st.country,
+          status: st.status,
+        })),
+        ...(startupOpps || []).map((stOpp: any) => ({
+          source: 'SEEKING_OPPORTUNITY',
+          id: stOpp.id,
+          code: stOpp.opportunityCode,
+          userId: stOpp.userId,
+          companyName: stOpp.title,
+          email: stOpp.creatorEmail || stOpp.contactEmail || '',
+          dealType: stOpp.dealType,
+          fundingTarget: Number(stOpp.targetAmount || 0),
+          industry: stOpp.industry,
+          stage: stOpp.stage,
+          country: stOpp.locationCountry || 'Global',
+          status: stOpp.status,
+        })),
+      ],
+    };
+  }
+
+  /**
+   * ADMIN: Create a new Mediated Match pairing an Investor/Lender with a Startup
+   */
+  async adminCreateMatch(
+    adminId: string,
+    input: {
+      investorOpportunityId?: string;
+      investorUserId?: string;
+      startupListingId?: string;
+      startupOpportunityId?: string;
+      startupUserId?: string;
+      initiatorDirection?: 'INVESTOR_TO_STARTUP' | 'STARTUP_TO_INVESTOR' | 'ADMIN_CURATED';
+      dealType?: string;
+      proposedAmount?: number | string;
+      currency?: string;
+      internalNotes?: string;
+      sharedSummary?: string;
+      notifyPartiesNow?: boolean;
+      meetingScheduledAt?: string;
+      meetingMode?: string;
+      meetingLink?: string;
+      meetingAgenda?: string;
+    }
+  ) {
+    await this.ensureSchema();
+
+    if (!input.investorOpportunityId && !input.investorUserId) {
+      throw new Error('An Investor/Lender profile or user is required to create a match.');
+    }
+    if (!input.startupListingId && !input.startupOpportunityId) {
+      throw new Error('A Startup profile or funding application is required to create a match.');
+    }
+
+    // Resolve investor opportunity & user
+    let invOpp: any = null;
+    if (input.investorOpportunityId) {
+      const rows = (await prisma.$queryRawUnsafe(
+        `SELECT * FROM diw_venture_opportunities WHERE id = ? LIMIT 1`,
+        input.investorOpportunityId
+      )) as any[];
+      if (!rows.length) throw new Error('Selected Investor/Lender requirement not found.');
+      invOpp = rows[0];
+    }
+    const investorUserId = input.investorUserId || invOpp?.userId;
+    if (!investorUserId) throw new Error('Could not resolve Investor/Lender user account.');
+
+    // Resolve startup listing or startup opportunity
+    let stListing: any = null;
+    let stOpp: any = null;
+    if (input.startupListingId) {
+      stListing = await prisma.startupListing.findUnique({ where: { id: input.startupListingId } });
+      if (!stListing) throw new Error('Selected Startup profile not found.');
+    }
+    if (input.startupOpportunityId) {
+      const rows = (await prisma.$queryRawUnsafe(
+        `SELECT * FROM diw_venture_opportunities WHERE id = ? LIMIT 1`,
+        input.startupOpportunityId
+      )) as any[];
+      if (!rows.length) throw new Error('Selected Startup funding post not found.');
+      stOpp = rows[0];
+    }
+    const startupUserId = input.startupUserId || stListing?.fundSeekerUserId || stOpp?.userId || null;
+
+    if (startupUserId && startupUserId === investorUserId) {
+      throw new Error('Investor/Lender and Startup cannot belong to the exact same user account.');
+    }
+
+    // Duplicate active match check
+    const dupCheck = (await prisma.$queryRawUnsafe(
+      `SELECT id, matchCode FROM diw_venture_matches
+       WHERE investorUserId = ?
+         AND ((? IS NOT NULL AND startupListingId = ?) OR (? IS NOT NULL AND startupOpportunityId = ?))
+         AND status NOT IN ('REJECTED', 'CLOSED')
+       LIMIT 1`,
+      investorUserId,
+      input.startupListingId || null,
+      input.startupListingId || null,
+      input.startupOpportunityId || null,
+      input.startupOpportunityId || null
+    )) as any[];
+    if (dupCheck.length > 0) {
+      throw new Error(`An active match (${dupCheck[0].matchCode}) already exists between this Investor/Lender and Startup.`);
+    }
+
+    const dealType = (
+      input.dealType ||
+      invOpp?.dealType ||
+      stOpp?.dealType ||
+      (stListing?.instrument === 'DEBT' ? 'DEBT_LOAN' : 'EQUITY_INVESTMENT')
+    ).toUpperCase();
+
+    const { score, reasons } = invOpp
+      ? this.computeCompatibilityScore(invOpp, {
+          dealType,
+          targetAmount: Number(stListing?.fundingTarget || stOpp?.targetAmount || 0),
+          minAmount: Number(stListing?.minInvestment || stOpp?.minAmount || 0),
+          industry: stListing?.industry || stOpp?.industry || 'General',
+          stage: stListing?.stage || stOpp?.stage || '',
+          country: stListing?.country || stOpp?.locationCountry || '',
+          tenureMonths: stListing?.lockInMonths || stOpp?.tenureMonths || null,
+        })
+      : { score: 75, reasons: ['Admin Curated Direct Mediation'] };
+
+    const parsedAmt = input.proposedAmount
+      ? Number(input.proposedAmount)
+      : Number(stListing?.fundingTarget || stOpp?.targetAmount || invOpp?.targetAmount || 0);
+    const meetingDate = input.meetingScheduledAt ? new Date(input.meetingScheduledAt) : null;
+    const hasValidMeeting = Boolean(meetingDate && !isNaN(meetingDate.getTime()));
+    const initialStatus: MatchStatus = hasValidMeeting
+      ? 'MEETING_SCHEDULED'
+      : input.notifyPartiesNow
+      ? 'CONTACTED'
+      : 'PENDING';
+
+    const matchId = `mch_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const matchCode = `MCH-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const nowIso = new Date().toISOString();
+    const initialTimeline = [
+      {
+        at: nowIso,
+        actor: 'ADMIN',
+        action: 'MATCH_CREATED',
+        detail: `Created mediated match ${matchCode} (Score: ${score}%, Status: ${initialStatus}).`,
+      },
+    ];
+
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO diw_venture_matches (
+        id, matchCode, initiatorDirection, investorOpportunityId, investorUserId,
+        startupListingId, startupOpportunityId, startupUserId, dealType,
+        proposedAmount, currency, matchScore, matchReasons, status,
+        internalNotes, sharedSummary, meetingScheduledAt, meetingMode,
+        meetingLink, meetingAgenda, activityLog, createdByAdminId
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      matchId,
+      matchCode,
+      input.initiatorDirection || 'ADMIN_CURATED',
+      input.investorOpportunityId || null,
+      investorUserId,
+      input.startupListingId || null,
+      input.startupOpportunityId || null,
+      startupUserId,
+      dealType,
+      Number.isFinite(parsedAmt) && parsedAmt > 0 ? parsedAmt.toFixed(2) : null,
+      (input.currency || invOpp?.currency || stOpp?.currency || 'USD').toUpperCase(),
+      score,
+      JSON.stringify(reasons),
+      initialStatus,
+      input.internalNotes?.trim() || null,
+      input.sharedSummary?.trim() || null,
+      hasValidMeeting ? meetingDate : null,
+      input.meetingMode?.trim() || (hasValidMeeting ? 'VIDEO_CALL' : null),
+      input.meetingLink?.trim() || null,
+      input.meetingAgenda?.trim() || null,
+      JSON.stringify(initialTimeline),
+      adminId
+    );
+
+    if (adminId && adminId !== 'admin') {
+      await prisma.adminAuditLog
+        .create({
+          data: {
+            userId: adminId,
+            action: 'DEALFLOW_MATCH_CREATED',
+            entity: 'VentureMatch',
+            entityId: matchId,
+            details: `Created mediated match ${matchCode} (${dealType}, Score ${score}%) pairing investor ${investorUserId} with startup ${stListing?.companyName || stOpp?.title || 'profile'}.`,
+          },
+        })
+        .catch(() => {});
+    }
+
+    if (input.notifyPartiesNow || hasValidMeeting) {
+      await this.adminContactMatchParties(matchId, adminId, {
+        recipients: 'BOTH',
+        subject: hasValidMeeting
+          ? `Avora Mediation: Meeting Scheduled (${matchCode})`
+          : `Avora Mediation: Qualified Match Identified (${matchCode})`,
+        message:
+          input.sharedSummary?.trim() ||
+          'Avora Bank Venture & Lending Mediation Desk has identified a strong match for your funding profile and would like to facilitate an introduction.',
+        includeMeetingDetails: hasValidMeeting,
+      }).catch(() => {});
+    }
+
+    return this.getMatchById(matchId, true);
+  }
+
+  /**
+   * ADMIN: List all mediated matches with full hydrated Investor/Lender + Startup profiles & documents
+   */
+  async adminListMatches(filters?: { status?: string; dealType?: string; search?: string }) {
+    await this.ensureSchema();
+    const conditions: string[] = [];
+    const values: any[] = [];
+
+    if (filters?.status && filters.status !== 'ALL') {
+      conditions.push('m.status = ?');
+      values.push(String(filters.status).toUpperCase());
+    }
+    if (filters?.dealType && filters.dealType !== 'ALL') {
+      conditions.push('m.dealType = ?');
+      values.push(String(filters.dealType).toUpperCase());
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const rows = (await prisma.$queryRawUnsafe(
+      `SELECT m.* FROM diw_venture_matches m ${whereClause} ORDER BY m.updatedAt DESC LIMIT 200`,
+      ...values
+    )) as any[];
+
+    const hydrated = await this.hydrateMatches(rows, true);
+    const q = (filters?.search || '').trim().toLowerCase();
+    const filtered = q
+      ? hydrated.filter((m) => {
+          const hay = `${m.matchCode} ${m.status} ${m.dealType} ${m.investor?.name || ''} ${m.investor?.email || ''} ${m.investor?.opportunityTitle || ''} ${m.startup?.companyName || ''} ${m.startup?.founderEmail || ''} ${m.startup?.industry || ''} ${m.internalNotes || ''}`.toLowerCase();
+          return hay.includes(q);
+        })
+      : hydrated;
+
+    // Summary status counts across ALL matches
+    const allStatusRows = (await prisma.$queryRawUnsafe(
+      `SELECT status, COUNT(*) as cnt FROM diw_venture_matches GROUP BY status`
+    )) as any[];
+    const counts: Record<string, number> = {
+      TOTAL: 0,
+      PENDING: 0,
+      CONTACTED: 0,
+      MEETING_SCHEDULED: 0,
+      IN_DISCUSSION: 0,
+      COMPLETED: 0,
+      SUCCESSFUL: 0,
+      REJECTED: 0,
+      CLOSED: 0,
+    };
+    for (const r of allStatusRows || []) {
+      const st = String(r.status || '').toUpperCase();
+      const c = Number(r.cnt || 0);
+      counts.TOTAL += c;
+      if (st in counts) counts[st] = c;
+    }
+
+    return { matches: filtered, counts };
+  }
+
+  /**
+   * User: View my mediated matches & scheduled meetings (Investor/Lender OR Startup Founder)
+   */
+  async getMyMatches(userId: string) {
+    await this.ensureSchema();
+    const rows = (await prisma.$queryRawUnsafe(
+      `SELECT * FROM diw_venture_matches
+       WHERE investorUserId = ? OR startupUserId = ?
+       ORDER BY updatedAt DESC
+       LIMIT 100`,
+      userId,
+      userId
+    )) as any[];
+
+    const hydrated = await this.hydrateMatches(rows, false);
+    return hydrated.map((m) => ({
+      ...m,
+      myRole: m.investorUserId === userId ? 'INVESTOR_LENDER' : 'STARTUP_FOUNDER',
+    }));
+  }
+
+  async getMatchById(matchId: string, isAdmin = true) {
+    await this.ensureSchema();
+    const rows = (await prisma.$queryRawUnsafe(
+      `SELECT * FROM diw_venture_matches WHERE id = ? OR matchCode = ? LIMIT 1`,
+      matchId,
+      matchId
+    )) as any[];
+    if (!rows.length) throw new Error('Mediated match not found.');
+    const hydrated = await this.hydrateMatches(rows, isAdmin);
+    return hydrated[0];
+  }
+
+  /**
+   * ADMIN: Update match status, internal notes, shared summary, or meeting schedule/outcome
+   */
+  async adminUpdateMatch(
+    matchId: string,
+    adminId: string,
+    input: {
+      status?: MatchStatus;
+      internalNotes?: string;
+      sharedSummary?: string;
+      proposedAmount?: number | string | null;
+      meetingScheduledAt?: string | null;
+      meetingMode?: string | null;
+      meetingLink?: string | null;
+      meetingAgenda?: string | null;
+      meetingNotes?: string | null;
+      notifyParties?: boolean;
+    }
+  ) {
+    await this.ensureSchema();
+    const rows = (await prisma.$queryRawUnsafe(
+      `SELECT * FROM diw_venture_matches WHERE id = ? OR matchCode = ? LIMIT 1`,
+      matchId,
+      matchId
+    )) as any[];
+    if (!rows.length) throw new Error('Mediated match not found.');
+    const existing = rows[0];
+
+    let nextStatus = String(existing.status || 'PENDING').toUpperCase() as MatchStatus;
+    if (input.status) {
+      const cand = String(input.status).toUpperCase() as MatchStatus;
+      if (!MATCH_LIFECYCLE_STATUSES.includes(cand)) {
+        throw new Error(`Invalid match status: ${input.status}. Allowed: ${MATCH_LIFECYCLE_STATUSES.join(', ')}`);
+      }
+      nextStatus = cand;
+    }
+
+    let nextMeetingAt: Date | null = existing.meetingScheduledAt ? new Date(existing.meetingScheduledAt) : null;
+    if (input.meetingScheduledAt !== undefined) {
+      if (!input.meetingScheduledAt) {
+        nextMeetingAt = null;
+      } else {
+        const d = new Date(input.meetingScheduledAt);
+        if (isNaN(d.getTime())) throw new Error('Invalid meetingScheduledAt date/time.');
+        nextMeetingAt = d;
+        if (!input.status && (nextStatus === 'PENDING' || nextStatus === 'CONTACTED')) {
+          nextStatus = 'MEETING_SCHEDULED';
+        }
+      }
+    }
+
+    const nextAmount =
+      input.proposedAmount !== undefined
+        ? input.proposedAmount === null || String(input.proposedAmount) === ''
+          ? null
+          : Number(input.proposedAmount).toFixed(2)
+        : existing.proposedAmount;
+
+    let timeline: any[] = [];
+    try {
+      timeline = existing.activityLog ? JSON.parse(existing.activityLog) : [];
+      if (!Array.isArray(timeline)) timeline = [];
+    } catch {
+      timeline = [];
+    }
+
+    const changes: string[] = [];
+    if (nextStatus !== existing.status) changes.push(`Status: ${existing.status} → ${nextStatus}`);
+    if (input.meetingScheduledAt !== undefined && nextMeetingAt) {
+      changes.push(`Meeting scheduled for ${nextMeetingAt.toUTCString()} (${input.meetingMode || existing.meetingMode || 'VIDEO_CALL'})`);
+    }
+    if (input.meetingNotes !== undefined && input.meetingNotes !== existing.meetingNotes) {
+      changes.push('Updated post-meeting notes/outcome');
+    }
+    if (input.internalNotes !== undefined && input.internalNotes !== existing.internalNotes) {
+      changes.push('Updated internal mediation notes');
+    }
+
+    if (changes.length > 0) {
+      timeline.push({
+        at: new Date().toISOString(),
+        actor: 'ADMIN',
+        action: nextStatus !== existing.status ? `STATUS_${nextStatus}` : 'MATCH_UPDATED',
+        detail: changes.join(' • '),
+      });
+    }
+
+    await prisma.$executeRawUnsafe(
+      `UPDATE diw_venture_matches
+       SET status = ?,
+           internalNotes = ?,
+           sharedSummary = ?,
+           proposedAmount = ?,
+           meetingScheduledAt = ?,
+           meetingMode = ?,
+           meetingLink = ?,
+           meetingAgenda = ?,
+           meetingNotes = ?,
+           activityLog = ?
+       WHERE id = ?`,
+      nextStatus,
+      input.internalNotes !== undefined ? input.internalNotes : existing.internalNotes,
+      input.sharedSummary !== undefined ? input.sharedSummary : existing.sharedSummary,
+      nextAmount,
+      nextMeetingAt,
+      input.meetingMode !== undefined ? input.meetingMode : existing.meetingMode,
+      input.meetingLink !== undefined ? input.meetingLink : existing.meetingLink,
+      input.meetingAgenda !== undefined ? input.meetingAgenda : existing.meetingAgenda,
+      input.meetingNotes !== undefined ? input.meetingNotes : existing.meetingNotes,
+      JSON.stringify(timeline),
+      existing.id
+    );
+
+    if (adminId && adminId !== 'admin') {
+      await prisma.adminAuditLog
+        .create({
+          data: {
+            userId: adminId,
+            action: `DEALFLOW_MATCH_${nextStatus}`,
+            entity: 'VentureMatch',
+            entityId: existing.id,
+            details: `Updated mediated match ${existing.matchCode}: ${changes.join('; ') || 'details saved'}`,
+          },
+        })
+        .catch(() => {});
+    }
+
+    if (input.notifyParties) {
+      await this.adminContactMatchParties(existing.id, adminId, {
+        recipients: 'BOTH',
+        subject:
+          nextStatus === 'MEETING_SCHEDULED'
+            ? `Avora Mediation Meeting Scheduled — ${existing.matchCode}`
+            : `Avora Mediation Update (${nextStatus}) — ${existing.matchCode}`,
+        message:
+          input.sharedSummary ||
+          existing.sharedSummary ||
+          `Your mediated match ${existing.matchCode} status has been updated to ${nextStatus}.`,
+        includeMeetingDetails: Boolean(nextMeetingAt),
+      }).catch(() => {});
+    }
+
+    return this.getMatchById(existing.id, true);
+  }
+
+  /**
+   * ADMIN: Contact & notify Investor/Lender and/or Startup via Email + In-App Notification
+   */
+  async adminContactMatchParties(
+    matchId: string,
+    adminId: string,
+    input: {
+      recipients: 'BOTH' | 'INVESTOR' | 'STARTUP';
+      subject?: string;
+      message: string;
+      includeMeetingDetails?: boolean;
+    }
+  ) {
+    await this.ensureSchema();
+    const match = await this.getMatchById(matchId, true);
+    const cleanMsg = String(input.message || '').trim();
+    if (!cleanMsg) {
+      throw new Error('Outreach message is required.');
+    }
+
+    const recipients = (input.recipients || 'BOTH').toUpperCase() as 'BOTH' | 'INVESTOR' | 'STARTUP';
+    const subject =
+      (input.subject || '').trim() || `Avora Venture & Lending Mediation Update (${match.matchCode})`;
+
+    const meetingHtml =
+      input.includeMeetingDetails && match.meetingScheduledAt
+        ? `<div style="margin:12px 0;padding:12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">
+             <p style="margin:0 0 6px 0;"><strong>Facilitated Meeting Details:</strong></p>
+             <p style="margin:0;">Date &amp; Time: <strong>${new Date(match.meetingScheduledAt).toUTCString()}</strong></p>
+             <p style="margin:0;">Mode: <strong>${match.meetingMode || 'VIDEO_CALL'}</strong></p>
+             ${match.meetingLink ? `<p style="margin:0;">Meeting Link / Location: <a href="${match.meetingLink}">${match.meetingLink}</a></p>` : ''}
+             ${match.meetingAgenda ? `<p style="margin:4px 0 0 0;">Agenda: ${match.meetingAgenda}</p>` : ''}
+           </div>`
+        : '';
+
+    const notified: string[] = [];
+    const now = new Date();
+
+    if ((recipients === 'BOTH' || recipients === 'INVESTOR') && match.investor?.email) {
+      notificationService
+        .sendEmail({
+          to: match.investor.email,
+          subject,
+          html: `
+            <div style="font-family:sans-serif;color:#1e293b;">
+              <h3>${subject}</h3>
+              <p>Hello ${match.investor.name || 'Investor / Lender'},</p>
+              <p><strong>Match Reference:</strong> ${match.matchCode} (${match.startup?.companyName || 'Matched Startup'})</p>
+              <p>${cleanMsg.replace(/\n/g, '<br/>')}</p>
+              ${meetingHtml}
+              <p>Log in to Avora Bank → Investments → Venture &amp; Lending Dealflow → <strong>My Dealflow Activity</strong> to view your match and meeting details.</p>
+            </div>
+          `,
+        })
+        .catch(() => {});
+
+      if (match.investorUserId) {
+        await prisma.userNotification
+          .create({
+            data: {
+              userId: match.investorUserId,
+              category: 'ACCOUNT',
+              type: 'DEALFLOW_MATCH_OUTREACH',
+              severity: input.includeMeetingDetails ? 'SUCCESS' : 'INFO',
+              title: subject.slice(0, 180),
+              message: `${cleanMsg}${input.includeMeetingDetails && match.meetingScheduledAt ? ` | Meeting: ${new Date(match.meetingScheduledAt).toUTCString()}` : ''}`,
+              referenceCode: match.matchCode,
+              amount: match.proposedAmount ? String(match.proposedAmount) : null,
+              currency: match.currency || 'USD',
+              status: match.status,
+              actionUrl: '/investments?tab=dealflow',
+              actionLabel: 'View Match',
+            },
+          })
+          .catch(() => {});
+      }
+      notified.push(`Investor (${match.investor.email})`);
+    }
+
+    if ((recipients === 'BOTH' || recipients === 'STARTUP') && (match.startup?.founderEmail || match.startupUserId)) {
+      if (match.startup?.founderEmail) {
+        notificationService
+          .sendEmail({
+            to: match.startup.founderEmail,
+            subject,
+            html: `
+              <div style="font-family:sans-serif;color:#1e293b;">
+                <h3>${subject}</h3>
+                <p>Hello ${match.startup.founderName || 'Founder'},</p>
+                <p><strong>Match Reference:</strong> ${match.matchCode} (${match.investor?.opportunityTitle || 'Matched Investor / Lender'})</p>
+                <p>${cleanMsg.replace(/\n/g, '<br/>')}</p>
+                ${meetingHtml}
+                <p>Log in to Avora Bank → Investments → Venture &amp; Lending Dealflow → <strong>My Dealflow Activity</strong> to view your match and meeting details.</p>
+              </div>
+            `,
+          })
+          .catch(() => {});
+      }
+
+      if (match.startupUserId) {
+        await prisma.userNotification
+          .create({
+            data: {
+              userId: match.startupUserId,
+              category: 'ACCOUNT',
+              type: 'DEALFLOW_MATCH_OUTREACH',
+              severity: input.includeMeetingDetails ? 'SUCCESS' : 'INFO',
+              title: subject.slice(0, 180),
+              message: `${cleanMsg}${input.includeMeetingDetails && match.meetingScheduledAt ? ` | Meeting: ${new Date(match.meetingScheduledAt).toUTCString()}` : ''}`,
+              referenceCode: match.matchCode,
+              amount: match.proposedAmount ? String(match.proposedAmount) : null,
+              currency: match.currency || 'USD',
+              status: match.status,
+              actionUrl: '/investments?tab=dealflow',
+              actionLabel: 'View Match',
+            },
+          })
+          .catch(() => {});
+      }
+      notified.push(`Startup (${match.startup?.founderEmail || match.startup?.companyName})`);
+    }
+
+    // Update contacted timestamps, status (PENDING -> CONTACTED), and activity log
+    const nextStatus: MatchStatus =
+      match.status === 'PENDING'
+        ? input.includeMeetingDetails && match.meetingScheduledAt
+          ? 'MEETING_SCHEDULED'
+          : 'CONTACTED'
+        : match.status;
+
+    const timeline = Array.isArray(match.activityLog) ? [...match.activityLog] : [];
+    timeline.push({
+      at: now.toISOString(),
+      actor: 'ADMIN',
+      action: 'PARTIES_CONTACTED',
+      detail: `Contacted ${notified.join(' & ') || recipients}: "${cleanMsg.slice(0, 140)}"`,
+    });
+
+    await prisma.$executeRawUnsafe(
+      `UPDATE diw_venture_matches
+       SET status = ?,
+           contactedInvestorAt = ?,
+           contactedStartupAt = ?,
+           activityLog = ?
+       WHERE id = ?`,
+      nextStatus,
+      recipients === 'BOTH' || recipients === 'INVESTOR' ? now : match.contactedInvestorAt || null,
+      recipients === 'BOTH' || recipients === 'STARTUP' ? now : match.contactedStartupAt || null,
+      JSON.stringify(timeline),
+      match.id
+    );
+
+    if (adminId && adminId !== 'admin') {
+      await prisma.adminAuditLog
+        .create({
+          data: {
+            userId: adminId,
+            action: 'DEALFLOW_MATCH_CONTACTED',
+            entity: 'VentureMatch',
+            entityId: match.id,
+            details: `Contacted ${notified.join(' & ')} for match ${match.matchCode}. Subject: ${subject}`,
+          },
+        })
+        .catch(() => {});
+    }
+
+    const updated = await this.getMatchById(match.id, true);
+    return {
+      success: true,
+      notified,
+      data: updated,
+      message: `Notification & email dispatched to ${notified.join(' & ') || recipients}.`,
+    };
+  }
+
+  private async hydrateMatches(rows: any[], isAdmin: boolean) {
+    if (!rows || rows.length === 0) return [];
+
+    const userIds = Array.from(
+      new Set(
+        rows.flatMap((r) => [r.investorUserId, r.startupUserId]).filter(Boolean).map(String)
+      )
+    );
+    const oppIds = Array.from(
+      new Set(
+        rows.flatMap((r) => [r.investorOpportunityId, r.startupOpportunityId]).filter(Boolean).map(String)
+      )
+    );
+    const listingIds = Array.from(
+      new Set(rows.map((r) => r.startupListingId).filter(Boolean).map(String))
+    );
+
+    const [users, opps, listings] = await Promise.all([
+      userIds.length
+        ? prisma.user
+            .findMany({
+              where: { id: { in: userIds } },
+              select: { id: true, email: true, firstName: true, lastName: true, phone: true, country: true, kycStatus: true },
+            })
+            .catch(() => [])
+        : [],
+      oppIds.length
+        ? (prisma.$queryRawUnsafe(
+            `SELECT * FROM diw_venture_opportunities WHERE id IN (${oppIds.map(() => '?').join(',')})`,
+            ...oppIds
+          ) as Promise<any[]>).catch(() => [])
+        : [],
+      listingIds.length
+        ? prisma.startupListing
+            .findMany({
+              where: { id: { in: listingIds } },
+            })
+            .catch(() => [])
+        : [],
+    ]);
+
+    const userMap = new Map(users.map((u: any) => [u.id, u]));
+    const oppMap = new Map((opps || []).map((o: any) => [o.id, o]));
+    const listingMap = new Map((listings || []).map((l: any) => [l.id, l]));
+
+    return rows.map((r) => {
+      const invUser: any = userMap.get(r.investorUserId);
+      const stUser: any = r.startupUserId ? userMap.get(r.startupUserId) : null;
+      const invOpp: any = r.investorOpportunityId ? oppMap.get(r.investorOpportunityId) : null;
+      const stOpp: any = r.startupOpportunityId ? oppMap.get(r.startupOpportunityId) : null;
+      const stListing: any = r.startupListingId ? listingMap.get(r.startupListingId) : null;
+
+      let parsedReasons: string[] = [];
+      try {
+        parsedReasons = r.matchReasons ? JSON.parse(r.matchReasons) : [];
+      } catch {}
+
+      let parsedTimeline: any[] = [];
+      try {
+        parsedTimeline = r.activityLog ? JSON.parse(r.activityLog) : [];
+      } catch {}
+
+      let startupDocs: any[] = [];
+      if (stListing?.supportingDocuments) {
+        try {
+          const parsed = JSON.parse(stListing.supportingDocuments);
+          if (Array.isArray(parsed)) startupDocs = parsed;
+        } catch {}
+      }
+      if (stListing?.pitchDeckUrl) {
+        startupDocs.unshift({ title: 'Pitch Deck / Investor Presentation', url: stListing.pitchDeckUrl });
+      }
+      if (stOpp?.documentUrl) {
+        startupDocs.push({ title: 'Startup Supporting Document', url: stOpp.documentUrl });
+      }
+
+      return {
+        id: r.id,
+        matchCode: r.matchCode,
+        initiatorDirection: r.initiatorDirection,
+        investorOpportunityId: r.investorOpportunityId || null,
+        investorUserId: r.investorUserId,
+        startupListingId: r.startupListingId || null,
+        startupOpportunityId: r.startupOpportunityId || null,
+        startupUserId: r.startupUserId || null,
+        dealType: r.dealType,
+        proposedAmount: r.proposedAmount ? Number(r.proposedAmount) : null,
+        currency: r.currency || 'USD',
+        matchScore: Number(r.matchScore || 0),
+        matchReasons: parsedReasons,
+        status: r.status as MatchStatus,
+        internalNotes: isAdmin ? r.internalNotes || null : null,
+        sharedSummary: r.sharedSummary || null,
+        contactedInvestorAt: r.contactedInvestorAt || null,
+        contactedStartupAt: r.contactedStartupAt || null,
+        meetingScheduledAt: r.meetingScheduledAt || null,
+        meetingMode: r.meetingMode || null,
+        meetingLink: r.meetingLink || null,
+        meetingAgenda: r.meetingAgenda || null,
+        meetingNotes: isAdmin ? r.meetingNotes || null : r.meetingNotes || null,
+        activityLog: isAdmin ? parsedTimeline : parsedTimeline.filter((e) => e.action !== 'MATCH_UPDATED'),
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        investor: {
+          userId: r.investorUserId,
+          name: invUser
+            ? `${invUser.firstName || ''} ${invUser.lastName || ''}`.trim() || invUser.email
+            : 'Investor / Lender',
+          email: isAdmin ? invUser?.email || invOpp?.contactEmail || '' : 'Mediated via Avora Desk',
+          phone: isAdmin ? invUser?.phone || invOpp?.contactPhone || '' : null,
+          country: invOpp?.locationCountry || invUser?.country || 'Global',
+          kycStatus: invUser?.kycStatus || 'NOT_STARTED',
+          opportunityCode: invOpp?.opportunityCode || null,
+          opportunityTitle: invOpp?.title || 'Direct Capital Mandate',
+          budget: invOpp ? Number(invOpp.targetAmount || 0) : r.proposedAmount ? Number(r.proposedAmount) : null,
+          minTicket: invOpp?.minAmount ? Number(invOpp.minAmount) : null,
+          maxTicket: invOpp?.maxAmount ? Number(invOpp.maxAmount) : null,
+          industry: invOpp?.industry || null,
+          stage: invOpp?.stage || null,
+          tenureMonths: invOpp?.tenureMonths ? Number(invOpp.tenureMonths) : null,
+          preferredTerms: invOpp?.preferredTerms || null,
+        },
+        startup: {
+          source: stListing ? 'STARTUP_LISTING' : 'SEEKING_OPPORTUNITY',
+          userId: r.startupUserId || null,
+          code: stListing?.slug || stOpp?.opportunityCode || null,
+          companyName: stListing?.companyName || stOpp?.title || 'Startup Venture',
+          founderName: stUser
+            ? `${stUser.firstName || ''} ${stUser.lastName || ''}`.trim() || stUser.email
+            : 'Startup Founder',
+          founderEmail: isAdmin ? stUser?.email || stOpp?.contactEmail || '' : 'Mediated via Avora Desk',
+          founderPhone: isAdmin ? stUser?.phone || stOpp?.contactPhone || '' : null,
+          industry: stListing?.industry || stOpp?.industry || 'General',
+          stage: stListing?.stage || stOpp?.stage || null,
+          country: stListing?.country || stOpp?.locationCountry || 'Global',
+          fundingTarget: Number(stListing?.fundingTarget || stOpp?.targetAmount || 0),
+          instrument: stListing?.instrument || (stOpp?.dealType === 'DEBT_LOAN' ? 'DEBT' : 'EQUITY'),
+          dueDiligenceStatus: stListing?.dueDiligenceStatus || stOpp?.status || 'UNDER_REVIEW',
+          documents: startupDocs,
+          externalUrl: stOpp?.externalUrl || null,
+        },
+      };
+    });
   }
 }
 

@@ -129,6 +129,23 @@ class VentureMatchmakingController {
             next(err);
         }
     }
+    /**
+     * GET /api/v1/investments/dealflow/my-matches
+     * List Avora-mediated matches & scheduled meetings for current user
+     */
+    async getMyMatches(req, res, next) {
+        try {
+            const userId = req.user?.id || req.user?.userId;
+            if (!userId) {
+                return res.status(401).json({ success: false, message: 'Authentication required.' });
+            }
+            const list = await ventureMatchmaking_service_1.ventureMatchmakingService.getMyMatches(userId);
+            res.json({ success: true, count: list.length, data: list });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
     // =========================================================================
     // ADMIN MATCHMAKING & CURATION DESK
     // =========================================================================
@@ -217,6 +234,85 @@ class VentureMatchmakingController {
                 ...req.body,
                 adminEmail,
             });
+            res.json(result);
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * GET /api/v1/admin/dealflow/match-suggestions
+     */
+    async adminGetMatchSuggestions(req, res, next) {
+        try {
+            const { investorOpportunityId, startupListingId, startupOpportunityId, dealType, search } = req.query;
+            const data = await ventureMatchmaking_service_1.ventureMatchmakingService.getAdminMatchSuggestions({
+                investorOpportunityId,
+                startupListingId,
+                startupOpportunityId,
+                dealType,
+                search,
+            });
+            res.json({ success: true, data });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * GET /api/v1/admin/dealflow/matches
+     */
+    async adminListMatches(req, res, next) {
+        try {
+            const { status, dealType, search } = req.query;
+            const data = await ventureMatchmaking_service_1.ventureMatchmakingService.adminListMatches({ status, dealType, search });
+            res.json({ success: true, count: data.matches.length, data: data.matches, counts: data.counts });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * POST /api/v1/admin/dealflow/matches
+     */
+    async adminCreateMatch(req, res, next) {
+        try {
+            const adminId = req.user?.id || req.user?.userId || 'admin';
+            const match = await ventureMatchmaking_service_1.ventureMatchmakingService.adminCreateMatch(adminId, req.body);
+            res.status(201).json({
+                success: true,
+                message: `Mediated match ${match.matchCode} created successfully (Status: ${match.status}).`,
+                data: match,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * PATCH /api/v1/admin/dealflow/matches/:id
+     */
+    async adminUpdateMatch(req, res, next) {
+        try {
+            const adminId = req.user?.id || req.user?.userId || 'admin';
+            const match = await ventureMatchmaking_service_1.ventureMatchmakingService.adminUpdateMatch(String(req.params.id), adminId, req.body);
+            res.json({
+                success: true,
+                message: `Match ${match.matchCode} updated (Status: ${match.status}).`,
+                data: match,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * POST /api/v1/admin/dealflow/matches/:id/contact
+     */
+    async adminContactMatchParties(req, res, next) {
+        try {
+            const adminId = req.user?.id || req.user?.userId || 'admin';
+            const result = await ventureMatchmaking_service_1.ventureMatchmakingService.adminContactMatchParties(String(req.params.id), adminId, req.body);
             res.json(result);
         }
         catch (err) {

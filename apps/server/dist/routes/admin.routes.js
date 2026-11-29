@@ -146,6 +146,11 @@ router.post('/dealflow/opportunities', (0, auth_1.requireRole)([client_1.Role.AD
 router.get('/dealflow/applications', (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminListApplications(req, res, next));
 router.patch('/dealflow/applications/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminUpdateApplicationStatus(req, res, next));
 router.patch('/dealflow/opportunities/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminUpdateOpportunityStatus(req, res, next));
+router.get('/dealflow/match-suggestions', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminGetMatchSuggestions(req, res, next));
+router.get('/dealflow/matches', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminListMatches(req, res, next));
+router.post('/dealflow/matches', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminCreateMatch(req, res, next));
+router.patch('/dealflow/matches/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminUpdateMatch(req, res, next));
+router.post('/dealflow/matches/:id/contact', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminContactMatchParties(req, res, next));
 // P2P Escrow, Corridors, Onboarding Applications & Dispute Resolution
 router.post('/p2p/assign-merchant', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.assignP2PMerchant(req, res, next));
 router.get('/p2p/corridors', (req, res, next) => admin_controller_1.adminController.getP2PCorridors(req, res, next));

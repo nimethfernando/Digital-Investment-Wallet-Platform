@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.depositService = exports.DepositService = void 0;
+exports.depositService = exports.DepositService = exports.DEFAULT_UPI_PAYMENT_METHODS = exports.UPI_PAYMENT_METHODS_CMS_KEY = void 0;
 const crypto_1 = __importDefault(require("crypto"));
 const client_1 = require("@prisma/client");
 const decimal_js_1 = __importDefault(require("decimal.js"));
@@ -12,8 +12,133 @@ const ledger_service_1 = require("./ledger.service");
 const rate_service_1 = require("./rate.service");
 const notification_provider_1 = require("../adapters/notification/notification.provider");
 const bscDepositMonitor_service_1 = require("./bscDepositMonitor.service");
+const featureControl_service_1 = require("./featureControl.service");
 decimal_js_1.default.set({ precision: 28, rounding: decimal_js_1.default.ROUND_HALF_UP });
+exports.UPI_PAYMENT_METHODS_CMS_KEY = 'upi_payment_methods_config';
+// Strictly NO hard-coded UPI IDs or QR details.
+// All UPI payment methods are dynamically configured and managed from the Admin Panel.
+exports.DEFAULT_UPI_PAYMENT_METHODS = [];
 class DepositService {
+    /**
+     * Retrieve all configured UPI payment methods (Admin view includes inactive; public view filters to isActive === true)
+     */
+    async getUpiPaymentMethods(includeInactive = false) {
+        let list = exports.DEFAULT_UPI_PAYMENT_METHODS;
+        try {
+            const setting = await prisma_1.prisma.cmsSetting.findUnique({
+                where: { key: exports.UPI_PAYMENT_METHODS_CMS_KEY },
+            });
+            if (setting?.value) {
+                const parsed = JSON.parse(setting.value);
+                if (Array.isArray(parsed)) {
+                    list = parsed.map((m, idx) => {
+                        const upiId = String(m.upiId || '').trim();
+                        const displayName = String(m.displayName || m.label || `UPI Method ${idx + 1}`).trim();
+                        const deepLink = String(m.upiDeepLink || '').trim() ||
+                            (upiId
+                                ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(displayName)}&cu=INR`
+                                : '');
+                        return {
+                            id: String(m.id || `upi-${idx + 1}`).trim(),
+                            displayName,
+                            upiId,
+                            qrCodeUrl: String(m.qrCodeUrl || '').trim(),
+                            upiDeepLink: deepLink,
+                            bankName: String(m.bankName || '').trim(),
+                            accountDetails: String(m.accountDetails || '').trim(),
+                            currency: String(m.currency || 'INR').trim().toUpperCase(),
+                            minDeposit: Math.max(1, Number(m.minDeposit) || 500),
+                            depositFeePercent: 0, // Strictly 0% Avora fee on UPI deposits per business rule
+                            isActive: Boolean(m.isActive !== false),
+                            isDefault: Boolean(m.isDefault),
+                            sortOrder: Number(m.sortOrder ?? idx + 1),
+                            updatedAt: m.updatedAt || new Date().toISOString(),
+                        };
+                    });
+                }
+            }
+        }
+        catch {
+            list = exports.DEFAULT_UPI_PAYMENT_METHODS;
+        }
+        const sorted = [...list].sort((a, b) => {
+            if (a.isDefault !== b.isDefault)
+                return a.isDefault ? -1 : 1;
+            return (a.sortOrder || 0) - (b.sortOrder || 0);
+        });
+        if (includeInactive) {
+            return sorted;
+        }
+        // Strictly hide disabled/inactive UPI methods from users
+        return sorted.filter((m) => m.isActive && Boolean(m.upiId));
+    }
+    /**
+     * Save / replace the Admin-configured list of UPI payment methods
+     */
+    async saveUpiPaymentMethods(adminUserId, methods) {
+        if (!Array.isArray(methods)) {
+            throw new Error('upiPaymentMethods must be an array.');
+        }
+        const nowIso = new Date().toISOString();
+        const normalized = methods.map((m, idx) => {
+            const upiId = String(m.upiId || '').trim();
+            if (!upiId || !upiId.includes('@')) {
+                throw new Error(`UPI Method #${idx + 1}: A valid UPI ID (e.g. merchant@upi) is required.`);
+            }
+            const displayName = String(m.displayName || `Avora UPI Option ${idx + 1}`).trim();
+            const deepLink = String(m.upiDeepLink || '').trim() ||
+                `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(displayName)}&cu=INR`;
+            return {
+                id: String(m.id || `upi-${Date.now()}-${idx + 1}`).trim(),
+                displayName,
+                upiId,
+                qrCodeUrl: String(m.qrCodeUrl || '').trim(),
+                upiDeepLink: deepLink,
+                bankName: String(m.bankName || 'Indian UPI Clearing Bank').trim(),
+                accountDetails: String(m.accountDetails || '0% Avora Deposit Service Fee. Upload payment screenshot & 12-digit UTR after transfer.').trim(),
+                currency: String(m.currency || 'INR').trim().toUpperCase(),
+                minDeposit: Math.max(1, Number(m.minDeposit) || 500),
+                depositFeePercent: 0, // Strictly 0% Avora fee on UPI deposits
+                isActive: Boolean(m.isActive !== false),
+                isDefault: Boolean(m.isDefault),
+                sortOrder: Number(m.sortOrder ?? idx + 1),
+                updatedAt: nowIso,
+            };
+        });
+        if (normalized.some((m) => m.isActive) && !normalized.some((m) => m.isActive && m.isDefault)) {
+            const firstActive = normalized.find((m) => m.isActive);
+            if (firstActive)
+                firstActive.isDefault = true;
+        }
+        await prisma_1.prisma.cmsSetting.upsert({
+            where: { key: exports.UPI_PAYMENT_METHODS_CMS_KEY },
+            update: {
+                value: JSON.stringify(normalized),
+                group: 'DEPOSIT_UPI',
+                description: 'Admin-configured UPI Payment Methods (UPI ID, QR Code, Deep Link, Bank Details, Active Status)',
+            },
+            create: {
+                key: exports.UPI_PAYMENT_METHODS_CMS_KEY,
+                value: JSON.stringify(normalized),
+                group: 'DEPOSIT_UPI',
+                description: 'Admin-configured UPI Payment Methods (UPI ID, QR Code, Deep Link, Bank Details, Active Status)',
+            },
+        });
+        await prisma_1.prisma.adminAuditLog
+            .create({
+            data: {
+                userId: adminUserId,
+                action: 'UPDATE_UPI_PAYMENT_METHODS',
+                entity: 'CmsSetting',
+                entityId: exports.UPI_PAYMENT_METHODS_CMS_KEY,
+                details: `Updated ${normalized.length} UPI payment method(s): ${normalized
+                    .map((m) => `${m.displayName} (${m.upiId}) [${m.isActive ? 'ACTIVE' : 'INACTIVE'}]`)
+                    .join(', ')}`,
+            },
+        })
+            .catch(() => { });
+        return this.getUpiPaymentMethods(true);
+    }
     /**
      * Read Razorpay commission & API configuration from CMS settings or environment
      * Default Commission: 5.0% Total (3.0% Razorpay Gateway Fee + 2.0% Avora Bank Margin)
@@ -76,7 +201,15 @@ class DepositService {
         const bankIbanUsdSetting = await prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'bank_wire_iban_usd' } }).catch(() => null);
         const bankIbanEurSetting = await prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'bank_wire_iban_eur' } }).catch(() => null);
         const bankSwiftSetting = await prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'bank_wire_swift' } }).catch(() => null);
-        const razorpayCfg = await this.getRazorpayConfig();
+        const [razorpayCfg, rawActiveUpiMethods, upiGatewayEnabled] = await Promise.all([
+            this.getRazorpayConfig(),
+            this.getUpiPaymentMethods(false),
+            featureControl_service_1.featureControlService
+                .assertFeatureEnabled('GATEWAY_UPI_IMPS')
+                .then(() => true)
+                .catch(() => false),
+        ]);
+        const activeUpiMethods = upiGatewayEnabled ? rawActiveUpiMethods : [];
         const trc20Address = trc20Setting?.value || process.env.USDT_TRC20_WALLET_ADDRESS || 'TCDhdQoECwa8HUbAQsjZBXth6qT61k9aXm';
         const erc20Address = erc20Setting?.value || process.env.USDT_ERC20_WALLET_ADDRESS || '0x467da810050d0e426875D350C6Ae10e4508f4eD1';
         const bep20Address = bep20Setting?.value || process.env.USDT_BEP20_WALLET_ADDRESS || '0x467da810050d0e426875D350C6Ae10e4508f4eD1';
@@ -196,6 +329,21 @@ class DepositService {
                     'Pay seamlessly using Credit/Debit Cards, UPI, NetBanking, or International Cards via Razorpay.',
                     `A ${razorpayCfg.commissionPercent.toFixed(1)}% total platform commission applies (${razorpayCfg.gatewayFeePercent.toFixed(1)}% Razorpay gateway processing fee + ${razorpayCfg.platformSpreadPercent.toFixed(1)}% Avora Bank settlement margin).`,
                     'Your net deposit amount is credited directly to your Avora Bank wallet upon payment verification.',
+                ],
+            },
+            upi: {
+                id: 'UPI',
+                enabled: activeUpiMethods.length > 0,
+                depositFeePercent: 0,
+                currency: 'INR',
+                minDeposit: activeUpiMethods[0]?.minDeposit || 500,
+                tagline: '0% Avora Deposit Service Fee • Google Pay, PhonePe, Paytm, BHIM & Indian Bank UPI',
+                methods: activeUpiMethods,
+                instructions: [
+                    '0% Avora deposit service fee — 100% of your verified UPI deposit is credited after Admin verification.',
+                    'Select an active official Avora UPI option below and scan the QR code or copy the UPI ID into your UPI app (Google Pay, PhonePe, Paytm, BHIM).',
+                    'Complete the payment and enter your 12-digit UPI Reference / UTR number along with your payment confirmation screenshot.',
+                    'Your deposit enters PENDING REVIEW and is credited to your wallet or investment once verified and approved by Administration.',
                 ],
             },
         };
@@ -567,8 +715,46 @@ class DepositService {
         const user = await prisma_1.prisma.user.findUnique({ where: { id: userId } });
         if (!user)
             throw new Error('User not found');
+        const isUpiMethod = String(data.depositMethod || '').toUpperCase() === 'UPI' ||
+            String(data.depositMethod || '').toUpperCase().startsWith('UPI_');
+        let selectedUpiMethod = null;
+        if (isUpiMethod) {
+            await featureControl_service_1.featureControlService.assertFeatureEnabled('GATEWAY_UPI_IMPS');
+            const activeUpiList = await this.getUpiPaymentMethods(false);
+            if (activeUpiList.length === 0) {
+                throw new Error('UPI deposits are currently unavailable. Please select another payment method.');
+            }
+            if (data.upiMethodId) {
+                selectedUpiMethod = activeUpiList.find((m) => m.id === data.upiMethodId) || null;
+                if (!selectedUpiMethod) {
+                    throw new Error('The selected UPI payment option is no longer active. Please refresh and select an active UPI option.');
+                }
+            }
+            else {
+                selectedUpiMethod = activeUpiList[0];
+            }
+            const expectedUpiCur = (selectedUpiMethod.currency || 'INR').toUpperCase();
+            if (data.currency && String(data.currency).trim().toUpperCase() !== expectedUpiCur) {
+                throw new Error(`Currency mismatch: Selected UPI method only accepts ${expectedUpiCur}.`);
+            }
+            if (amountNum < (selectedUpiMethod.minDeposit || 500)) {
+                throw new Error(`Minimum deposit amount for ${selectedUpiMethod.displayName} is ${selectedUpiMethod.minDeposit || 500} ${expectedUpiCur}.`);
+            }
+            if (!data.txHashOrRef || String(data.txHashOrRef).trim().length < 6) {
+                throw new Error('Please provide your 12-digit UPI UTR / Transaction Reference Number so Administration can verify your payment.');
+            }
+            const rawProof = String(data.proofUrl || '').trim();
+            if (!rawProof) {
+                throw new Error('Please upload your UPI payment confirmation screenshot / receipt for Admin verification.');
+            }
+            if (!rawProof.startsWith('/uploads/') && !/^https:\/\//i.test(rawProof)) {
+                throw new Error('Invalid payment proof URL. Please upload your payment screenshot directly via the form.');
+            }
+        }
         const depositCode = `DEP-${Date.now().toString().slice(-6)}${Math.random().toString(36).substring(2, 5).toUpperCase()}`;
-        const currency = data.currency || (data.depositMethod?.startsWith('USDT') ? 'USDT' : 'USD');
+        const currency = isUpiMethod
+            ? selectedUpiMethod?.currency || 'INR'
+            : data.currency || (data.depositMethod?.startsWith('USDT') ? 'USDT' : 'USD');
         let normalizedHash = data.txHashOrRef?.trim() || null;
         if (normalizedHash && (currency === 'USDT' || data.depositMethod?.includes('BEP20'))) {
             if (/^[0-9a-fA-F]{64}$/.test(normalizedHash)) {
@@ -597,22 +783,29 @@ class DepositService {
                 : new decimal_js_1.default(1);
         const depCostBasisUsd = new decimal_js_1.default(amountNum).times(depUnitBuyPriceUsd);
         const depDecimals = ['BTC', 'ETH'].includes(upperDepCur) ? 6 : 2;
-        const depPriceAuditNote = `Purchase/Deposit of ${new decimal_js_1.default(amountNum).toFixed(depDecimals)} ${upperDepCur} via ${data.depositMethod} (Buy Price: 1 ${upperDepCur} = $${depUnitBuyPriceUsd.toFixed(2)} USD | Cost Basis: $${depCostBasisUsd.toFixed(2)} USD)`;
+        const upiMetaLabel = selectedUpiMethod
+            ? ` | UPI Desk: ${selectedUpiMethod.displayName} (${selectedUpiMethod.upiId} • ${selectedUpiMethod.bankName}) | Avora Deposit Fee: 0%`
+            : '';
+        const linkedPkgNote = data.intendedPackageCode && /^PKG-[A-Z0-9-]+$/i.test(String(data.intendedPackageCode).trim())
+            ? ` | Linked FD Package: ${String(data.intendedPackageCode).trim().toUpperCase()}`
+            : '';
+        const depPriceAuditNote = `Purchase/Deposit of ${new decimal_js_1.default(amountNum).toFixed(depDecimals)} ${upperDepCur} via ${isUpiMethod ? 'UPI' : data.depositMethod}${upiMetaLabel}${linkedPkgNote} (Buy Price: 1 ${upperDepCur} = $${depUnitBuyPriceUsd.toFixed(2)} USD | Cost Basis: $${depCostBasisUsd.toFixed(2)} USD)`;
         const deposit = await prisma_1.prisma.depositRequest.create({
             data: {
                 depositCode,
                 userId,
                 amount: new decimal_js_1.default(amountNum).toFixed(8),
                 currency: upperDepCur,
-                depositMethod: data.depositMethod,
+                depositMethod: isUpiMethod ? 'UPI' : data.depositMethod,
                 proofUrl: cleanProofUrl,
                 txHashOrRef: normalizedHash || `REF-${depositCode}`,
                 adminNotes: depPriceAuditNote,
                 status: client_1.DepositStatus.PENDING,
+                trackingStatus: isUpiMethod || data.depositMethod === 'BANK_WIRE' ? 'MANUAL_REVIEW' : 'AWAITING_PAYMENT',
             },
         });
-        // Optional: Auto-verify only if explicitly enabled via environment variable
-        if (process.env.AUTO_APPROVE_DEPOSITS === 'true') {
+        // Manual proof uploads (such as UPI screenshots or Bank Wire receipts) must NEVER auto-approve merely because a file was uploaded.
+        if (process.env.AUTO_APPROVE_DEPOSITS === 'true' && !isUpiMethod && data.depositMethod !== 'BANK_WIRE') {
             try {
                 const approval = await ledger_service_1.ledgerService.processDepositApproval({
                     depositId: deposit.id,
@@ -725,15 +918,36 @@ class DepositService {
         })
             .catch(() => { });
         // Send confirmation email (non-blocking)
+        const fmtAmt = new decimal_js_1.default(deposit.amount.toString()).toFixed(2);
+        const balLabel = deposit.currency === 'USD' ? `$${result.balanceAfter} USD` : `${result.balanceAfter} ${deposit.currency}`;
         notification_provider_1.notificationService.sendEmail({
             to: deposit.user.email,
             subject: `Deposit Credited to Your Wallet - ${deposit.depositCode}`,
             html: `
         <h3>Deposit Approved</h3>
-        <p>Your deposit of <strong>${new decimal_js_1.default(deposit.amount.toString()).toFixed(2)} ${deposit.currency}</strong> has been verified and credited to your platform wallet.</p>
-        <p>Your new available balance is <strong>$${result.balanceAfter} USD</strong>.</p>
+        <p>Your ${deposit.depositMethod} deposit of <strong>${fmtAmt} ${deposit.currency}</strong> has been verified and credited to your platform wallet${deposit.depositMethod === 'UPI' ? ' (0% Avora Deposit Fee)' : ''}.</p>
+        <p>Your new available balance is <strong>${balLabel}</strong>.</p>
       `,
         }).catch(() => { });
+        // Create in-app notification for user
+        await prisma_1.prisma.userNotification
+            .create({
+            data: {
+                userId: deposit.userId,
+                category: 'DEPOSIT',
+                type: 'DEPOSIT_APPROVED',
+                severity: 'SUCCESS',
+                title: `Deposit Credited (${deposit.depositCode})`,
+                message: `Your ${deposit.depositMethod} deposit of ${fmtAmt} ${deposit.currency} has been verified by Administration and credited to your wallet.`,
+                referenceCode: deposit.depositCode,
+                amount: fmtAmt,
+                currency: deposit.currency,
+                status: 'APPROVED',
+                actionUrl: '/dashboard',
+                actionLabel: 'View Wallet',
+            },
+        })
+            .catch(() => { });
         const depDpApproved = ['BTC', 'ETH'].includes(deposit.currency.toUpperCase()) ? 6 : 2;
         notification_provider_1.notificationService.sendAdminAlert(`Crypto/Currency Purchase Approved & Credited: ${new decimal_js_1.default(deposit.amount.toString()).toFixed(depDpApproved)} ${deposit.currency} @ $${result.unitBuyPriceUsd}/${deposit.currency} [${deposit.depositCode}]`, `Admin approved ${deposit.user.email}'s purchase/deposit of ${new decimal_js_1.default(deposit.amount.toString()).toFixed(depDpApproved)} ${deposit.currency} at Purchase Price: 1 ${deposit.currency} = $${result.unitBuyPriceUsd} USD (Total Cost Basis: $${result.costBasisUsd} USD).\n` +
             `Liquidity Action Required: Maintain at least ${new decimal_js_1.default(deposit.amount.toString()).toFixed(depDpApproved)} ${deposit.currency} in platform reserve to cover future sell requests against this $${result.unitBuyPriceUsd}/${deposit.currency} entry price.`, { depositCode: deposit.depositCode, userId: deposit.userId, email: deposit.user.email, amount: deposit.amount.toString(), currency: deposit.currency, unitBuyPriceUsd: result.unitBuyPriceUsd, costBasisUsd: result.costBasisUsd }).catch(() => { });
@@ -787,16 +1001,35 @@ class DepositService {
             return rejectedDeposit;
         }, { timeout: 30000, maxWait: 10000 });
         // Send rejection email (non-blocking)
+        const fmtRejAmt = new decimal_js_1.default(deposit.amount.toString()).toFixed(2);
         notification_provider_1.notificationService.sendEmail({
             to: deposit.user.email,
             subject: `Deposit Issue - ${deposit.depositCode}`,
             html: `
         <h3>Deposit Verification Update</h3>
-        <p>We were unable to verify your deposit request <strong>${deposit.depositCode}</strong> for <strong>${new decimal_js_1.default(deposit.amount.toString()).toFixed(2)} ${deposit.currency}</strong>.</p>
+        <p>We were unable to verify your deposit request <strong>${deposit.depositCode}</strong> for <strong>${fmtRejAmt} ${deposit.currency}</strong>.</p>
         <p>Reason provided: <em>${reason}</em></p>
         <p>Please contact support or re-submit with clear transaction proof.</p>
       `,
         }).catch(() => { });
+        await prisma_1.prisma.userNotification
+            .create({
+            data: {
+                userId: deposit.userId,
+                category: 'DEPOSIT',
+                type: 'DEPOSIT_REJECTED',
+                severity: 'CRITICAL',
+                title: `Deposit Rejected (${deposit.depositCode})`,
+                message: `Your ${deposit.depositMethod} deposit of ${fmtRejAmt} ${deposit.currency} could not be approved. Reason: ${reason}`,
+                referenceCode: deposit.depositCode,
+                amount: fmtRejAmt,
+                currency: deposit.currency,
+                status: 'REJECTED',
+                actionUrl: '/dashboard',
+                actionLabel: 'View Details',
+            },
+        })
+            .catch(() => { });
         return updated;
     }
     /**
@@ -958,23 +1191,28 @@ class DepositService {
         settings.forEach((s) => map.set(s.key, s.value));
         const ibanUsd = map.get('bank_wire_iban_usd') || map.get('bank_wire_iban') || 'GE51BG0000000613125640';
         const ibanEur = map.get('bank_wire_iban_eur') || 'GE71BG0000000613184450';
+        const upiPaymentMethods = await this.getUpiPaymentMethods(true);
         return {
-            usdt_bep20_address: map.get('usdt_bep20_address') || '0x18adf8B0DFBaC2C2c6A8EE1c59fF6cdFa74f47Ad',
-            usdt_erc20_address: map.get('usdt_erc20_address') || '0x18adf8B0DFBaC2C2c6A8EE1c59fF6cdFa74f47Ad',
-            usdt_trc20_address: map.get('usdt_trc20_address') || 'TCDhdQoECwa8HUbAQsjZBXth6qT61k9aXm',
+            usdt_bep20_address: map.get('usdt_bep20_address') || process.env.USDT_BEP20_WALLET_ADDRESS || '0x467da810050d0e426875D350C6Ae10e4508f4eD1',
+            usdt_erc20_address: map.get('usdt_erc20_address') || process.env.USDT_ERC20_WALLET_ADDRESS || '0x467da810050d0e426875D350C6Ae10e4508f4eD1',
+            usdt_trc20_address: map.get('usdt_trc20_address') || process.env.USDT_TRC20_WALLET_ADDRESS || 'TCDhdQoECwa8HUbAQsjZBXth6qT61k9aXm',
             bank_wire_name: map.get('bank_wire_name') || 'Avora Bank (Bank of Georgia)',
             bank_wire_beneficiary: map.get('bank_wire_beneficiary') || 'Avora Bank',
             bank_wire_iban: ibanUsd,
             bank_wire_iban_usd: ibanUsd,
             bank_wire_iban_eur: ibanEur,
             bank_wire_swift: map.get('bank_wire_swift') || 'BAGAGE22',
+            upi_payment_methods: upiPaymentMethods,
             updatedAt: settings.length > 0 ? settings.reduce((latest, s) => s.updatedAt > latest ? s.updatedAt : latest, settings[0].updatedAt) : new Date(),
         };
     }
     /**
-     * Update receiver addresses and bank wire settings (Admin only)
+     * Update receiver addresses, bank wire settings, and UPI payment methods (Admin only)
      */
     async updateReceiverSettings(adminUserId, data) {
+        if (Array.isArray(data.upi_payment_methods)) {
+            await this.saveUpiPaymentMethods(adminUserId, data.upi_payment_methods);
+        }
         const updates = [];
         if (data.usdt_bep20_address !== undefined) {
             const addr = data.usdt_bep20_address.trim();

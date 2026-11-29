@@ -180,6 +180,8 @@ export class WalletController {
   async getDepositInstructions(req: Request, res: Response, next: NextFunction) {
     try {
       const instructions = await depositService.getDepositInstructions();
+      // Never cache deposit instructions so disabled UPI options disappear immediately
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       res.json({ success: true, data: instructions });
     } catch (err) {
       next(err);
@@ -285,7 +287,7 @@ export class WalletController {
   async submitDeposit(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user.id;
-      const { amount, currency, depositMethod, proofUrl, txHashOrRef } = req.body;
+      const { amount, currency, depositMethod, proofUrl, txHashOrRef, upiMethodId, intendedPackageCode } = req.body;
 
       if (!amount || !depositMethod) {
         return res.status(400).json({ success: false, message: 'Amount and deposit method are required' });
@@ -297,6 +299,8 @@ export class WalletController {
         depositMethod,
         proofUrl,
         txHashOrRef,
+        upiMethodId,
+        intendedPackageCode,
       });
 
       res.status(201).json({

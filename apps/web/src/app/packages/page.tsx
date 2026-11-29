@@ -34,7 +34,7 @@ export default function PackagesPage() {
 
   const [selectedAmount, setSelectedAmount] = useState<number>(5000);
   const [selectedTerm, setSelectedTerm] = useState<number>(6); // 3, 6, 12 months
-  const [depositMethod, setDepositMethod] = useState<'WALLET_BALANCE' | 'RAZORPAY' | 'USDT_TRC20' | 'BANK_WIRE'>('WALLET_BALANCE');
+  const [depositMethod, setDepositMethod] = useState<'WALLET_BALANCE' | 'UPI' | 'RAZORPAY' | 'USDT_TRC20' | 'BANK_WIRE'>('WALLET_BALANCE');
   const [riskAcknowledged, setRiskAcknowledged] = useState<boolean>(false);
   const [purchasing, setPurchasing] = useState<boolean>(false);
   const [purchaseSuccess, setPurchaseSuccess] = useState<string | null>(null);
@@ -149,8 +149,8 @@ export default function PackagesPage() {
         if (pkgCode) setCreatedPackageCode(pkgCode);
         setPurchaseSuccess(res.data.message || 'Investment package allocated successfully!');
 
-        // If paying via crypto, Razorpay, or bank wire, automatically open the Deposit modal
-        if (depositMethod === 'USDT_TRC20' || depositMethod === 'BANK_WIRE' || depositMethod === 'RAZORPAY') {
+        // If paying via crypto, UPI, Razorpay, or bank wire, automatically open the Deposit modal
+        if (depositMethod === 'UPI' || depositMethod === 'USDT_TRC20' || depositMethod === 'BANK_WIRE' || depositMethod === 'RAZORPAY') {
           setIsDepositModalOpen(true);
         }
       } else {
@@ -373,7 +373,7 @@ export default function PackagesPage() {
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
             Funding Method
           </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <button
               type="button"
               onClick={() => setDepositMethod('WALLET_BALANCE')}
@@ -392,6 +392,24 @@ export default function PackagesPage() {
 
             <button
               type="button"
+              onClick={() => setDepositMethod('UPI')}
+              className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                depositMethod === 'UPI'
+                  ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
+                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center gap-2 mb-1">
+                <QrCode className="w-4 h-4 text-emerald-600" />
+                <span className="text-xs font-bold text-slate-900 dark:text-white">UPI (India)</span>
+              </div>
+              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                0% Avora Fee • QR &amp; Proof
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setDepositMethod('RAZORPAY')}
               className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
                 depositMethod === 'RAZORPAY'
@@ -401,7 +419,7 @@ export default function PackagesPage() {
             >
               <div className="flex items-center gap-2 mb-1">
                 <CreditCard className="w-4 h-4 text-blue-600" />
-                <span className="text-xs font-bold text-slate-900 dark:text-white">Razorpay (Card / UPI)</span>
+                <span className="text-xs font-bold text-slate-900 dark:text-white">Card Payment</span>
               </div>
               <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold">
                 {rzpCommPct.toFixed(1)}% Fee ({rzpGatewayPct.toFixed(1)}% RZP + {rzpSpreadPct.toFixed(1)}% Avora)
@@ -419,9 +437,9 @@ export default function PackagesPage() {
             >
               <div className="flex items-center gap-2 mb-1">
                 <Smartphone className="w-4 h-4 text-emerald-600" />
-                <span className="text-xs font-bold text-slate-900 dark:text-white">USDT (TRC-20)</span>
+                <span className="text-xs font-bold text-slate-900 dark:text-white">USDT (BEP-20)</span>
               </div>
-              <span className="text-[11px] text-slate-500">Crypto On-Chain Deposit</span>
+              <span className="text-[11px] text-slate-500">0% Deposit Fee • On-Chain</span>
             </button>
 
             <button
@@ -440,6 +458,20 @@ export default function PackagesPage() {
               <span className="text-[11px] text-slate-500">Institutional Fiat Rail</span>
             </button>
           </div>
+
+          {depositMethod === 'UPI' && (
+            <div className="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-500/25 text-xs text-slate-700 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <span className="font-bold text-emerald-700 dark:text-emerald-300">UPI Payment (0% Avora Deposit Fee): </span>
+                <span>
+                  After confirming, select an active official Avora UPI option, scan the QR or copy the UPI ID, pay via your Indian UPI app, and upload your UTR + payment proof for Admin verification.
+                </span>
+              </div>
+              <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
+                0% Avora Fee
+              </span>
+            </div>
+          )}
 
           {depositMethod === 'RAZORPAY' && (
             <div className="p-3.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-500/25 text-xs text-slate-700 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -484,14 +516,14 @@ export default function PackagesPage() {
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
               <span>{purchaseSuccess}</span>
             </div>
-            {(depositMethod === 'USDT_TRC20' || depositMethod === 'BANK_WIRE') && (
+            {(depositMethod === 'UPI' || depositMethod === 'USDT_TRC20' || depositMethod === 'BANK_WIRE') && (
               <button
                 type="button"
                 onClick={() => setIsDepositModalOpen(true)}
                 className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 self-start sm:self-auto cursor-pointer shadow-md transition-all shrink-0"
               >
                 <QrCode className="w-4 h-4" />
-                <span>View Deposit QR Code</span>
+                <span>{depositMethod === 'UPI' ? 'Open UPI QR & Upload Proof' : 'View Deposit QR Code'}</span>
               </button>
             )}
           </div>
@@ -543,13 +575,21 @@ export default function PackagesPage() {
         )}
       </div>
 
-      {/* POPUP DEPOSIT QR MODAL FOR CRYPTO / RAZORPAY / BANK WIRE FUNDING */}
+      {/* POPUP DEPOSIT QR MODAL FOR UPI / CRYPTO / RAZORPAY / BANK WIRE FUNDING */}
       <DepositModal
         isOpen={isDepositModalOpen}
         onClose={() => setIsDepositModalOpen(false)}
         initialAmount={effectiveSelectedAmount}
-        initialRail={depositMethod === 'BANK_WIRE' ? 'BANK_WIRE' : depositMethod === 'RAZORPAY' ? 'RAZORPAY' : 'USDT'}
-        initialNetwork="TRC20"
+        initialRail={
+          depositMethod === 'UPI'
+            ? 'UPI'
+            : depositMethod === 'BANK_WIRE'
+            ? 'BANK_WIRE'
+            : depositMethod === 'RAZORPAY'
+            ? 'RAZORPAY'
+            : 'USDT'
+        }
+        initialNetwork="BEP20"
         intendedPackageCode={createdPackageCode || undefined}
         onDepositSuccess={() => {
           setPurchaseSuccess('Deposit transaction submitted! Our desk will verify payment and activate your package.');

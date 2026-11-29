@@ -507,6 +507,12 @@ export class AdminController {
     const fdEarlyRedemptionFeeTransactions = allCommissionTxs.filter((t) =>
       String(t.transactionCode || '').startsWith('TX-FDPEN-')
     );
+    const fdMaturityDeductionFeeTransactions = allCommissionTxs.filter((t) =>
+      String(t.transactionCode || '').startsWith('TX-FDMAT-')
+    );
+    const startupEarlyExitFeeTransactions = allCommissionTxs.filter((t) =>
+      String(t.transactionCode || '').startsWith('TX-INVEXITF-')
+    );
     const claimTransactions = allCommissionTxs
       .filter((t) => String(t.transactionCode || '').startsWith('TX-ADMREV-'))
       .slice(0, 25);
@@ -634,17 +640,39 @@ export class AdminController {
       }
     }
 
+    let fdMaturityDeductionTotalUsd = new Decimal(0);
+    const fdMaturityDeductionByCurrency: Record<string, Decimal> = {};
+    for (const tx of fdMaturityDeductionFeeTransactions) {
+      const amt = new Decimal(tx.amount?.toString() || '0');
+      const cur = (tx.currency || 'USD').toUpperCase();
+      if (amt.greaterThan(0)) {
+        fdMaturityDeductionTotalUsd = fdMaturityDeductionTotalUsd.plus(toUsdDec(amt, cur));
+        fdMaturityDeductionByCurrency[cur] = (fdMaturityDeductionByCurrency[cur] || new Decimal(0)).plus(amt);
+      }
+    }
+
+    let startupEarlyExitFeeTotalUsd = new Decimal(0);
+    for (const tx of startupEarlyExitFeeTransactions) {
+      const amt = new Decimal(tx.amount?.toString() || '0');
+      const cur = (tx.currency || 'USD').toUpperCase();
+      if (amt.greaterThan(0)) {
+        startupEarlyExitFeeTotalUsd = startupEarlyExitFeeTotalUsd.plus(toUsdDec(amt, cur));
+      }
+    }
+
     const grandTotalModuleEarningsUsd = otcPlatformUsdt
       .plus(p2pFeeUsdEq)
       .plus(p2pPromotionFeeTotal)
       .plus(ventureAllocationUsd)
       .plus(ventureProfitShareUsd)
+      .plus(startupEarlyExitFeeTotalUsd)
       .plus(gmtFeeTotal)
       .plus(withdrawalFeeUsdEq)
       .plus(razorpayMarginTotal)
       .plus(cardIssuanceFeeTotal)
       .plus(swapSpreadFeeTotalUsd)
-      .plus(fdEarlyRedemptionPenaltyTotalUsd);
+      .plus(fdEarlyRedemptionPenaltyTotalUsd)
+      .plus(fdMaturityDeductionTotalUsd);
 
     const ledgerRevenueAccounts = (reconcile.accounts || []).filter((a: any) =>
       String(a.accountId || '').startsWith('PLATFORM_FEE_REVENUE')
@@ -697,6 +725,13 @@ export class AdminController {
           Object.entries(fdEarlyRedemptionPenaltyByCurrency).map(([k, v]) => [k, v.toFixed(2)])
         ),
         fdEarlyRedemptionCount: fdEarlyRedemptionFeeTransactions.length,
+        fdMaturityDeductionTotalUsd: fdMaturityDeductionTotalUsd.toFixed(2),
+        fdMaturityDeductionByCurrency: Object.fromEntries(
+          Object.entries(fdMaturityDeductionByCurrency).map(([k, v]) => [k, v.toFixed(2)])
+        ),
+        fdMaturityDeductionCount: fdMaturityDeductionFeeTransactions.length,
+        startupEarlyExitFeeTotalUsd: startupEarlyExitFeeTotalUsd.toFixed(2),
+        startupEarlyExitFeeCount: startupEarlyExitFeeTransactions.length,
       },
       recentFeeTransactions: feeTransactions.map((t) => ({
         id: t.id,
@@ -1534,7 +1569,8 @@ export class AdminController {
         const lockM = Math.max(0, Number(l.lockInMonths ?? 12));
         const commitM = Math.max(lockM, Number(lMeta.commitmentPeriodMonths ?? lockM));
         const earlyExitPermitted = Boolean(Number(lMeta.earlyExitPermitted ?? 0) === 1);
-        const earlyExitFeePct = Number(lMeta.earlyExitFeePct ?? 15.0);
+        const rawLexitPct = Number(lMeta.earlyExitFeePct ?? 5.0);
+        const earlyExitFeePct = rawLexitPct === 15.0 ? 5.0 : rawLexitPct;
         const remainingRequirement = Math.max(
           0,
           Number((Number(l.fundingTarget || 0) - Number(l.verifiedFundsRaised || 0)).toFixed(2))
@@ -1645,7 +1681,10 @@ export class AdminController {
           earlyExitPermitted: Boolean(
             Number(cMeta.earlyExitPermitted ?? lMeta.earlyExitPermitted ?? 0) === 1
           ),
-          earlyExitFeePct: Number(cMeta.earlyExitFeePct ?? lMeta.earlyExitFeePct ?? 15.0),
+          earlyExitFeePct: (() => {
+            const rawCexit = Number(cMeta.earlyExitFeePct ?? lMeta.earlyExitFeePct ?? 5.0);
+            return rawCexit === 15.0 ? 5.0 : rawCexit;
+          })(),
           listing: c.listing
             ? {
                 ...c.listing,
@@ -3567,6 +3606,7 @@ export class AdminController {
         package_lock_in_months: configMap['package_lock_in_months'] || configMap['package_min_lockin_months'] || '6',
         package_min_amount: configMap['package_min_amount'] || '1000',
         package_max_amount: configMap['package_max_amount'] || '10000',
+        package_maturity_deduction_pct: configMap['package_maturity_deduction_pct'] || '2.00',
         package_early_exit_penalty_pct: configMap['package_early_exit_penalty_pct'] || '5.00',
         payout_day_of_month: configMap['payout_day_of_month'] || '1',
         withdrawal_processing_days: configMap['withdrawal_processing_days'] || '15',
@@ -3586,6 +3626,7 @@ export class AdminController {
         remittance_delivery_days: configMap['remittance_delivery_days'] || '2',
         startup_allocation_fee_percent: configMap['startup_allocation_fee_percent'] || '5.0',
         startup_profit_share_percent: configMap['startup_profit_share_percent'] || '5.0',
+        startup_early_exit_fee_percent: configMap['startup_early_exit_fee_percent'] || '5.00',
         startup_min_investment_usd: configMap['startup_min_investment_usd'] || '250',
         otc_spread_percent: configMap['otc_spread_percent'] || '1.0',
         otc_operator_fee_percent: configMap['otc_operator_fee_percent'] || '1.5',
@@ -3641,6 +3682,7 @@ export class AdminController {
         'package_min_lockin_months',
         'package_min_amount',
         'package_max_amount',
+        'package_maturity_deduction_pct',
         'package_early_exit_penalty_pct',
         'payout_day_of_month',
         'withdrawal_processing_days',
@@ -3666,6 +3708,7 @@ export class AdminController {
         'remittance_delivery_days',
         'startup_allocation_fee_percent',
         'startup_profit_share_percent',
+        'startup_early_exit_fee_percent',
         'startup_min_investment_usd',
         'otc_spread_percent',
         'otc_operator_fee_percent',
@@ -4515,7 +4558,7 @@ export class AdminController {
         Number(req.body.earlyExitPermitted) === 1
           ? 1
           : 0;
-      const earlyExitFee = Number(req.body.earlyExitFeePct ?? 15.0);
+      const earlyExitFee = Number(req.body.earlyExitFeePct ?? 5.0);
       await prisma
         .$executeRawUnsafe(
           `UPDATE diw_startup_listings

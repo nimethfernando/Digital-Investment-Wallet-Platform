@@ -147,6 +147,15 @@ interface PackageItem {
   progressPercent?: number;
   totalReturnsPaid?: string;
   totalEarned?: string;
+  grossAmount?: string;
+  maturityDeductionPct?: number;
+  maturityDeductionAmount?: string;
+  netMaturityPayout?: string;
+  maturityDeductionReason?: string;
+  earlyExitPenaltyPct?: number;
+  earlyExitDeductionAmount?: string;
+  netEarlyExitPayout?: string;
+  earlyExitDeductionReason?: string;
   status: string;
   payoutSchedule?: Array<{
     periodNumber: number;
@@ -226,6 +235,7 @@ interface StartupInvestmentItem {
     stage: string;
     valuation?: number;
     lockInMonths?: number;
+    earlyExitFeePct?: number;
     startDate?: string | null;
     maturityDate?: string | null;
     expectedReturnPct?: number;
@@ -1435,7 +1445,7 @@ function DashboardContent() {
   const lockedPrincipal =
     packages.length > 0
       ? activeFdSum.toFixed(2)
-      : (wallet as any)?.activeFdPrincipalUsd || wallet?.summary?.lockedPrincipal || '0.00';
+      : (wallet as any)?.activeFdPrincipalUsd || (wallet as any)?.summary?.lockedPrincipal || '0.00';
   const returnsPaid = wallet?.totalReturnsPaidUsd || '0.00';
   const pendingWth = wallet?.totalPendingWithdrawalsUsd || '0.00';
   const earningsSummary = wallet?.earningsSummary || null;
@@ -3627,7 +3637,7 @@ function DashboardContent() {
                               <span className="text-slate-500">Early-Exit Rule:</span>
                               <span className={`font-mono font-bold ${inv.earlyExitPermitted ? 'text-amber-600 dark:text-amber-400' : 'text-rose-500'}`}>
                                 {inv.earlyExitPermitted
-                                  ? `Permitted (${inv.earlyExitFeePct ?? 15}% Fee)`
+                                  ? `Permitted (${inv.earlyExitFeePct ?? inv.listing?.earlyExitFeePct ?? 5}% Fee)`
                                   : `Strict ${lockMonths}m Lock-In`}
                               </span>
                             </div>
@@ -6895,6 +6905,53 @@ function DashboardContent() {
                   )}
                 </div>
 
+                {/* Product-Specific Startup Investment Early-Exit / Redemption Deduction Breakdown (5% Rule) */}
+                {(() => {
+                  const startupExitPct = Number(inv.earlyExitFeePct ?? inv.listing?.earlyExitFeePct ?? 5) === 15
+                    ? 5
+                    : Number(inv.earlyExitFeePct ?? inv.listing?.earlyExitFeePct ?? 5);
+                  const isLockedNow = !inv.isLockInEnded && inv.status !== 'EXITED';
+                  const applicablePct = isLockedNow ? startupExitPct : 0;
+                  const applicableDeduction = Number(((netInvested * applicablePct) / 100).toFixed(2));
+                  const netReceived = Math.max(0, Number((netInvested - applicableDeduction).toFixed(2)));
+                  const reasonText = !isLockedNow
+                    ? '0% Deduction — Standard Startup Maturity Redemption (Lock-In Completed)'
+                    : `${startupExitPct.toFixed(2)}% Startup Investment Early-Exit Deduction (Prior to ${lockMonths}-Month Lock-In Completion)`;
+                  return (
+                    <div className="p-4 rounded-2xl bg-slate-950 text-white border border-slate-800 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-400">
+                          Startup Investment Redemption / Early-Exit Deduction Rule
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono text-[10px] font-bold">
+                          Product Rule: {startupExitPct.toFixed(2)}% Early-Exit Fee
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono text-[11px]">
+                        <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                          <span className="text-[10px] text-slate-400 font-sans block">Gross Amount</span>
+                          <span className="font-bold text-white">${netInvested.toFixed(2)} USD</span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                          <span className="text-[10px] text-slate-400 font-sans block">Deduction Percentage</span>
+                          <span className="font-bold text-amber-400">{applicablePct.toFixed(2)}%</span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                          <span className="text-[10px] text-slate-400 font-sans block">Applicable Deduction</span>
+                          <span className="font-bold text-rose-400">-${applicableDeduction.toFixed(2)} USD</span>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                          <span className="text-[10px] text-slate-400 font-sans block">Net Amount Received</span>
+                          <span className="font-bold text-emerald-400">${netReceived.toFixed(2)} USD</span>
+                        </div>
+                      </div>
+                      <div className="text-[11px] text-slate-300 pt-1 border-t border-slate-800">
+                        <strong className="text-slate-400">Reason for Deduction:</strong> {reasonText}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Documents & Notes */}
                 <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 space-y-2.5">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 block">
@@ -7012,6 +7069,55 @@ function DashboardContent() {
                   ? `LOCKED — Redemption unavailable until ${new Date(selectedFdDetail.lockInEnd).toLocaleDateString()}`
                   : 'Principal locked until maturity')}
             </div>
+
+            {/* Product-Specific FD Redemption / Maturity Deduction Breakdown (2% Maturity Rule vs 5% Early Break Rule) */}
+            {(() => {
+              const grossAmt = parseFloat(String(selectedFdDetail.grossAmount || selectedFdDetail.amount || '0'));
+              const cur = selectedFdDetail.currency || 'USD';
+              const matDedPct = Number(selectedFdDetail.maturityDeductionPct ?? 2);
+              const matDedAmt = parseFloat(
+                String(selectedFdDetail.maturityDeductionAmount ?? ((grossAmt * matDedPct) / 100).toFixed(2))
+              );
+              const netMatAmt = parseFloat(
+                String(selectedFdDetail.netMaturityPayout ?? Math.max(0, grossAmt - matDedAmt).toFixed(2))
+              );
+              const matReason =
+                selectedFdDetail.maturityDeductionReason ||
+                `${matDedPct.toFixed(2)}% FD Maturity / Redemption Deduction`;
+              return (
+                <div className="p-3.5 rounded-2xl bg-slate-950 text-white border border-slate-800 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+                      FD Redemption / Maturity Settlement Breakdown
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px] font-bold">
+                      FD Maturity Rule: {matDedPct.toFixed(2)}% Deduction
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] text-slate-400 font-sans block">Gross Amount</span>
+                      <span className="font-bold text-white">${grossAmt.toFixed(2)} {cur}</span>
+                    </div>
+                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] text-slate-400 font-sans block">Deduction %</span>
+                      <span className="font-bold text-amber-400">{matDedPct.toFixed(2)}%</span>
+                    </div>
+                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] text-slate-400 font-sans block">Applicable Deduction</span>
+                      <span className="font-bold text-rose-400">-${matDedAmt.toFixed(2)} {cur}</span>
+                    </div>
+                    <div className="p-2 rounded-xl bg-slate-900 border border-slate-800">
+                      <span className="text-[10px] text-slate-400 font-sans block">Net Amount Received</span>
+                      <span className="font-bold text-emerald-400">${netMatAmt.toFixed(2)} {cur}</span>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-300 pt-1 border-t border-slate-800">
+                    <strong className="text-slate-400">Reason for Deduction:</strong> {matReason} (Early break before maturity requires Admin approval &amp; carries a {Number(selectedFdDetail.earlyExitPenaltyPct ?? 5).toFixed(2)}% early redemption deduction).
+                  </div>
+                </div>
+              );
+            })()}
 
             {((selectedFdDetail.payoutSchedule && selectedFdDetail.payoutSchedule.length > 0) ||
               (selectedFdDetail.returns && selectedFdDetail.returns.length > 0)) && (() => {

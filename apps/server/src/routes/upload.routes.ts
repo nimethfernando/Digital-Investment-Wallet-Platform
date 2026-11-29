@@ -103,6 +103,40 @@ router.post(
 );
 
 router.post(
+  '/upi-qr',
+  authenticateToken,
+  requireRole([Role.ADMIN]),
+  upload.single('upi_qr'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) return res.status(400).json({ success: false, message: 'No UPI QR code image uploaded' });
+      const allowedQrMime = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+      if (!allowedQrMime.has((req.file.mimetype || '').toLowerCase())) {
+        return res.status(400).json({
+          success: false,
+          message: 'UPI QR Code must be a PNG, JPG/JPEG, or WEBP image.',
+        });
+      }
+      const url = getUploadPath('upi-qr', req.file.filename);
+      await persistUploadedAsset({
+        urlPath: url,
+        filePath: req.file.path,
+        mimeType: req.file.mimetype,
+        originalName: req.file.originalname,
+        sizeBytes: req.file.size,
+      });
+      res.json({
+        success: true,
+        message: 'UPI QR Code image uploaded successfully',
+        url,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
   '/venture-asset',
   authenticateToken,
   requireRole([Role.ADMIN, Role.STAFF]),

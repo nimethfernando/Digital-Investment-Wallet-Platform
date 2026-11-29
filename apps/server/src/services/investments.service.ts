@@ -46,7 +46,7 @@ export class InvestmentsService {
         ['diw_startup_listings', 'rejectedReason', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `rejectedReason` TEXT NULL'],
         ['diw_startup_listings', 'commitmentPeriodMonths', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `commitmentPeriodMonths` INT NOT NULL DEFAULT 12'],
         ['diw_startup_listings', 'earlyExitPermitted', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `earlyExitPermitted` TINYINT(1) NOT NULL DEFAULT 0'],
-        ['diw_startup_listings', 'earlyExitFeePct', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `earlyExitFeePct` DECIMAL(8,2) NOT NULL DEFAULT 15.00'],
+        ['diw_startup_listings', 'earlyExitFeePct', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `earlyExitFeePct` DECIMAL(8,2) NOT NULL DEFAULT 5.00'],
         ['diw_startup_listings', 'earlyExitConditions', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `earlyExitConditions` TEXT NULL'],
         ['diw_startup_listings', 'exitConditions', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `exitConditions` TEXT NULL'],
         ['diw_startup_listings', 'distributionStructure', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `distributionStructure` TEXT NULL'],
@@ -62,7 +62,7 @@ export class InvestmentsService {
         ['diw_investment_commitments', 'acknowledgedAt', 'ALTER TABLE `diw_investment_commitments` ADD COLUMN `acknowledgedAt` DATETIME(3) NULL'],
         ['diw_investment_commitments', 'acknowledgementPayload', 'ALTER TABLE `diw_investment_commitments` ADD COLUMN `acknowledgementPayload` TEXT NULL'],
         ['diw_investment_commitments', 'earlyExitPermitted', 'ALTER TABLE `diw_investment_commitments` ADD COLUMN `earlyExitPermitted` TINYINT(1) NOT NULL DEFAULT 0'],
-        ['diw_investment_commitments', 'earlyExitFeePct', 'ALTER TABLE `diw_investment_commitments` ADD COLUMN `earlyExitFeePct` DECIMAL(8,2) NOT NULL DEFAULT 15.00'],
+        ['diw_investment_commitments', 'earlyExitFeePct', 'ALTER TABLE `diw_investment_commitments` ADD COLUMN `earlyExitFeePct` DECIMAL(8,2) NOT NULL DEFAULT 5.00'],
       ];
       for (const [tableName, colName, ddl] of checks) {
         const rows = (await prisma
@@ -86,7 +86,7 @@ export class InvestmentsService {
           \`termsVersion\` VARCHAR(64) NOT NULL,
           \`lockInMonths\` INT NOT NULL DEFAULT 12,
           \`earlyExitPermitted\` TINYINT(1) NOT NULL DEFAULT 0,
-          \`earlyExitFeePct\` DECIMAL(8,2) NOT NULL DEFAULT 15.00,
+          \`earlyExitFeePct\` DECIMAL(8,2) NOT NULL DEFAULT 5.00,
           \`riskDisclosureAccepted\` TINYINT(1) NOT NULL DEFAULT 1,
           \`termsAccepted\` TINYINT(1) NOT NULL DEFAULT 1,
           \`dueDiligenceAcknowledged\` TINYINT(1) NOT NULL DEFAULT 1,
@@ -99,6 +99,9 @@ export class InvestmentsService {
           INDEX \`idx_diw_inv_ack_listing\` (\`listingId\`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
       `).catch(() => {});
+      // Migrate legacy 15.00% default rows to the product-specific 5.00% Startup early-exit deduction rule
+      await prisma.$executeRawUnsafe(`UPDATE \`diw_startup_listings\` SET \`earlyExitFeePct\` = 5.00 WHERE \`earlyExitFeePct\` = 15.00`).catch(() => {});
+      await prisma.$executeRawUnsafe(`UPDATE \`diw_investment_commitments\` SET \`earlyExitFeePct\` = 5.00 WHERE \`earlyExitFeePct\` = 15.00`).catch(() => {});
       this.schemaEnsured = true;
     } catch {
       // Non-fatal fallback
@@ -800,7 +803,8 @@ export class InvestmentsService {
       Number(c.commitmentPeriodMonths ?? (lockInMonths || 12))
     );
     const earlyExitPermitted = Boolean(Number(c.earlyExitPermitted ?? 0) === 1 || c.earlyExitPermitted === true);
-    const earlyExitFeePct = Number(c.earlyExitFeePct ?? 15.0);
+    const rawEarlyExitFee = Number(c.earlyExitFeePct ?? 5.0);
+    const earlyExitFeePct = rawEarlyExitFee === 15.0 ? 5.0 : rawEarlyExitFee;
     const earlyExitConditions =
       c.earlyExitConditions ||
       (earlyExitPermitted
@@ -880,6 +884,7 @@ export class InvestmentsService {
   async getStartupFeeConfig(): Promise<{
     allocationFeePct: number;
     profitSharePct: number;
+    earlyExitFeePct: number;
     minInvestmentUsd: number;
   }> {
     const settings = await prisma.cmsSetting
@@ -889,6 +894,7 @@ export class InvestmentsService {
             in: [
               'startup_allocation_fee_percent',
               'startup_profit_share_percent',
+              'startup_early_exit_fee_percent',
               'startup_min_investment_usd',
             ],
           },
@@ -902,11 +908,13 @@ export class InvestmentsService {
 
     const alloc = parseFloat(map['startup_allocation_fee_percent'] || '5.0');
     const profit = parseFloat(map['startup_profit_share_percent'] || '5.0');
+    const earlyExit = parseFloat(map['startup_early_exit_fee_percent'] || '5.0');
     const minInv = parseFloat(map['startup_min_investment_usd'] || '250');
 
     return {
       allocationFeePct: Number.isFinite(alloc) && alloc >= 0 ? alloc : 5.0,
       profitSharePct: Number.isFinite(profit) && profit >= 0 ? profit : 5.0,
+      earlyExitFeePct: Number.isFinite(earlyExit) && earlyExit >= 0 ? earlyExit : 5.0,
       minInvestmentUsd: Number.isFinite(minInv) && minInv > 0 ? minInv : 250,
     };
   }
@@ -1002,8 +1010,10 @@ export class InvestmentsService {
       )
       .catch(() => [])) as any[];
     const extraMeta = extraRows?.[0] || {};
+    const feeCfgForExit = await this.getStartupFeeConfig();
     const earlyExitPermitted = Boolean(Number(extraMeta.earlyExitPermitted ?? 0) === 1);
-    const earlyExitFeePct = Number(extraMeta.earlyExitFeePct ?? 15.0);
+    const rawMetaExitPct = Number(extraMeta.earlyExitFeePct ?? feeCfgForExit.earlyExitFeePct);
+    const earlyExitFeePct = rawMetaExitPct === 15.0 ? feeCfgForExit.earlyExitFeePct : rawMetaExitPct;
     const termsVersion = String(data.termsVersion || extraMeta.termsVersion || 'AVR-VENTURE-TERMS-v2026.4');
 
     const minInv = new Decimal(campaign.minInvestment.toString());
@@ -1341,12 +1351,17 @@ export class InvestmentsService {
       ? 0
       : Math.max(1, Math.ceil((lockInEndDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
 
+    const feeCfg = await this.getStartupFeeConfig();
     const earlyExitPermitted = Boolean(
       Number(commitExtra.earlyExitPermitted ?? listingExtra.earlyExitPermitted ?? 0) === 1
     );
-    const earlyExitFeePct = Number(
-      commitExtra.earlyExitFeePct ?? listingExtra.earlyExitFeePct ?? 15.0
+    const rawCommitExitPct = Number(
+      commitExtra.earlyExitFeePct ?? listingExtra.earlyExitFeePct ?? feeCfg.earlyExitFeePct
     );
+    const earlyExitFeePct =
+      !Number.isFinite(rawCommitExitPct) || rawCommitExitPct === 15.0
+        ? feeCfg.earlyExitFeePct
+        : rawCommitExitPct;
 
     const netInvested = new Decimal(commitment.netInvestedAmount.toString());
     const isAlreadyExited = String(commitment.status || '').toUpperCase() === 'EXITED';
@@ -1357,17 +1372,20 @@ export class InvestmentsService {
     let exitMode: 'MATURED_EXIT' | 'EARLY_EXIT_WITH_FEE' | 'LOCKED_NOT_PERMITTED' | 'ALREADY_EXITED' =
       'LOCKED_NOT_PERMITTED';
     let statusMessage = '';
+    let deductionReason = '0% Startup Maturity Redemption (Lock-In Completed)';
 
     if (isAlreadyExited) {
       exitMode = 'ALREADY_EXITED';
       canInvestorExitNow = false;
       statusMessage = 'This startup investment has already been exited and settled.';
+      deductionReason = 'Already exited and settled';
     } else if (isLockInComplete) {
       exitMode = 'MATURED_EXIT';
       canInvestorExitNow = true;
       applicableEarlyExitFee = new Decimal(0);
       estimatedNetPayout = netInvested;
       statusMessage = 'Lock-in period completed. Eligible for standard maturity redemption with 0% early-exit penalty.';
+      deductionReason = '0% Deduction — Standard Startup Maturity Redemption (Lock-in period completed)';
     } else if (earlyExitPermitted) {
       exitMode = 'EARLY_EXIT_WITH_FEE';
       canInvestorExitNow = true;
@@ -1375,6 +1393,7 @@ export class InvestmentsService {
         netInvested.times(new Decimal(earlyExitFeePct).div(100)).toFixed(2)
       );
       estimatedNetPayout = Decimal.max(new Decimal(0), netInvested.minus(applicableEarlyExitFee));
+      deductionReason = `${earlyExitFeePct.toFixed(2)}% Startup Investment Early-Exit Deduction (withdrawn before ${lockInEndDate.toISOString().slice(0, 10)})`;
       statusMessage = `Investment is within its ${lockInMonths}-month lock-in (${daysRemaining} days remaining until ${lockInEndDate
         .toISOString()
         .slice(0, 10)}). Early exit is permitted subject to a ${earlyExitFeePct.toFixed(
@@ -1385,6 +1404,7 @@ export class InvestmentsService {
       canInvestorExitNow = false;
       applicableEarlyExitFee = new Decimal(0);
       estimatedNetPayout = new Decimal(0);
+      deductionReason = `Strict ${lockInMonths}-Month Lock-In (Early exit not permitted prior to ${lockInEndDate.toISOString().slice(0, 10)})`;
       statusMessage = `Redemption Locked: This investment has a strict ${lockInMonths}-month lock-in period until ${lockInEndDate
         .toISOString()
         .slice(0, 10)} (${daysRemaining} days remaining). Early withdrawal is not permitted under the investment terms.`;
@@ -1414,6 +1434,11 @@ export class InvestmentsService {
       netInvestedAmount: Number(netInvested.toFixed(2)),
       applicableEarlyExitFee: Number(applicableEarlyExitFee.toFixed(2)),
       estimatedNetPayout: Number(estimatedNetPayout.toFixed(2)),
+      grossAmount: Number(netInvested.toFixed(2)),
+      applicableDeduction: Number(applicableEarlyExitFee.toFixed(2)),
+      deductionPercentage: isLockInComplete ? 0 : Number(earlyExitFeePct.toFixed(2)),
+      netAmountReceived: Number(estimatedNetPayout.toFixed(2)),
+      deductionReason,
       canInvestorExitNow,
       exitMode,
       statusMessage,
@@ -1583,12 +1608,30 @@ export class InvestmentsService {
               ? `Admin Override Exit: ${quote.companyName} (${commitment.investmentCode}) — Reason: ${params.overrideReason}`
               : quote.isLockInComplete
               ? `Maturity Redemption: ${quote.companyName} (${commitment.investmentCode})`
-              : `Early Exit Settlement: ${quote.companyName} (${commitment.investmentCode}) — Principal $${netInvested.toFixed(
+              : `Early Exit Settlement: ${quote.companyName} (${commitment.investmentCode}) — Gross $${netInvested.toFixed(
                   2
-                )} less ${quote.earlyExitFeePct}% early-exit fee ($${feeAmount.toFixed(2)})`,
+                )} less ${quote.earlyExitFeePct}% early-exit deduction ($${feeAmount.toFixed(2)}) = Net $${netPayout.toFixed(2)}`,
             settlementReference: settleRef,
           },
         });
+
+        if (feeAmount.greaterThan(0)) {
+          await tx.transaction.create({
+            data: {
+              transactionCode: `TX-INVEXITF-${settleRef.replace(/^EXIT-/, '')}`,
+              userId: commitment.investorUserId,
+              type: TransactionType.INVESTMENT_FEE,
+              amount: feeAmount.toFixed(8),
+              currency: 'USD',
+              status: TransactionStatus.COMPLETED,
+              balanceBefore: balAfter.toFixed(8),
+              balanceAfter: balAfter.toFixed(8),
+              idempotencyKey: `TX-IDEMP-FEE-${settleRef}`,
+              notes: `${quote.earlyExitFeePct}% Startup Early-Exit Deduction on ${quote.companyName} (${commitment.investmentCode}) | Gross: $${netInvested.toFixed(2)} | Deduction: $${feeAmount.toFixed(2)} | Net Received: $${netPayout.toFixed(2)}`,
+              settlementReference: settleRef,
+            },
+          });
+        }
 
         await tx.adminAuditLog.create({
           data: {
@@ -1620,11 +1663,22 @@ export class InvestmentsService {
           },
         });
 
+        const deductionReason = isForcedAdminOverride
+          ? `0% Deduction — Admin Lock-In Override (${params.overrideReason})`
+          : quote.isLockInComplete
+          ? '0% Deduction — Standard Startup Maturity Redemption (Lock-In Completed)'
+          : `${quote.earlyExitFeePct.toFixed(2)}% Startup Investment Early-Exit Deduction`;
+
         return {
           commitment: updatedCommitment,
           netInvestedAmount: Number(netInvested.toFixed(2)),
           earlyExitFeeAmount: Number(feeAmount.toFixed(2)),
           netPayoutCredited: Number(netPayout.toFixed(2)),
+          grossAmount: Number(netInvested.toFixed(2)),
+          applicableDeduction: Number(feeAmount.toFixed(2)),
+          deductionPercentage: isForcedAdminOverride || quote.isLockInComplete ? 0 : Number(quote.earlyExitFeePct.toFixed(2)),
+          netAmountReceived: Number(netPayout.toFixed(2)),
+          deductionReason,
           settlementReference: settleRef,
           exitMode: isForcedAdminOverride ? 'ADMIN_OVERRIDE_EXIT' : quote.exitMode,
         };
@@ -1727,6 +1781,13 @@ export class InvestmentsService {
       },
     });
 
+    const startupFeeCfg = await this.getStartupFeeConfig();
+    const resolvedEarlyExitFeePct = Number(
+      data.earlyExitFeePct !== undefined && data.earlyExitFeePct !== null
+        ? data.earlyExitFeePct
+        : startupFeeCfg.earlyExitFeePct
+    );
+
     await prisma
       .$executeRawUnsafe(
         `UPDATE diw_startup_listings
@@ -1742,7 +1803,7 @@ export class InvestmentsService {
          WHERE id = ?`,
         commitMonths,
         data.earlyExitPermitted ? 1 : 0,
-        Number(data.earlyExitFeePct ?? 15.0),
+        Number.isFinite(resolvedEarlyExitFeePct) && resolvedEarlyExitFeePct >= 0 ? resolvedEarlyExitFeePct : 5.0,
         data.earlyExitConditions || null,
         data.exitConditions || null,
         data.distributionStructure || null,

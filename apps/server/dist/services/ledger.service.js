@@ -635,12 +635,23 @@ class LedgerService {
             }
             const amountDec = new decimal_js_1.default(pkg.amount.toString());
             const idempotencyKey = `PRINCIPAL-RELEASE-${pkg.packageCode}`;
+            // Fetch product-specific FD maturity/redemption deduction percentage (default 2.00%)
+            const maturityDedSetting = await tx.cmsSetting
+                .findUnique({ where: { key: 'package_maturity_deduction_pct' } })
+                .catch(() => null);
+            const rawMatPct = parseFloat(maturityDedSetting?.value || '2.00');
+            const deductionPctDec = new decimal_js_1.default(Number.isFinite(rawMatPct) && rawMatPct >= 0 && rawMatPct <= 50 ? rawMatPct : 2.0);
+            const deductionAmountDec = new decimal_js_1.default(amountDec.mul(deductionPctDec).div(100).toFixed(2));
+            const netReleaseAmountDec = decimal_js_1.default.max(new decimal_js_1.default(0), amountDec.minus(deductionAmountDec));
+            const deductionReason = deductionAmountDec.greaterThan(0)
+                ? `${deductionPctDec.toFixed(2)}% FD Maturity / Redemption Deduction`
+                : 'Standard FD Maturity Principal Release (0% Deduction)';
             const availBal = new decimal_js_1.default(lockedBal.availableBalance.toString());
             const lockedPrinc = new decimal_js_1.default(lockedBal.lockedPrincipal.toString());
             if (lockedPrinc.lessThan(amountDec)) {
                 throw new Error(`Insufficient locked principal (${lockedPrinc.toFixed(2)} ${pkg.currency}) to release ${amountDec.toFixed(2)} ${pkg.currency} for package ${pkg.packageCode}`);
             }
-            const newAvailBal = availBal.plus(amountDec);
+            const newAvailBal = availBal.plus(netReleaseAmountDec);
             const newLockedPrinc = lockedPrinc.minus(amountDec);
             await tx.walletBalance.update({
                 where: { id: lockedBal.id },
@@ -654,32 +665,41 @@ class LedgerService {
                 where: { id: packageId },
                 data: { status: 'MATURED' },
             });
-            // Double-entry: Debit Locked Principal Liability, Credit Available Liability
+            // Double-entry: Debit Locked Principal Liability (Gross), Credit Available Liability (Net) + Platform Fee Revenue (Deduction)
             const upperRelCur = (pkg.currency || 'USD').toUpperCase();
+            const journalEntries = [
+                {
+                    accountId: `USER_LOCKED_PRINCIPAL_${upperRelCur}`,
+                    userId: pkg.userId,
+                    direction: 'DEBIT',
+                    amount: amountDec.toFixed(8),
+                    currency: upperRelCur,
+                },
+                {
+                    accountId: `USER_AVAILABLE_${upperRelCur}`,
+                    userId: pkg.userId,
+                    direction: 'CREDIT',
+                    amount: netReleaseAmountDec.toFixed(8),
+                    currency: upperRelCur,
+                },
+            ];
+            if (deductionAmountDec.greaterThan(0)) {
+                journalEntries.push({
+                    accountId: `PLATFORM_FEE_REVENUE_${upperRelCur}`,
+                    direction: 'CREDIT',
+                    amount: deductionAmountDec.toFixed(8),
+                    currency: upperRelCur,
+                });
+            }
             await this.recordJournal(tx, {
                 idempotencyKey,
                 referenceType: client_1.JournalReferenceType.PRINCIPAL_RELEASE,
                 referenceId: pkg.packageCode,
-                notes: `Principal released for matured package ${pkg.packageCode}`,
+                notes: `FD Maturity Principal Release (${pkg.packageCode}) | Gross: ${amountDec.toFixed(2)} ${upperRelCur} | Deduction (${deductionPctDec.toFixed(2)}%): -${deductionAmountDec.toFixed(2)} ${upperRelCur} | Net Credited: ${netReleaseAmountDec.toFixed(2)} ${upperRelCur} | Reason: ${deductionReason}`,
                 createdBy: adminUserId,
-                entries: [
-                    {
-                        accountId: `USER_LOCKED_PRINCIPAL_${upperRelCur}`,
-                        userId: pkg.userId,
-                        direction: 'DEBIT',
-                        amount: amountDec.toFixed(8),
-                        currency: upperRelCur,
-                    },
-                    {
-                        accountId: `USER_AVAILABLE_${upperRelCur}`,
-                        userId: pkg.userId,
-                        direction: 'CREDIT',
-                        amount: amountDec.toFixed(8),
-                        currency: upperRelCur,
-                    },
-                ],
+                entries: journalEntries,
             });
-            // Transaction
+            // Transaction (Net Principal Release credited to User)
             const transactionCode = `TX-REL-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
             await tx.transaction.create({
                 data: {
@@ -687,7 +707,7 @@ class LedgerService {
                     userId: pkg.userId,
                     packageId: pkg.id,
                     type: client_1.TransactionType.PRINCIPAL_RELEASE,
-                    amount: amountDec.toFixed(8),
+                    amount: netReleaseAmountDec.toFixed(8),
                     currency: pkg.currency,
                     status: client_1.TransactionStatus.COMPLETED,
                     balanceBefore: availBal.toFixed(8),
@@ -695,10 +715,38 @@ class LedgerService {
                     settlementReference: pkg.packageCode,
                     createdBy: adminUserId,
                     idempotencyKey,
-                    notes: `Principal released from matured package ${pkg.packageCode}`,
+                    notes: `FD Maturity Redemption (${pkg.packageCode}) | Gross: ${amountDec.toFixed(2)} ${upperRelCur} | Applicable Deduction (${deductionPctDec.toFixed(2)}%): -${deductionAmountDec.toFixed(2)} ${upperRelCur} | Net Received: ${netReleaseAmountDec.toFixed(2)} ${upperRelCur} | Reason: ${deductionReason}`,
                 },
             });
-            return { packageCode: pkg.packageCode, releasedAmount: amountDec.toFixed(2) };
+            if (deductionAmountDec.greaterThan(0)) {
+                const feeTxCode = `TX-FDMAT-${Date.now()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+                await tx.transaction.create({
+                    data: {
+                        transactionCode: feeTxCode,
+                        userId: pkg.userId,
+                        packageId: pkg.id,
+                        type: client_1.TransactionType.FEE,
+                        amount: deductionAmountDec.toFixed(8),
+                        currency: pkg.currency,
+                        status: client_1.TransactionStatus.COMPLETED,
+                        balanceBefore: newAvailBal.toFixed(8),
+                        balanceAfter: newAvailBal.toFixed(8),
+                        settlementReference: pkg.packageCode,
+                        createdBy: adminUserId,
+                        idempotencyKey: `${idempotencyKey}-FEE`,
+                        notes: `${deductionReason} on FD ${pkg.packageCode} (Gross: ${amountDec.toFixed(2)} ${upperRelCur}, Deduction ${deductionPctDec.toFixed(2)}%: ${deductionAmountDec.toFixed(2)} ${upperRelCur}, Net Credited: ${netReleaseAmountDec.toFixed(2)} ${upperRelCur})`,
+                    },
+                });
+            }
+            return {
+                packageCode: pkg.packageCode,
+                grossAmount: amountDec.toFixed(2),
+                deductionPct: Number(deductionPctDec.toFixed(2)),
+                deductionAmount: deductionAmountDec.toFixed(2),
+                releasedAmount: netReleaseAmountDec.toFixed(2),
+                netAmountReceived: netReleaseAmountDec.toFixed(2),
+                deductionReason,
+            };
         }, { timeout: 30000, maxWait: 10000 });
     }
     /**

@@ -18,6 +18,7 @@ const returns_job_1 = require("./services/returns.job");
 const p2p_service_1 = require("./services/p2p.service");
 const compliancePolicy_service_1 = require("./services/compliancePolicy.service");
 const bscDepositMonitor_service_1 = require("./services/bscDepositMonitor.service");
+const deposit_service_1 = require("./services/deposit.service");
 const storage_service_1 = require("./services/storage.service");
 const prisma_1 = require("./lib/prisma");
 const app = (0, express_1.default)();
@@ -56,12 +57,12 @@ app.use((0, cors_1.default)({
     credentials: true,
 }));
 app.use(express_1.default.json({
-    limit: '10mb',
+    limit: '16mb',
     verify: (req, _res, buf) => {
         req.rawBody = buf.toString('utf8');
     },
 }));
-app.use(express_1.default.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express_1.default.urlencoded({ extended: true, limit: '16mb' }));
 app.use((0, cookie_parser_1.default)());
 app.use((0, morgan_1.default)('dev'));
 const isServerless = Boolean(process.env.VERCEL || process.env.VERCEL_ENV || process.env.NOW_REGION || process.env.AWS_LAMBDA_FUNCTION_NAME);
@@ -88,6 +89,7 @@ app.use(['/uploads', '/api/v1/uploads', '/api/uploads'], async (req, res, next) 
             return res.status(400).json({ success: false, message: 'Invalid upload path' });
         }
         const isPublicBrandAsset = safeRelPath.startsWith('/branding/') || safeRelPath.startsWith('/brochures/');
+        const isUpiQrAsset = safeRelPath.startsWith('/upi-qr/');
         // Sensitive documents & payment proofs require authenticated Admin/Staff or authorized token
         if (!isPublicBrandAsset) {
             res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, private');
@@ -101,62 +103,99 @@ app.use(['/uploads', '/api/v1/uploads', '/api/uploads'], async (req, res, next) 
                 (typeof req.cookies?.token === 'string' && req.cookies.token.trim()) ||
                 null;
             const bearerToken = headerToken || queryToken || cookieToken;
-            if (!bearerToken) {
-                return res.status(401).json({
-                    success: false,
-                    message: 'Authentication required. Private documents are not accessible via public URLs.',
-                });
-            }
-            let payload = null;
-            try {
+            let actor = null;
+            if (bearerToken) {
+                let payload = null;
                 try {
-                    payload = jsonwebtoken_1.default.verify(bearerToken, config_1.config.jwtSecret);
+                    try {
+                        payload = jsonwebtoken_1.default.verify(bearerToken, config_1.config.jwtSecret);
+                    }
+                    catch {
+                        payload = jsonwebtoken_1.default.verify(bearerToken, config_1.config.adminJwtSecret);
+                    }
                 }
                 catch {
-                    payload = jsonwebtoken_1.default.verify(bearerToken, config_1.config.adminJwtSecret);
+                    if (!isUpiQrAsset) {
+                        return res.status(403).json({ success: false, message: 'Invalid or expired access token.' });
+                    }
+                }
+                if (payload?.userId) {
+                    actor = await prisma_1.prisma.user.findUnique({
+                        where: { id: payload.userId },
+                        select: { id: true, role: true, status: true },
+                    });
                 }
             }
-            catch {
-                return res.status(403).json({ success: false, message: 'Invalid or expired access token.' });
+            const isAdminOrStaff = Boolean(actor && actor.status === 'ACTIVE' && (actor.role === 'ADMIN' || actor.role === 'STAFF'));
+            // Active-only protection for UPI QR codes:
+            // Admins/Staff can always preview any uploaded UPI QR (even disabled ones);
+            // Users can ONLY view QR images attached to currently ACTIVE UPI payment methods.
+            if (isUpiQrAsset) {
+                if (!isAdminOrStaff) {
+                    const qrFilename = path_1.default.basename(safeRelPath);
+                    const activeUpiMethods = await deposit_service_1.depositService.getUpiPaymentMethods(false).catch(() => []);
+                    const isLinkedToActiveUpi = activeUpiMethods.some((m) => m.isActive && Boolean(m.qrCodeUrl) && m.qrCodeUrl.includes(qrFilename));
+                    if (!isLinkedToActiveUpi) {
+                        return res.status(404).json({
+                            success: false,
+                            message: 'This UPI payment QR code is no longer active.',
+                        });
+                    }
+                }
             }
-            const actor = await prisma_1.prisma.user.findUnique({
-                where: { id: payload.userId },
-                select: { id: true, role: true, status: true },
-            });
-            if (!actor || actor.status !== 'ACTIVE') {
-                return res.status(403).json({ success: false, message: 'Unauthorized account status.' });
-            }
-            const isAdminOrStaff = actor.role === 'ADMIN' || actor.role === 'STAFF';
-            // Strictly block non-admin access to KYC / documents directory via direct upload URLs
-            if (!isAdminOrStaff && safeRelPath.includes('/kyc')) {
-                return res.status(403).json({
-                    success: false,
-                    message: 'Forbidden: KYC documents are restricted to authorized compliance personnel.',
-                });
-            }
-            if (!isAdminOrStaff) {
-                // Non-admin authenticated users may only access receipts attached to their own P2P orders
-                const urlPathCheck = `/uploads${safeRelPath.startsWith('/') ? safeRelPath : `/${safeRelPath}`}`;
-                const ownedProof = await prisma_1.prisma.p2POrder
-                    .findFirst({
-                    where: {
-                        paymentProofUrl: { contains: path_1.default.basename(safeRelPath) },
-                        OR: [{ buyerId: actor.id }, { sellerId: actor.id }],
-                    },
-                    select: { id: true },
-                })
-                    .catch(() => null);
-                const ownedKyc = await prisma_1.prisma.kycDocument
-                    .findFirst({
-                    where: { userId: actor.id, documentUrl: { contains: path_1.default.basename(safeRelPath) } },
-                    select: { id: true },
-                })
-                    .catch(() => null);
-                if (!ownedProof && !ownedKyc && !urlPathCheck.includes(actor.id)) {
+            else {
+                if (!bearerToken) {
+                    return res.status(401).json({
+                        success: false,
+                        message: 'Authentication required. Private documents are not accessible via public URLs.',
+                    });
+                }
+                if (!actor || actor.status !== 'ACTIVE') {
+                    return res.status(403).json({ success: false, message: 'Unauthorized account status.' });
+                }
+                // Strictly block non-admin access to KYC / documents directory via direct upload URLs
+                if (!isAdminOrStaff && safeRelPath.includes('/kyc')) {
                     return res.status(403).json({
                         success: false,
-                        message: 'Forbidden: You do not have permission to access this private document.',
+                        message: 'Forbidden: KYC documents are restricted to authorized compliance personnel.',
                     });
+                }
+                if (!isAdminOrStaff) {
+                    // Non-admin authenticated users may only access receipts attached to their own P2P orders or own DepositRequests
+                    const urlPathCheck = `/uploads${safeRelPath.startsWith('/') ? safeRelPath : `/${safeRelPath}`}`;
+                    const fileBase = path_1.default.basename(safeRelPath);
+                    const [ownedP2pProof, ownedDepositProof, ownedKyc] = await Promise.all([
+                        prisma_1.prisma.p2POrder
+                            .findFirst({
+                            where: {
+                                paymentProofUrl: { contains: fileBase },
+                                OR: [{ buyerId: actor.id }, { sellerId: actor.id }],
+                            },
+                            select: { id: true },
+                        })
+                            .catch(() => null),
+                        prisma_1.prisma.depositRequest
+                            .findFirst({
+                            where: {
+                                userId: actor.id,
+                                proofUrl: { contains: fileBase },
+                            },
+                            select: { id: true },
+                        })
+                            .catch(() => null),
+                        prisma_1.prisma.kycDocument
+                            .findFirst({
+                            where: { userId: actor.id, documentUrl: { contains: fileBase } },
+                            select: { id: true },
+                        })
+                            .catch(() => null),
+                    ]);
+                    if (!ownedP2pProof && !ownedDepositProof && !ownedKyc && !urlPathCheck.includes(actor.id)) {
+                        return res.status(403).json({
+                            success: false,
+                            message: 'Forbidden: You do not have permission to access this private document.',
+                        });
+                    }
                 }
             }
         }

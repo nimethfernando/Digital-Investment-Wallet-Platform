@@ -429,7 +429,7 @@ export default function AvoraTokenPage() {
                 <span>Unpaid Whitelist Reservation: ${Number(userStatus.earlyAccess.unpaidReservationUsd).toLocaleString()} USD</span>
                 <button
                   type="button"
-                  onClick={() => setAllocAmount(Number(userStatus.earlyAccess.unpaidReservationUsd))}
+                  onClick={() => setAllocAmount(String(Number(userStatus.earlyAccess.unpaidReservationUsd)))}
                   className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[10px] font-bold cursor-pointer hover:bg-amber-700"
                 >
                   Fill ${Number(userStatus.earlyAccess.unpaidReservationUsd).toLocaleString()}
@@ -498,7 +498,7 @@ export default function AvoraTokenPage() {
                     <button
                       key={preset}
                       type="button"
-                      onClick={() => setAllocAmount(preset)}
+                      onClick={() => setAllocAmount(String(preset))}
                       className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500/20 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
                     >
                       ${preset.toLocaleString()}

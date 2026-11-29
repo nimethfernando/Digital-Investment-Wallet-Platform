@@ -96,6 +96,24 @@ function detectBufferMimeType(buffer: Buffer, fallbackMime?: string | null): { m
   return { mimeType: fallbackMime || 'application/octet-stream', ext: 'bin' };
 }
 
+const VALID_KYC_DOCUMENT_TYPES = [
+  'PASSPORT',
+  'NATIONAL_ID',
+  'DRIVERS_LICENSE',
+  'PROOF_OF_ADDRESS',
+  'EMAIL_PACKAGE',
+] as const;
+
+const ALLOWED_KYC_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+]);
+
+const MAX_KYC_DOCUMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+
 export class KycService {
   /**
    * Persist sensitive KYC document buffer privately in diw_uploaded_assets so it is NEVER exposed via public URLs
@@ -105,10 +123,31 @@ export class KycService {
     docId: string;
     rawUrlOrData: string;
     originalFilename?: string;
+    allowExistingAssetRef?: boolean;
   }): Promise<{ privatePath: string; mimeType: string; originalFilename: string }> {
-    const parsed = parseDataUrl(params.rawUrlOrData);
+    const rawStr = String(params.rawUrlOrData || '').trim();
+    if (!rawStr) {
+      throw Object.assign(new Error('KYC document file or URL is required.'), { status: 400 });
+    }
+    if (rawStr.startsWith('data:') && !rawStr.includes(';base64,')) {
+      throw Object.assign(new Error('Invalid data URL format for KYC document upload.'), { status: 400 });
+    }
+
+    const parsed = parseDataUrl(rawStr);
     if (parsed) {
+      if (parsed.buffer.length === 0) {
+        throw Object.assign(new Error('Uploaded KYC document file is empty.'), { status: 400 });
+      }
+      if (parsed.buffer.length > MAX_KYC_DOCUMENT_BYTES) {
+        throw Object.assign(new Error('KYC document file size exceeds the 10MB maximum limit.'), { status: 400 });
+      }
       const detected = detectBufferMimeType(parsed.buffer, parsed.mimeType);
+      if (!ALLOWED_KYC_MIME_TYPES.has(detected.mimeType) || !ALLOWED_KYC_MIME_TYPES.has(parsed.mimeType)) {
+        throw Object.assign(
+          new Error(`Unsupported KYC document file type (${detected.mimeType}). Allowed formats: PDF, PNG, JPG/JPEG, WEBP.`),
+          { status: 400 }
+        );
+      }
       const safeName = (params.originalFilename || `kyc_${params.docId.slice(0, 8)}.${detected.ext}`).replace(/[^a-zA-Z0-9._-]/g, '_');
       const privatePath = `/private/kyc/${params.userId}/${params.docId}.${detected.ext}`;
       await persistUploadedBuffer({
@@ -124,11 +163,28 @@ export class KycService {
       };
     }
 
-    const cleanUrl = String(params.rawUrlOrData || '').trim();
-    // If client uploaded via /api/v1/upload first and passed an /uploads/... URL, copy/detect its actual mimeType
+    // Security: Prevent IDOR where a user supplies another user's /private/kyc/... or /uploads/... path
+    if (!params.allowExistingAssetRef) {
+      throw Object.assign(
+        new Error('KYC documents must be uploaded directly as a valid PDF, PNG, JPG/JPEG, or WEBP file.'),
+        { status: 400 }
+      );
+    }
+
+    const cleanUrl = rawStr;
+    // Admin-only path: copy an existing uploaded asset if provided
     const persistedExisting = cleanUrl ? await getPersistedUploadedAsset(cleanUrl) : null;
     if (persistedExisting && persistedExisting.buffer?.length) {
+      if (persistedExisting.buffer.length > MAX_KYC_DOCUMENT_BYTES) {
+        throw Object.assign(new Error('KYC document file size exceeds the 10MB maximum limit.'), { status: 400 });
+      }
       const detected = detectBufferMimeType(persistedExisting.buffer, persistedExisting.mimeType);
+      if (!ALLOWED_KYC_MIME_TYPES.has(detected.mimeType)) {
+        throw Object.assign(
+          new Error(`Unsupported KYC document file type (${detected.mimeType}). Allowed formats: PDF, PNG, JPG/JPEG, WEBP.`),
+          { status: 400 }
+        );
+      }
       const safeName = (params.originalFilename || persistedExisting.originalName || `kyc_${params.docId.slice(0, 8)}.${detected.ext}`).replace(/[^a-zA-Z0-9._-]/g, '_');
       const privatePath = `/private/kyc/${params.userId}/${params.docId}.${detected.ext}`;
       await persistUploadedBuffer({
@@ -144,22 +200,10 @@ export class KycService {
       };
     }
 
-    const ext = path.extname(cleanUrl.split('?')[0]).toLowerCase();
-    const mimeByExt: Record<string, string> = {
-      '.pdf': 'application/pdf',
-      '.png': 'image/png',
-      '.jpg': 'image/jpeg',
-      '.jpeg': 'image/jpeg',
-      '.webp': 'image/webp',
-      '.gif': 'image/gif',
-      '.svg': 'image/svg+xml',
-    };
-    const resolvedExt = ext && mimeByExt[ext] ? ext : '.svg';
-    return {
-      privatePath: cleanUrl || `/private/kyc/${params.userId}/${params.docId}.svg`,
-      mimeType: mimeByExt[resolvedExt] || 'image/svg+xml',
-      originalFilename: params.originalFilename || `kyc_${params.docId.slice(0, 8)}${resolvedExt}`,
-    };
+    throw Object.assign(
+      new Error('Uploaded KYC file could not be verified. Please upload a valid PDF, PNG, JPG/JPEG, or WEBP document.'),
+      { status: 400 }
+    );
   }
 
   /**
@@ -167,6 +211,17 @@ export class KycService {
    */
   async submitKyc(userId: string, input: KycSubmissionInput) {
     await compliancePolicyService.ensureComplianceSchema();
+    const docTypeClean = String(input?.documentType || '').trim().toUpperCase() as KycSubmissionInput['documentType'];
+    if (!VALID_KYC_DOCUMENT_TYPES.includes(docTypeClean)) {
+      throw Object.assign(
+        new Error(`Invalid documentType. Allowed types: ${VALID_KYC_DOCUMENT_TYPES.join(', ')}`),
+        { status: 400 }
+      );
+    }
+    if (!input?.documentUrl || !String(input.documentUrl).trim()) {
+      throw Object.assign(new Error('KYC document file or proof URL is required.'), { status: 400 });
+    }
+
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
       throw new Error('User not found.');
@@ -179,6 +234,19 @@ export class KycService {
         status: KycStatus.APPROVED,
         message: 'Your identity verification (KYC) is already approved.',
       };
+    }
+
+    // Prevent spam/duplicate pending submissions while already awaiting review
+    if (user.kycStatus === KycStatus.PENDING || user.kycStatus === KycStatus.UNDER_REVIEW) {
+      const pendingCount = await prisma.kycDocument.count({
+        where: { userId, status: { in: [KycStatus.PENDING, KycStatus.UNDER_REVIEW] } },
+      });
+      if (pendingCount >= 3) {
+        throw Object.assign(
+          new Error('You already have KYC documents queued for compliance review. Please wait for review to complete.'),
+          { status: 429 }
+        );
+      }
     }
 
     const docId = crypto.randomUUID();
@@ -863,6 +931,7 @@ export class KycService {
           docId: newDocId,
           rawUrlOrData: params.fileDataUrl,
           originalFilename: params.originalFilename,
+          allowExistingAssetRef: true,
         });
         privatePath = stored.privatePath;
         mimeType = stored.mimeType;
@@ -957,8 +1026,40 @@ export class KycService {
       })
       .catch(() => {});
 
-    // Notify client by email
+    // Notify client by email & in-app dashboard notification
     const label = KYC_STATUS_LABELS[params.status] || params.status;
+    const notifSeverity =
+      params.status === KycStatus.APPROVED
+        ? 'SUCCESS'
+        : params.status === KycStatus.REJECTED || params.status === KycStatus.EXPIRED
+        ? 'CRITICAL'
+        : params.status === KycStatus.ADDITIONAL_INFO_REQUIRED
+        ? 'WARNING'
+        : 'INFO';
+    await prisma.userNotification
+      .create({
+        data: {
+          userId: targetUserId,
+          category: 'ACCOUNT',
+          type: `KYC_${params.status}`,
+          severity: notifSeverity,
+          title: `KYC Status Updated: ${label}`,
+          message: params.reason
+            ? `Your KYC status is now ${label}. Compliance note: ${params.reason}`
+            : `Your KYC verification status has been updated to ${label}.`,
+          referenceCode: doc.id.slice(0, 12).toUpperCase(),
+          status: params.status,
+          actionUrl: '/dashboard',
+          actionLabel:
+            params.status === KycStatus.REJECTED ||
+            params.status === KycStatus.ADDITIONAL_INFO_REQUIRED ||
+            params.status === KycStatus.EXPIRED
+              ? 'Resubmit KYC'
+              : 'View Status',
+        },
+      })
+      .catch(() => {});
+
     notificationService
       .sendEmail({
         to: user.email,

@@ -38,7 +38,7 @@ export class WithdrawalService {
       twoFactorCode?: string;
     }
   ) {
-    const amountDec = new Decimal(params.amount.toString());
+    let amountDec = new Decimal(params.amount.toString());
     const currency = (params.currency || 'USD').toUpperCase();
 
     const minSetting = await prisma.cmsSetting
@@ -96,7 +96,10 @@ export class WithdrawalService {
           assertPackageRedemptionEligible(pkg, today);
         }
         if (pkg.status === 'ACTIVE') {
-          await ledgerService.releaseMaturedPrincipal(pkg.id, userId, false);
+          const relRes = await ledgerService.releaseMaturedPrincipal(pkg.id, userId, false);
+          if (amountDec.equals(new Decimal(relRes.grossAmount))) {
+            amountDec = new Decimal(relRes.netAmountReceived);
+          }
         }
       } else {
         const userPackages = await prisma.investmentPackage.findMany({
@@ -111,7 +114,10 @@ export class WithdrawalService {
         if (eligiblePkg) {
           effectivePackageId = eligiblePkg.id;
           if (eligiblePkg.status === 'ACTIVE') {
-            await ledgerService.releaseMaturedPrincipal(eligiblePkg.id, userId, false);
+            const relRes = await ledgerService.releaseMaturedPrincipal(eligiblePkg.id, userId, false);
+            if (amountDec.equals(new Decimal(relRes.grossAmount))) {
+              amountDec = new Decimal(relRes.netAmountReceived);
+            }
           }
         } else {
           // Fallback check: if user has sufficient liquid wallet balance, process from available balance smoothly

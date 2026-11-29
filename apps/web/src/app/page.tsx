@@ -150,10 +150,10 @@ export default function HomePage() {
     {
       id: '02',
       category: 'deposits' as const,
-      badge: 'Crypto & Fiat Deposits',
-      q: 'How do deposits, BEP-20 fees, and payment confirmations work?',
-      a: 'You can fund your Avora Bank wallet via crypto (USDT on BEP-20 / BNB Smart Chain, TRC-20, or ERC-20) or verified bank wire. There is 0% Avora deposit service fee on BEP-20 (BNB Smart Chain) deposits—100% of your verified BEP-20 deposit amount is credited to your wallet. On-chain BSC transfers can be verified automatically by our blockchain scanner, while manual wire or crypto references are reconciled by the Treasury Desk and credited via an atomic double-entry ledger journal.',
-      highlights: ['0% Avora service fee on BEP-20 (BNB Smart Chain) deposits', 'On-chain transaction hash (TxID) verification', 'Instant double-entry ledger balance reconciliation'],
+      badge: 'Crypto, UPI & Fiat Deposits',
+      q: 'How do deposits, UPI (0% fee), BEP-20 fees, and payment confirmations work?',
+      a: 'You can fund your Avora Bank wallet via crypto (USDT on BEP-20 / BNB Smart Chain), Indian UPI (Google Pay, PhonePe, Paytm, BHIM via Admin-configured UPI ID/QR), Card Checkout, or verified bank wire. Both BEP-20 (BNB Smart Chain) deposits and UPI deposits carry a 0% Avora deposit service fee—100% of your verified deposit is credited to your wallet. On-chain BSC transfers are verified automatically by our blockchain scanner, whereas UPI and bank wire submissions require uploading payment proof and UTR for explicit Admin verification before balance or investment credit.',
+      highlights: ['0% Avora service fee on UPI and BEP-20 (BNB Smart Chain) deposits', 'UPI proof upload enters Admin review (never auto-credited without verification)', 'Instant double-entry ledger balance reconciliation'],
     },
     {
       id: '03',
@@ -166,10 +166,10 @@ export default function HomePage() {
     {
       id: '04',
       category: 'yield' as const,
-      badge: 'Fixed Deposit (FD) & Early Redemption',
-      q: 'What is the FD lock-in period, and what happens if I request an early FD redemption?',
-      a: `Fixed Deposit packages range from USD ${pkgMinNum.toLocaleString()} to USD ${pkgMaxNum.toLocaleString()} with configurable lock-in terms (${platformVars.lock_in_months}+ months). Principal is locked until the contractual maturity date. If you request to break/redeem an FD before maturity, it is NOT processed automatically—it requires Admin review and approval. For an approved early FD redemption, a 5% early redemption deduction/penalty applies (for example: $10,000 FD → 5% deduction = $500 → $9,500 net credited to your wallet).`,
-      highlights: ['Early FD redemption requires explicit Admin review & approval', '5% early redemption deduction on approved early breaks ($10,000 → $9,500)', 'Transparent monthly payout schedule per contract'],
+      badge: 'Fixed Deposit (FD) & Deductions',
+      q: 'What is the FD lock-in period, maturity deduction, and early redemption rule?',
+      a: `Fixed Deposit packages range from USD ${pkgMinNum.toLocaleString()} to USD ${pkgMaxNum.toLocaleString()} with configurable lock-in terms (${platformVars.lock_in_months}+ months). Principal is locked until the contractual maturity date; at standard maturity/redemption, the product-specific FD maturity deduction applies (default 2%, configurable independently by product). If you request to break/redeem an FD before maturity, it is NOT processed automatically—it requires Admin review and approval, and approved early FD redemptions incur a 5% early redemption deduction (e.g., $10,000 FD → $500 deduction → $9,500 net credited).`,
+      highlights: ['Product-specific 2% FD maturity/redemption deduction (gross, fee & net shown transparently)', 'Early FD break requires Admin review & approval with 5% deduction', 'Transparent monthly payout schedule per contract'],
     },
     {
       id: '05',
@@ -182,10 +182,10 @@ export default function HomePage() {
     {
       id: '06',
       category: 'startups' as const,
-      badge: 'Startup Investments & Lock-In',
-      q: 'How do Startup Investments, lock-in periods, and early-exit rules work?',
-      a: 'Each startup campaign features a 360° investment profile detailing the business model, founders, funding round, previous fundraising history, year-by-year milestones, titled financial/due-diligence documents, and specific lock-in terms. Investments are locked for the stated commitment period. The backend enforces lock-in maturity dates and blocks premature withdrawals; if a campaign explicitly permits early exit, any applicable early-exit fee or adjustment is calculated automatically according to the campaign terms.',
-      highlights: ['Complete 360° startup profile & document data room', 'Strict backend enforcement of lock-in maturity dates', 'Automatic early-exit fee calculation where permitted'],
+      badge: 'Startup Investments & Mediated Matching',
+      q: 'How do Startup Investments, 5% early-exit rules, and Investor/Lender matching work?',
+      a: 'Each startup campaign features a 360° investment profile detailing the business model, founders, funding round, previous fundraising history, year-by-year milestones, titled financial/due-diligence documents, and lock-in terms. Where a startup campaign permits early exit, a product-specific 5% early-exit deduction applies (gross amount, deduction %, net received, and reason are displayed prior to confirmation). Investors, lenders, and startups can also submit Equity or Debt/Loan funding requirements through the Venture & Lending Dealflow Desk, where Avora acts as mediator to identify matches, contact both parties, and arrange facilitated meetings.',
+      highlights: ['Complete 360° startup profile & downloadable document data room', 'Product-specific 5% Startup early-exit deduction where early exit is permitted', 'Avora-mediated Startup–Investor & Startup–Lender matching with scheduled meetings'],
     },
     {
       id: '07',

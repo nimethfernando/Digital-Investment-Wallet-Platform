@@ -577,19 +577,24 @@ class FinancialSelfTestService {
                         withdrawalEligibilityDate: maturedEnd,
                     },
                 });
-                // Release matured principal ($1,000.00 from lockedPrincipal -> availableBalance)
-                await ledger_service_1.ledgerService.releaseMaturedPrincipal(pkg.id, adminUserId || userAId, false);
+                // Release matured principal ($1,000.00 gross -> net released + maturity deduction === $1,000.00)
+                const relRes = await ledger_service_1.ledgerService.releaseMaturedPrincipal(pkg.id, adminUserId || userAId, false);
+                const grossRel = new decimal_js_1.default(relRes.grossAmount || '1000.00');
+                const dedRel = new decimal_js_1.default(relRes.deductionAmount || '0.00');
+                const netRel = new decimal_js_1.default(relRes.netAmountReceived || relRes.releasedAmount || '1000.00');
                 const usdAfter = await getBalanceRow(userAId, 'USD');
-                const expectedAvail = usdBefore.available.plus(new decimal_js_1.default('10.00'));
+                const expectedAvail = usdBefore.available.plus(new decimal_js_1.default('10.00')).minus(dedRel);
+                const conservationDiff = grossRel.minus(netRel.plus(dedRel)).abs();
                 const diff = usdAfter.available
                     .minus(expectedAvail)
                     .abs()
-                    .plus(usdAfter.locked.minus(usdBefore.locked).abs());
+                    .plus(usdAfter.locked.minus(usdBefore.locked).abs())
+                    .plus(conservationDiff);
                 if (!diff.isZero()) {
-                    throw new Error(`FD lifecycle mismatch: Expected Avail=${expectedAvail}, Got=${usdAfter.available}, Locked=${usdAfter.locked}`);
+                    throw new Error(`FD lifecycle mismatch: Expected Avail=${expectedAvail}, Got=${usdAfter.available}, Locked=${usdAfter.locked}, Ded=${dedRel}`);
                 }
                 return {
-                    verifiedNumbers: `Locked $1,000.00 -> Credited +$10.00 (1%/mo) -> Released $1,000.00 Principal -> Net Gain +$10.00000000 USD`,
+                    verifiedNumbers: `Locked $${grossRel.toFixed(2)} -> Credited +$10.00 (1%/mo) -> Released Net $${netRel.toFixed(2)} + ${relRes.deductionPct}% Deduction ($${dedRel.toFixed(2)}) === $${grossRel.toFixed(2)}`,
                     discrepancy: diff.toFixed(8),
                 };
             });

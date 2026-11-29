@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../../../lib/api';
 import PaginationControls, { usePagination } from '../../../components/PaginationControls';
+import AdminMediatedMatchesPanel from './AdminMediatedMatchesPanel';
 
 interface AdminDealflowDeskProps {
   onFeedback: (feedback: { text: string; type: 'success' | 'error' } | null) => void;
@@ -109,8 +110,8 @@ const LIFECYCLE_STATUS_LABELS: Record<
 };
 
 export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealflowDeskProps) {
-  // Primary Desk View: LISTINGS (Posted Deal Listings & Publishing Lifecycle) vs APPLICATIONS (Counterparty Matchmaking)
-  const [deskView, setDeskView] = useState<'LISTINGS' | 'APPLICATIONS'>('LISTINGS');
+  // Primary Desk View: LISTINGS vs APPLICATIONS vs MATCHES (Startup–Investor / Lender Mediation & Meetings)
+  const [deskView, setDeskView] = useState<'LISTINGS' | 'APPLICATIONS' | 'MATCHES'>('LISTINGS');
 
   // Data State
   const [applications, setApplications] = useState<any[]>([]);
@@ -629,12 +630,25 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>Counterparty Applications &amp; Matches ({applications.length})</span>
+            <span>Counterparty Applications ({applications.length})</span>
             {metrics.pendingApps > 0 && (
               <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px] font-bold">
                 {metrics.pendingApps} Review
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDeskView('MATCHES')}
+            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 cursor-pointer ${
+              deskView === 'MATCHES'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Mediated Matches &amp; Meetings Hub</span>
           </button>
         </div>
 
@@ -651,9 +665,11 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
       </div>
 
       {/* ========================================================================= */}
-      {/* VIEW 1: DEAL LISTINGS & PUBLISHING LIFECYCLE                              */}
+      {/* VIEW 0: MEDIATED STARTUP–INVESTOR / LENDER MATCHES & MEETINGS HUB         */}
       {/* ========================================================================= */}
-      {deskView === 'LISTINGS' ? (
+      {deskView === 'MATCHES' ? (
+        <AdminMediatedMatchesPanel onFeedback={onFeedback} />
+      ) : deskView === 'LISTINGS' ? (
         <div className="space-y-4">
           {/* Lifecycle Status Filter Bar */}
           <div className="p-4 rounded-3xl bg-slate-900 border border-slate-800 space-y-3 text-xs">

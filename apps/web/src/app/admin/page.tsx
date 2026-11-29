@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
-import { api } from '../../lib/api';
+import { api, resolveMediaUrl } from '../../lib/api';
 import { getExplorerInfo, generateBscTxHash } from '../../lib/blockchain';
 import AdminOverviewTab from './components/AdminOverviewTab';
 import AdminUsersTab from './components/AdminUsersTab';
@@ -75,6 +75,7 @@ import {
   ArrowUpRight,
   Download,
   Printer,
+  Plus,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 
@@ -175,6 +176,7 @@ export default function AdminPortalPage() {
     package_lock_in_months: '6',
     package_min_amount: '1000',
     package_max_amount: '10000',
+    package_maturity_deduction_pct: '2.00',
     package_early_exit_penalty_pct: '5.00',
     payout_day_of_month: '1',
     withdrawal_processing_days: '15',
@@ -192,6 +194,7 @@ export default function AdminPortalPage() {
     remittance_delivery_days: '2',
     startup_allocation_fee_percent: '5.0',
     startup_profit_share_percent: '5.0',
+    startup_early_exit_fee_percent: '5.00',
     startup_min_investment_usd: '250',
     otc_spread_percent: '1.0',
     otc_operator_fee_percent: '1.5',
@@ -336,7 +339,31 @@ export default function AdminPortalPage() {
   const [replyLoading, setReplyLoading] = useState(false);
 
   // Receiver Addresses State
-  const [addresses, setAddresses] = useState({
+  const [addresses, setAddresses] = useState<{
+    usdt_bep20_address: string;
+    usdt_erc20_address: string;
+    usdt_trc20_address: string;
+    bank_wire_name: string;
+    bank_wire_beneficiary: string;
+    bank_wire_iban: string;
+    bank_wire_iban_usd: string;
+    bank_wire_iban_eur: string;
+    bank_wire_swift: string;
+    upi_payment_methods: Array<{
+      id: string;
+      displayName: string;
+      upiId: string;
+      qrCodeUrl: string;
+      upiDeepLink: string;
+      bankName: string;
+      accountDetails: string;
+      currency: string;
+      minDeposit: number;
+      isActive: boolean;
+      isDefault: boolean;
+      sortOrder?: number;
+    }>;
+  }>({
     usdt_bep20_address: '0x18adf8B0DFBaC2C2c6A8EE1c59fF6cdFa74f47Ad',
     usdt_erc20_address: '0x18adf8B0DFBaC2C2c6A8EE1c59fF6cdFa74f47Ad',
     usdt_trc20_address: 'TCDhdQoECwa8HUbAQsjZBXth6qT61k9aXm',
@@ -346,7 +373,9 @@ export default function AdminPortalPage() {
     bank_wire_iban_usd: 'GE51BG0000000613125640',
     bank_wire_iban_eur: 'GE71BG0000000613184450',
     bank_wire_swift: 'BAGAGE22',
+    upi_payment_methods: [],
   });
+  const [uploadingUpiQrId, setUploadingUpiQrId] = useState<string | null>(null);
   const [addressesLoading, setAddressesLoading] = useState(false);
   const [savingAddresses, setSavingAddresses] = useState(false);
   const [bep20Qr, setBep20Qr] = useState('');
@@ -1673,6 +1702,7 @@ export default function AdminPortalPage() {
 
       const method = (dep.depositMethod || '').toUpperCase();
       const currency = (dep.currency || '').toUpperCase();
+      if (depMethodFilter === 'UPI' && method !== 'UPI' && !method.startsWith('UPI_')) return false;
       if (depMethodFilter === 'RAZORPAY' && method !== 'RAZORPAY') return false;
       if (depMethodFilter === 'BANK_WIRE' && !['BANK_WIRE', 'SWIFT_WIRE', 'BANK_TRANSFER'].includes(method)) return false;
       if (
@@ -1688,7 +1718,8 @@ export default function AdminPortalPage() {
       }
       if (
         depMethodFilter === 'MANUAL' &&
-        (method === 'RAZORPAY' ||
+        (method === 'UPI' || method.startsWith('UPI_') ||
+          method === 'RAZORPAY' ||
           ['BANK_WIRE', 'SWIFT_WIRE', 'BANK_TRANSFER'].includes(method) ||
           method.includes('USDT') ||
           method.includes('CRYPTO') ||
@@ -1797,7 +1828,7 @@ export default function AdminPortalPage() {
   );
   const feeTxPagination = usePagination(feeTransactionsList, 50);
 
-  const rawClaimTransactions = useMemo(
+  const rawClaimTransactions = useMemo<any[]>(
     () => (Array.isArray(platformRevenue?.recentClaimTransactions) ? platformRevenue.recentClaimTransactions : []),
     [platformRevenue]
   );
@@ -3600,18 +3631,37 @@ export default function AdminPortalPage() {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1">
                         <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">
-                          Early Exit Penalty (%)
+                          FD Maturity Deduction (%)
                         </label>
                         <input
                           type="number"
                           step="0.1"
-                          value={platformConfig.package_early_exit_penalty_pct || '5.00'}
+                          min="0"
+                          max="50"
+                          value={platformConfig.package_maturity_deduction_pct ?? '2.00'}
+                          onChange={(e) => setPlatformConfig({ ...platformConfig, package_maturity_deduction_pct: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono outline-none focus:border-rose-500"
+                        />
+                        <p className="text-[10px] text-slate-500">FD redemption/maturity rule (Default: 2.00%)</p>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">
+                          FD Early Break Penalty (%)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          max="50"
+                          value={platformConfig.package_early_exit_penalty_pct ?? '5.00'}
                           onChange={(e) => setPlatformConfig({ ...platformConfig, package_early_exit_penalty_pct: e.target.value })}
                           className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono outline-none focus:border-rose-500"
                         />
+                        <p className="text-[10px] text-slate-500">Admin-approved FD break before maturity (Default: 5.00%)</p>
                       </div>
 
                       <div className="space-y-1">
@@ -3917,6 +3967,25 @@ export default function AdminPortalPage() {
                         <span className="absolute right-3 top-2 text-xs text-slate-500">%</span>
                       </div>
                       <p className="text-[10px] text-slate-500">Success fee deducted on buyout exits (Default: 5.0%)</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">
+                        Startup Early-Exit / Withdrawal Deduction (%)
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          max="50"
+                          value={platformConfig.startup_early_exit_fee_percent ?? '5.00'}
+                          onChange={(e) => setPlatformConfig({ ...platformConfig, startup_early_exit_fee_percent: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono outline-none focus:border-rose-500"
+                        />
+                        <span className="absolute right-3 top-2 text-xs text-slate-500">%</span>
+                      </div>
+                      <p className="text-[10px] text-slate-500">Product-specific Startup early-exit deduction (Default: 5.00% — independent of FD rules)</p>
                     </div>
 
                     <div className="space-y-1">
@@ -5328,13 +5397,13 @@ export default function AdminPortalPage() {
                               setFdErProcessingId(reqItem.id);
                               try {
                                 const res = await api.post(`/admin/packages/early-redemptions/${reqItem.id}/approve`, {
-                                  adminNotes: 'Approved by Admin Treasury Desk (5% early redemption deduction applied)',
+                                  adminNotes: `Approved by Admin Treasury Desk (${reqItem.penaltyPct}% early redemption deduction applied)`,
                                 });
                                 setFeedback({
                                   type: 'success',
                                   text: res.data?.message || 'FD early redemption approved and processed.',
                                 });
-                                fetchTabData();
+                                loadData();
                               } catch (err: any) {
                                 setFeedback({
                                   type: 'error',
@@ -5358,7 +5427,7 @@ export default function AdminPortalPage() {
                               try {
                                 await api.post(`/admin/packages/early-redemptions/${reqItem.id}/reject`, { reason });
                                 setFeedback({ type: 'success', text: 'FD early redemption request rejected.' });
-                                fetchTabData();
+                                loadData();
                               } catch (err: any) {
                                 setFeedback({
                                   type: 'error',
@@ -6922,6 +6991,7 @@ export default function AdminPortalPage() {
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-semibold outline-none focus:border-rose-500"
                   >
                     <option value="ALL">All Methods</option>
+                    <option value="UPI">UPI (India — Pending Review)</option>
                     <option value="RAZORPAY">RAZORPAY Gateway</option>
                     <option value="BANK_WIRE">BANK WIRE / SWIFT</option>
                     <option value="CRYPTO">CRYPTO / USDT</option>
@@ -7097,30 +7167,35 @@ export default function AdminPortalPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           {dep.status === 'PENDING' ? (
                             <>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  const customHash = window.prompt(
-                                    'Optional: Enter BSC Transaction Hash (0x...) to verify on-chain, or leave blank to scan custody logs:',
-                                    dep.txHashOrRef && dep.txHashOrRef.startsWith('0x') ? dep.txHashOrRef : ''
-                                  );
-                                  if (customHash === null) return;
-                                  try {
-                                    const res = await api.post(`/admin/deposits/${dep.id}/verify-onchain`, {
-                                      txHash: customHash.trim() || undefined,
-                                    });
-                                    if (res.data?.success) {
-                                      setFeedback({ text: res.data.message || 'On-chain verification completed', type: 'success' });
-                                      loadData();
+                              {(String(dep.depositMethod || '').toUpperCase().includes('USDT') ||
+                                String(dep.depositMethod || '').toUpperCase().includes('BEP20') ||
+                                String(dep.depositMethod || '').toUpperCase().includes('CRYPTO') ||
+                                String(dep.currency || '').toUpperCase() === 'USDT') && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const customHash = window.prompt(
+                                      'Optional: Enter BSC Transaction Hash (0x...) to verify on-chain, or leave blank to scan custody logs:',
+                                      dep.txHashOrRef && dep.txHashOrRef.startsWith('0x') ? dep.txHashOrRef : ''
+                                    );
+                                    if (customHash === null) return;
+                                    try {
+                                      const res = await api.post(`/admin/deposits/${dep.id}/verify-onchain`, {
+                                        txHash: customHash.trim() || undefined,
+                                      });
+                                      if (res.data?.success) {
+                                        setFeedback({ text: res.data.message || 'On-chain verification completed', type: 'success' });
+                                        loadData();
+                                      }
+                                    } catch (err: any) {
+                                      setFeedback({ text: err.response?.data?.message || 'On-chain verification failed', type: 'error' });
                                     }
-                                  } catch (err: any) {
-                                    setFeedback({ text: err.response?.data?.message || 'On-chain verification failed', type: 'error' });
-                                  }
-                                }}
-                                className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-bold text-xs border border-amber-500/30 transition-colors cursor-pointer"
-                              >
-                                Verify On-Chain
-                              </button>
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-bold text-xs border border-amber-500/30 transition-colors cursor-pointer"
+                                >
+                                  Verify On-Chain
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleRejectDeposit(dep.id)}
@@ -7336,22 +7411,49 @@ export default function AdminPortalPage() {
                             <p className="text-[11px] text-slate-500 italic">No additional audit notes recorded.</p>
                           )}
 
-                          {dep.proofUrl && (
-                            <div className="pt-0.5">
-                              <a
-                                href={dep.proofUrl.startsWith('http') ? dep.proofUrl : `https://${dep.proofUrl}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-all cursor-pointer"
-                                title={dep.proofUrl}
-                              >
-                                <span className="truncate max-w-[190px]">
-                                  {dep.proofUrl.includes('bscscan.com') ? 'Open BscScan Proof' : 'View Proof Link'}
-                                </span>
-                                <ExternalLink className="w-3 h-3 shrink-0" />
-                              </a>
-                            </div>
-                          )}
+                          {dep.proofUrl && (() => {
+                            const resolvedProofHref = dep.proofUrl.startsWith('http')
+                              ? dep.proofUrl
+                              : resolveMediaUrl(dep.proofUrl);
+                            const isProofImage =
+                              !dep.proofUrl.includes('bscscan.com') &&
+                              /\.(png|jpe?g|webp|gif)(\?|$)/i.test(dep.proofUrl);
+                            return (
+                              <div className="pt-1 space-y-1.5">
+                                {isProofImage && (
+                                  <a
+                                    href={resolvedProofHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="block w-28 h-20 rounded-xl overflow-hidden border border-emerald-500/30 bg-slate-900 hover:border-emerald-400 transition-all"
+                                    title="Click to inspect full-size payment proof screenshot"
+                                  >
+                                    <img
+                                      src={resolvedProofHref}
+                                      alt={`Payment proof for ${dep.depositCode}`}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </a>
+                                )}
+                                <a
+                                  href={resolvedProofHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition-all cursor-pointer"
+                                  title={dep.proofUrl}
+                                >
+                                  <span className="truncate max-w-[190px]">
+                                    {dep.proofUrl.includes('bscscan.com')
+                                      ? 'Open BscScan Proof'
+                                      : String(dep.depositMethod || '').toUpperCase() === 'UPI'
+                                      ? 'Inspect UPI Payment Proof'
+                                      : 'View Uploaded Proof'}
+                                  </span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                </a>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>
@@ -8183,6 +8285,275 @@ export default function AdminPortalPage() {
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono outline-none focus:border-rose-500"
                   />
                 </div>
+              </div>
+            </div>
+
+            {/* Admin-Managed UPI Payment Methods Section (0% Avora Deposit Fee) */}
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
+                    <QrCode className="w-4 h-4 text-emerald-400" />
+                    <span>UPI Payment Options Manager (0% Avora Deposit Fee)</span>
+                  </h4>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Add and manage multiple UPI payment options (UPI ID, QR Code image, deep link, bank name, and active/inactive toggle). Disabled UPI options are immediately hidden from users.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const current = Array.isArray(addresses.upi_payment_methods) ? addresses.upi_payment_methods : [];
+                    const nextIdx = current.length + 1;
+                    setAddresses({
+                      ...addresses,
+                      upi_payment_methods: [
+                        ...current,
+                        {
+                          id: `upi-${Date.now()}`,
+                          displayName: `Avora Bank UPI Option #${nextIdx}`,
+                          upiId: '',
+                          qrCodeUrl: '',
+                          upiDeepLink: '',
+                          bankName: 'Indian Domestic UPI / IMPS Bank',
+                          accountDetails: '0% Avora Deposit Service Fee. Upload payment screenshot & 12-digit UTR after transfer.',
+                          currency: 'INR',
+                          minDeposit: 500,
+                          isActive: true,
+                          isDefault: current.length === 0,
+                        },
+                      ],
+                    });
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>+ Add UPI Payment Option</span>
+                </button>
+              </div>
+
+              {(Array.isArray(addresses.upi_payment_methods) ? addresses.upi_payment_methods : []).length === 0 && (
+                <div className="p-6 rounded-3xl bg-slate-900/70 border border-dashed border-slate-700 text-center space-y-2 text-xs text-slate-400">
+                  <QrCode className="w-7 h-7 text-slate-500 mx-auto" />
+                  <p className="font-bold text-slate-200">No UPI Payment Options Configured Yet</p>
+                  <p>
+                    Click <strong className="text-emerald-400">+ Add UPI Payment Option</strong> above to add your official UPI ID, upload a QR code image, and enable UPI deposits (0% Avora Fee). No hard-coded UPI details are shown to users.
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {(Array.isArray(addresses.upi_payment_methods) ? addresses.upi_payment_methods : []).map((upi, idx) => {
+                  const updateUpi = (patch: Partial<typeof upi>) => {
+                    const list = [...(addresses.upi_payment_methods || [])];
+                    list[idx] = { ...list[idx], ...patch };
+                    if (patch.isDefault) {
+                      list.forEach((item, i) => {
+                        if (i !== idx) item.isDefault = false;
+                      });
+                    }
+                    setAddresses({ ...addresses, upi_payment_methods: list });
+                  };
+                  const removeUpi = () => {
+                    const list = (addresses.upi_payment_methods || []).filter((_, i) => i !== idx);
+                    setAddresses({ ...addresses, upi_payment_methods: list });
+                  };
+                  return (
+                    <div
+                      key={upi.id || idx}
+                      className={`p-5 rounded-3xl border space-y-3 ${
+                        upi.isActive
+                          ? 'bg-slate-900 border-emerald-500/40'
+                          : 'bg-slate-950/70 border-slate-800 opacity-70'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                              upi.isActive
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {upi.isActive ? 'ACTIVE (Visible to Users)' : 'INACTIVE (Hidden)'}
+                          </span>
+                          {upi.isDefault && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300">
+                              Primary Default
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => updateUpi({ isDefault: true, isActive: true })}
+                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer"
+                          >
+                            Set Primary
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateUpi({ isActive: !upi.isActive })}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${
+                              upi.isActive
+                                ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                                : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                            }`}
+                          >
+                            {upi.isActive ? 'Disable / Hide' : 'Enable'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={removeUpi}
+                            className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Display Name / Label *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={upi.displayName}
+                            onChange={(e) => updateUpi({ displayName: e.target.value })}
+                            placeholder="e.g. Avora Bank India UPI Desk"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            UPI ID (VPA) *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={upi.upiId}
+                            onChange={(e) => updateUpi({ upiId: e.target.value.trim() })}
+                            placeholder="e.g. avorabank@upi"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-emerald-400 font-mono outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Bank Name
+                          </label>
+                          <input
+                            type="text"
+                            value={upi.bankName}
+                            onChange={(e) => updateUpi({ bankName: e.target.value })}
+                            placeholder="e.g. HDFC / ICICI / Axis UPI Desk"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Min Deposit ({upi.currency || 'INR'})
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={upi.minDeposit || 500}
+                            onChange={(e) => updateUpi({ minDeposit: Math.max(1, Number(e.target.value) || 500) })}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            UPI Deep Link / Payment URL (Auto-generated if blank)
+                          </label>
+                          <input
+                            type="text"
+                            value={upi.upiDeepLink}
+                            onChange={(e) => updateUpi({ upiDeepLink: e.target.value.trim() })}
+                            placeholder={`upi://pay?pa=${upi.upiId || 'avorabank@upi'}&pn=Avora%20Bank&cu=INR`}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-300 font-mono outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Custom UPI QR Code Image URL (or Upload QR Image)
+                          </label>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              value={upi.qrCodeUrl}
+                              onChange={(e) => updateUpi({ qrCodeUrl: e.target.value.trim() })}
+                              placeholder="Leave blank to auto-generate scannable UPI QR from UPI ID, or paste/upload QR image"
+                              className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-300 font-mono outline-none focus:border-emerald-500"
+                            />
+                            <label className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer shrink-0 text-center">
+                              {uploadingUpiQrId === upi.id ? 'Uploading...' : 'Upload QR'}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  setUploadingUpiQrId(upi.id);
+                                  try {
+                                    const fd = new FormData();
+                                    fd.append('upi_qr', file);
+                                    const res = await api.post('/upload/upi-qr', fd, {
+                                      headers: { 'Content-Type': 'multipart/form-data' },
+                                    });
+                                    if (res.data?.url) {
+                                      updateUpi({ qrCodeUrl: res.data.url });
+                                      showToast('UPI QR image uploaded. Click Save All Changes to publish.', 'success');
+                                    }
+                                  } catch (err: any) {
+                                    showToast(err.response?.data?.message || 'Failed to upload QR image.', 'error');
+                                  } finally {
+                                    setUploadingUpiQrId(null);
+                                  }
+                                }}
+                              />
+                            </label>
+                          </div>
+                          {upi.qrCodeUrl && (
+                            <div className="mt-2 flex items-center gap-3 p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                              <img
+                                src={resolveMediaUrl(upi.qrCodeUrl)}
+                                alt={`${upi.displayName} QR preview`}
+                                className="w-16 h-16 rounded-lg object-contain bg-white p-1 border border-slate-700"
+                              />
+                              <div className="text-[11px] text-slate-400 min-w-0 flex-1">
+                                <div className="font-bold text-emerald-400">Custom QR Code Preview</div>
+                                <div className="font-mono text-[10px] truncate">{upi.qrCodeUrl}</div>
+                                <button
+                                  type="button"
+                                  onClick={() => updateUpi({ qrCodeUrl: '' })}
+                                  className="text-[10px] text-rose-400 hover:underline mt-0.5 cursor-pointer"
+                                >
+                                  Clear custom QR (use auto-generated UPI QR)
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Account / Payment Instructions Shown to Users
+                          </label>
+                          <input
+                            type="text"
+                            value={upi.accountDetails}
+                            onChange={(e) => updateUpi({ accountDetails: e.target.value })}
+                            placeholder="0% Avora Deposit Fee. Upload payment screenshot & 12-digit UTR after transfer."
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -9076,4 +9447,3 @@ export default function AdminPortalPage() {
     </div>
   );
 }
-

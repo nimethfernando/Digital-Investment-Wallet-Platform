@@ -27,4 +27,5 @@ router.post('/dealflow/opportunities', (req, res, next) => ventureMatchmaking_co
 router.post('/dealflow/opportunities/:id/apply', (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.applyToOpportunity(req, res, next));
 router.get('/dealflow/my-posts', (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.getMyOpportunities(req, res, next));
 router.get('/dealflow/my-applications', (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.getMyApplications(req, res, next));
+router.get('/dealflow/my-matches', (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.getMyMatches(req, res, next));
 exports.default = router;

@@ -3616,7 +3616,7 @@ export default function ExchangeDeskPage() {
                     Refundable Security Deposit
                   </span>
                   <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-base">
-                    ${Number(myDesk.securityDeposit || otcDepositUsd).toLocaleString()} {myDesk.depositCurrency || 'USD/USDT'}
+                    ${Number(myDesk.securityDeposit || otcDepositUsd).toLocaleString()} {(myDesk as any).depositCurrency || 'USD/USDT'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px]">

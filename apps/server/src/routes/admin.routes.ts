@@ -238,6 +238,21 @@ router.patch('/dealflow/applications/:id', requireRole([Role.ADMIN, Role.STAFF])
 router.patch('/dealflow/opportunities/:id', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) =>
   ventureMatchmakingController.adminUpdateOpportunityStatus(req, res, next)
 );
+router.get('/dealflow/match-suggestions', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) =>
+  ventureMatchmakingController.adminGetMatchSuggestions(req, res, next)
+);
+router.get('/dealflow/matches', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) =>
+  ventureMatchmakingController.adminListMatches(req, res, next)
+);
+router.post('/dealflow/matches', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) =>
+  ventureMatchmakingController.adminCreateMatch(req, res, next)
+);
+router.patch('/dealflow/matches/:id', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) =>
+  ventureMatchmakingController.adminUpdateMatch(req, res, next)
+);
+router.post('/dealflow/matches/:id/contact', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) =>
+  ventureMatchmakingController.adminContactMatchParties(req, res, next)
+);
 
 // P2P Escrow, Corridors, Onboarding Applications & Dispute Resolution
 router.post('/p2p/assign-merchant', requireRole([Role.ADMIN]), (req, res, next) => adminController.assignP2PMerchant(req, res, next));

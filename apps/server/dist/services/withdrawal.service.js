@@ -30,7 +30,7 @@ class WithdrawalService {
      * 6. Double-entry allocation (availableBalance -> pendingSettlement)
      */
     async requestWithdrawal(userId, params) {
-        const amountDec = new decimal_js_1.default(params.amount.toString());
+        let amountDec = new decimal_js_1.default(params.amount.toString());
         const currency = (params.currency || 'USD').toUpperCase();
         const minSetting = await prisma_1.prisma.cmsSetting
             .findUnique({ where: { key: 'withdrawal_min_amount_usd' } })
@@ -74,7 +74,10 @@ class WithdrawalService {
                     (0, package_service_1.assertPackageRedemptionEligible)(pkg, today);
                 }
                 if (pkg.status === 'ACTIVE') {
-                    await ledger_service_1.ledgerService.releaseMaturedPrincipal(pkg.id, userId, false);
+                    const relRes = await ledger_service_1.ledgerService.releaseMaturedPrincipal(pkg.id, userId, false);
+                    if (amountDec.equals(new decimal_js_1.default(relRes.grossAmount))) {
+                        amountDec = new decimal_js_1.default(relRes.netAmountReceived);
+                    }
                 }
             }
             else {
@@ -86,7 +89,10 @@ class WithdrawalService {
                 if (eligiblePkg) {
                     effectivePackageId = eligiblePkg.id;
                     if (eligiblePkg.status === 'ACTIVE') {
-                        await ledger_service_1.ledgerService.releaseMaturedPrincipal(eligiblePkg.id, userId, false);
+                        const relRes = await ledger_service_1.ledgerService.releaseMaturedPrincipal(eligiblePkg.id, userId, false);
+                        if (amountDec.equals(new decimal_js_1.default(relRes.grossAmount))) {
+                            amountDec = new decimal_js_1.default(relRes.netAmountReceived);
+                        }
                     }
                 }
                 else {

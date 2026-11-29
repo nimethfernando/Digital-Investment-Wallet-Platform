@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
-import { api, extractErrorMessage } from '../lib/api';
+import { api, extractErrorMessage, resolveMediaUrl } from '../lib/api';
 import { getExplorerInfo } from '../lib/blockchain';
 import {
   X,
@@ -34,7 +34,22 @@ interface DepositModalProps {
 }
 
 type CryptoNetwork = 'BEP20' | 'TRC20' | 'ERC20';
-type DepositRail = 'USDT' | 'RAZORPAY' | 'CARDS' | 'BANK_WIRE';
+type DepositRail = 'USDT' | 'UPI' | 'RAZORPAY' | 'CARDS' | 'BANK_WIRE';
+
+interface UpiMethodItem {
+  id: string;
+  displayName: string;
+  upiId: string;
+  qrCodeUrl: string;
+  upiDeepLink: string;
+  bankName: string;
+  accountDetails: string;
+  currency: string;
+  minDeposit: number;
+  depositFeePercent: number;
+  isActive: boolean;
+  isDefault: boolean;
+}
 
 interface NetworkConfig {
   id: string;
@@ -158,6 +173,11 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     hasLiveKeys: true,
     keyId: (process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || null) as string | null,
   });
+  const [upiMethods, setUpiMethods] = useState<UpiMethodItem[]>([]);
+  const [selectedUpiId, setSelectedUpiId] = useState<string>('');
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState<string>('');
+  const [uploadingProof, setUploadingProof] = useState<boolean>(false);
+  const [proofFileName, setProofFileName] = useState<string>('');
 
   // Crypto QR Session State
   const [cryptoSession, setCryptoSession] = useState<CryptoDepositSession | null>(null);
@@ -219,10 +239,62 @@ export const DepositModal: React.FC<DepositModalProps> = ({
               keyId: rzp.keyId || null,
             });
           }
+          if (res.data.data.upi && Array.isArray(res.data.data.upi.methods)) {
+            const activeList: UpiMethodItem[] = res.data.data.upi.methods.filter(
+              (m: UpiMethodItem) => m.isActive && Boolean(m.upiId)
+            );
+            setUpiMethods(activeList);
+            if (activeList.length > 0) {
+              setSelectedUpiId((prev) =>
+                activeList.some((m) => m.id === prev) ? prev : activeList[0].id
+              );
+            } else {
+              setSelectedUpiId('');
+            }
+          }
         }
       })
       .catch(() => {});
   }, [isOpen]);
+
+  const activeUpiMethod =
+    upiMethods.find((m) => m.id === selectedUpiId) || upiMethods[0] || null;
+
+  // Generate dynamic UPI QR Code when no uploaded QR image is configured
+  const resolvedUpiDeepLink = React.useMemo(() => {
+    if (!activeUpiMethod) return '';
+    const amtNum = parseFloat(depositAmount);
+    const hasValidAmt = !isNaN(amtNum) && amtNum > 0;
+    const baseLink =
+      activeUpiMethod.upiDeepLink ||
+      `upi://pay?pa=${encodeURIComponent(activeUpiMethod.upiId)}&pn=${encodeURIComponent(
+        activeUpiMethod.displayName || 'Avora Bank'
+      )}&cu=${encodeURIComponent(activeUpiMethod.currency || 'INR')}`;
+    if (hasValidAmt && !/[?&]am=/i.test(baseLink)) {
+      return `${baseLink}${baseLink.includes('?') ? '&' : '?'}am=${amtNum.toFixed(2)}`;
+    }
+    return baseLink;
+  }, [activeUpiMethod, depositAmount]);
+
+  useEffect(() => {
+    if (!isOpen || selectedRail !== 'UPI' || !activeUpiMethod) {
+      setUpiQrDataUrl('');
+      return;
+    }
+    if (activeUpiMethod.qrCodeUrl) {
+      setUpiQrDataUrl(resolveMediaUrl(activeUpiMethod.qrCodeUrl));
+      return;
+    }
+
+    QRCode.toDataURL(resolvedUpiDeepLink, {
+      width: 280,
+      margin: 2,
+      color: { dark: '#0f172a', light: '#ffffff' },
+      errorCorrectionLevel: 'M',
+    })
+      .then((url) => setUpiQrDataUrl(url))
+      .catch(() => setUpiQrDataUrl(''));
+  }, [isOpen, selectedRail, activeUpiMethod, resolvedUpiDeepLink]);
 
   // Generate QR code whenever an active crypto session or QR mode changes
   useEffect(() => {
@@ -543,6 +615,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
         depositMethod: 'BANK_WIRE',
         txHashOrRef: wireRef.trim() || undefined,
         proofUrl: proofUrl.trim() || undefined,
+        intendedPackageCode: intendedPackageCode || undefined,
       });
 
       if (res.data?.success) {
@@ -551,6 +624,86 @@ export const DepositModal: React.FC<DepositModalProps> = ({
       }
     } catch (err: any) {
       setErrorMsg(extractErrorMessage(err, 'Failed to submit bank wire notification.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleProofFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setErrorMsg('Payment proof file size must not exceed 10MB.');
+      return;
+    }
+    setErrorMsg(null);
+    setUploadingProof(true);
+    try {
+      const formData = new FormData();
+      formData.append('proof', file);
+      const res = await api.post('/upload/document', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (res.data?.success && res.data?.url) {
+        setProofUrl(res.data.url);
+        setProofFileName(file.name);
+      } else {
+        throw new Error('Could not upload payment proof.');
+      }
+    } catch (err: any) {
+      setErrorMsg(extractErrorMessage(err, 'Failed to upload payment proof file.'));
+    } finally {
+      setUploadingProof(false);
+    }
+  };
+
+  const handleUpiSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    if (!activeUpiMethod) {
+      setErrorMsg('No active UPI payment method is currently available.');
+      return;
+    }
+
+    const amt = parseFloat(depositAmount);
+    if (isNaN(amt) || amt <= 0) {
+      setErrorMsg('Please enter a valid UPI deposit amount.');
+      return;
+    }
+    if (amt < (activeUpiMethod.minDeposit || 500)) {
+      setErrorMsg(
+        `Minimum deposit amount for ${activeUpiMethod.displayName} is ${activeUpiMethod.minDeposit} ${activeUpiMethod.currency || 'INR'}.`
+      );
+      return;
+    }
+    if (!wireRef.trim() || wireRef.trim().length < 6) {
+      setErrorMsg('Please enter your 12-digit UPI UTR / Transaction Reference Number.');
+      return;
+    }
+    if (!proofUrl.trim()) {
+      setErrorMsg('Please upload your UPI payment confirmation screenshot / receipt for Admin verification.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await api.post('/wallet/deposit', {
+        amount: amt,
+        currency: activeUpiMethod.currency || 'INR',
+        depositMethod: 'UPI',
+        upiMethodId: activeUpiMethod.id,
+        txHashOrRef: wireRef.trim(),
+        proofUrl: proofUrl.trim(),
+        intendedPackageCode: intendedPackageCode || undefined,
+      });
+
+      if (res.data?.success) {
+        setSuccessData(res.data.data);
+        if (onDepositSuccess) onDepositSuccess();
+      }
+    } catch (err: any) {
+      setErrorMsg(extractErrorMessage(err, 'Failed to submit UPI payment proof for Admin review.'));
     } finally {
       setSubmitting(false);
     }
@@ -653,12 +806,27 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                 <span className="text-slate-500">Deposit Rail:</span>
                 <span className="font-mono font-semibold">{successData.depositMethod}</span>
               </div>
+              {String(successData.depositMethod || '').toUpperCase() === 'UPI' && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Avora Deposit Fee:</span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    0.00 {successData.currency} (0% Fee)
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-500">Status:</span>
                 <span className="px-2 py-0.5 rounded font-mono font-bold text-[10px] bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300">
-                  {successData.status || 'PENDING'}
+                  {successData.status === 'PENDING' && String(successData.depositMethod || '').toUpperCase() === 'UPI'
+                    ? 'PENDING ADMIN REVIEW'
+                    : successData.status || 'PENDING'}
                 </span>
               </div>
+              {String(successData.depositMethod || '').toUpperCase() === 'UPI' && (
+                <p className="pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 leading-relaxed">
+                  Your UPI payment proof and UTR have been queued for Administration verification. Your balance/investment will be credited only after Admin confirms receipt of funds.
+                </p>
+              )}
             </div>
 
             <button
@@ -671,7 +839,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
         ) : (
           <div className="space-y-5">
             {/* Asset / Rail Toggle */}
-            <div className="grid grid-cols-3 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 gap-1 border border-slate-200 dark:border-slate-700">
+            <div className="grid grid-cols-2 sm:grid-cols-4 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 gap-1 border border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => setSelectedRail('USDT')}
@@ -683,6 +851,21 @@ export const DepositModal: React.FC<DepositModalProps> = ({
               >
                 <Coins className="w-3.5 h-3.5 shrink-0" />
                 <span>USDT (BEP-20)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRail('UPI');
+                  if (depositAmount === '1000') setDepositAmount('5000');
+                }}
+                className={`py-2.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  selectedRail === 'UPI'
+                    ? 'bg-emerald-600 text-white shadow-md'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5 shrink-0" />
+                <span>UPI (0% Fee)</span>
               </button>
               <button
                 type="button"
@@ -1250,6 +1433,272 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                       </div>
                     )}
                   </div>
+                )}
+              </div>
+            ) : selectedRail === 'UPI' ? (
+              /* ================= UPI PAYMENT (0% AVORA FEE • ADMIN-CONFIGURED) ================= */
+              <div className="space-y-4">
+                <div className="p-3.5 rounded-2xl border-2 border-emerald-500/60 bg-emerald-50/80 dark:bg-emerald-950/40 flex items-center justify-between shadow-sm">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-black text-xs font-mono border border-emerald-500/30">
+                      UPI
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-xs text-slate-900 dark:text-white">
+                          Indian UPI Payment Desk
+                        </span>
+                        <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                          0% Avora Fee
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Google Pay • PhonePe • Paytm • BHIM • All Indian UPI Banking Apps
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                    Admin Verified
+                  </span>
+                </div>
+
+                {upiMethods.length === 0 || !activeUpiMethod ? (
+                  <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center space-y-2 text-xs text-slate-500">
+                    <AlertTriangle className="w-6 h-6 text-amber-500 mx-auto" />
+                    <div className="font-bold text-slate-800 dark:text-slate-200">
+                      No Active UPI Options Configured
+                    </div>
+                    <p>
+                      UPI payment options are currently offline or being updated by Administration. Please use USDT (BEP-20), Cards, or Bank Wire.
+                    </p>
+                  </div>
+                ) : (
+                  <form onSubmit={handleUpiSubmit} className="space-y-4">
+                    {/* Selector when multiple active UPI methods exist */}
+                    {upiMethods.length > 1 && (
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                          Select Active UPI Payment Option
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {upiMethods.map((m) => {
+                            const isSel = m.id === activeUpiMethod.id;
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => setSelectedUpiId(m.id)}
+                                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                                  isSel
+                                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-2 ring-emerald-500/20'
+                                    : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950'
+                                }`}
+                              >
+                                <div className="font-bold text-xs text-slate-900 dark:text-white">
+                                  {m.displayName}
+                                </div>
+                                <div className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                                  {m.upiId}
+                                </div>
+                                {m.bankName && (
+                                  <div className="text-[10px] text-slate-500 mt-0.5">{m.bankName}</div>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* QR & UPI Details Card */}
+                    <div className="p-4 rounded-3xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                      <div className="flex flex-col sm:flex-row items-center gap-4">
+                        <div className="p-2.5 bg-white rounded-2xl border border-slate-200 shadow-sm shrink-0">
+                          {upiQrDataUrl ? (
+                            <img
+                              src={upiQrDataUrl}
+                              alt={activeUpiMethod.displayName}
+                              className="w-40 h-40 object-contain rounded-lg"
+                            />
+                          ) : (
+                            <div className="w-40 h-40 flex items-center justify-center text-xs text-slate-400">
+                              Generating QR...
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex-1 space-y-2 text-xs w-full">
+                          <div>
+                            <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                              UPI Display Label
+                            </span>
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {activeUpiMethod.displayName}
+                            </span>
+                          </div>
+
+                          <div>
+                            <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                              Official UPI ID (VPA)
+                            </span>
+                            <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 mt-0.5">
+                              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 select-all">
+                                {activeUpiMethod.upiId}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(activeUpiMethod.upiId, 'upi_id')}
+                                className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer"
+                              >
+                                {copiedField === 'upi_id' ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-emerald-500" /> Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" /> Copy
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          {activeUpiMethod.bankName && (
+                            <div>
+                              <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                                Bank / Clearing Desk
+                              </span>
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                {activeUpiMethod.bankName}
+                              </span>
+                            </div>
+                          )}
+
+                          {activeUpiMethod.accountDetails && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                              {activeUpiMethod.accountDetails}
+                            </p>
+                          )}
+
+                          {resolvedUpiDeepLink && (
+                            <a
+                              href={resolvedUpiDeepLink}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline pt-0.5"
+                            >
+                              <span>Open in UPI App (Deep Link)</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Deposit Amount + Fee Breakdown (0% Fee) */}
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          1. Enter UPI Payment Amount ({activeUpiMethod.currency || 'INR'})
+                        </label>
+                        <input
+                          type="number"
+                          step="1"
+                          min={activeUpiMethod.minDeposit || 500}
+                          required
+                          value={depositAmount}
+                          onChange={(e) => setDepositAmount(e.target.value)}
+                          className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-base font-bold outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div className="p-3 rounded-2xl bg-slate-900 text-white border border-slate-800 space-y-1.5 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Gross UPI Transfer Amount:</span>
+                          <span className="font-mono font-bold">
+                            {(parseFloat(depositAmount) || 0).toLocaleString('en-IN', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{' '}
+                            {activeUpiMethod.currency || 'INR'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Avora Deposit Service Fee (0%):</span>
+                          <span className="font-mono font-bold text-emerald-400">
+                            0.00 {activeUpiMethod.currency || 'INR'} (0% Fee)
+                          </span>
+                        </div>
+                        <div className="flex justify-between pt-1.5 border-t border-slate-800">
+                          <span className="font-bold text-slate-200">Net Amount Credited After Admin Verification:</span>
+                          <span className="font-mono font-black text-emerald-400">
+                            {(parseFloat(depositAmount) || 0).toLocaleString('en-IN', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}{' '}
+                            {activeUpiMethod.currency || 'INR'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          2. 12-Digit UPI UTR / Transaction Reference Number *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={wireRef}
+                          onChange={(e) => setWireRef(e.target.value)}
+                          placeholder="e.g. 412983746512 (from GPay / PhonePe / Paytm receipt)"
+                          className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-xs outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          3. Upload UPI Payment Screenshot / Proof *
+                        </label>
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,application/pdf"
+                            onChange={handleProofFileChange}
+                            className="flex-1 text-xs file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 cursor-pointer"
+                          />
+                          {uploadingProof && (
+                            <span className="text-xs text-slate-500 flex items-center gap-1">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading...
+                            </span>
+                          )}
+                          {proofFileName && !uploadingProof && (
+                            <span className="text-xs font-mono text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                              <Check className="w-3.5 h-3.5" /> {proofFileName}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          Uploading a screenshot submits your payment for Admin verification. Balance is credited only after Administration verifies and approves the UTR.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={submitting || uploadingProof || !depositAmount || !wireRef.trim() || !proofUrl.trim()}
+                      className="w-full py-3.5 rounded-2xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/20 disabled:opacity-50 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Submitting UPI Proof for Admin Review...</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>Submit UPI Payment Proof for Admin Review (0% Fee)</span>
+                        </>
+                      )}
+                    </button>
+                  </form>
                 )}
               </div>
             ) : selectedRail === 'RAZORPAY' || (selectedRail as string) === 'CARDS' ? (

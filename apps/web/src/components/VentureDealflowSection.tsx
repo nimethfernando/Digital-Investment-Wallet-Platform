@@ -135,6 +135,7 @@ export default function VentureDealflowSection() {
   // My Data
   const [myPosts, setMyPosts] = useState<DealOpportunity[]>([]);
   const [myApplications, setMyApplications] = useState<DealApplication[]>([]);
+  const [myMatches, setMyMatches] = useState<any[]>([]);
   const [mySubmissionsLoading, setMySubmissionsLoading] = useState<boolean>(false);
 
   // Form State: Create Opportunity Post
@@ -155,6 +156,8 @@ export default function VentureDealflowSection() {
     locationCountry: 'United States',
     contactEmail: '',
     contactPhone: '',
+    documentUrl: '',
+    externalUrl: '',
   });
   const [postingLoading, setPostingLoading] = useState<boolean>(false);
   const [postError, setPostError] = useState<string | null>(null);
@@ -199,12 +202,14 @@ export default function VentureDealflowSection() {
     if (!user) return;
     setMySubmissionsLoading(true);
     try {
-      const [postsRes, appsRes] = await Promise.all([
+      const [postsRes, appsRes, matchesRes] = await Promise.all([
         api.get('/investments/dealflow/my-posts'),
         api.get('/investments/dealflow/my-applications'),
+        api.get('/investments/dealflow/my-matches').catch(() => ({ data: { success: true, data: [] } })),
       ]);
       if (postsRes.data?.success) setMyPosts(postsRes.data.data || []);
       if (appsRes.data?.success) setMyApplications(appsRes.data.data || []);
+      if (matchesRes.data?.success) setMyMatches(matchesRes.data.data || []);
     } catch (e) {
       // ignore
     } finally {
@@ -268,15 +273,14 @@ export default function VentureDealflowSection() {
           postForm.dealType === 'DEBT_LOAN' && postForm.expectedInterestRate
             ? parseFloat(postForm.expectedInterestRate)
             : undefined,
-        tenureMonths:
-          postForm.dealType === 'DEBT_LOAN' && postForm.tenureMonths
-            ? parseInt(postForm.tenureMonths, 10)
-            : undefined,
+        tenureMonths: postForm.tenureMonths ? parseInt(postForm.tenureMonths, 10) : undefined,
         industry: postForm.industry,
         stage: postForm.stage,
         locationCountry: postForm.locationCountry,
         contactEmail: postForm.contactEmail || user.email,
         contactPhone: postForm.contactPhone || undefined,
+        documentUrl: postForm.documentUrl?.trim() || undefined,
+        externalUrl: postForm.externalUrl?.trim() || undefined,
       });
 
       if (res.data?.success) {
@@ -301,6 +305,8 @@ export default function VentureDealflowSection() {
           locationCountry: 'United States',
           contactEmail: '',
           contactPhone: '',
+          documentUrl: '',
+          externalUrl: '',
         });
         await loadOpportunities();
         await loadMySubmissions();
@@ -433,7 +439,7 @@ export default function VentureDealflowSection() {
                 className="px-4 py-3 rounded-2xl font-bold text-xs bg-white/10 hover:bg-white/20 text-white border border-white/20 shadow-sm flex items-center gap-2 transition-all cursor-pointer"
               >
                 <Briefcase className="w-4 h-4 text-indigo-300" />
-                <span>My Dealflow Activity ({myPosts.length} Posts • {myApplications.length} Applications)</span>
+                <span>My Dealflow Activity ({myPosts.length} Posts • {myApplications.length} Apps • {myMatches.length} Matches)</span>
               </button>
             )}
           </div>
@@ -1004,6 +1010,47 @@ export default function VentureDealflowSection() {
                 />
               </div>
 
+              {/* Optional Supporting Document & External Link + Preferred Horizon */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Preferred Horizon / Tenure (Months)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="e.g. 12, 24, 36"
+                    value={postForm.tenureMonths}
+                    onChange={(e) => setPostForm({ ...postForm, tenureMonths: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white font-mono outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Pitch Deck / Supporting Doc URL
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://... (optional)"
+                    value={postForm.documentUrl}
+                    onChange={(e) => setPostForm({ ...postForm, documentUrl: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Website / Public Profile Link
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://... (optional)"
+                    value={postForm.externalUrl}
+                    onChange={(e) => setPostForm({ ...postForm, externalUrl: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+              </div>
+
               {/* Description */}
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -1225,9 +1272,84 @@ export default function VentureDealflowSection() {
               </div>
             </div>
 
-            {/* Sub-Tabs: My Posts vs My Applications */}
+            {/* Sub-Tabs: My Mediated Matches vs My Applications vs My Posts */}
             <div className="space-y-6">
-              
+
+              {/* Section 0: My Avora-Mediated Matches & Scheduled Meetings */}
+              <div className="space-y-3">
+                <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-emerald-500" />
+                  <span>My Mediated Matches &amp; Scheduled Meetings ({myMatches.length})</span>
+                </h4>
+
+                {myMatches.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-4 text-center border border-dashed rounded-2xl">
+                    No Avora-mediated matches yet. Once our Mediation Desk pairs your profile with a suitable counterpart, your match &amp; meeting schedule will appear here.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {myMatches.map((m) => (
+                      <div
+                        key={m.id}
+                        className="p-4 rounded-2xl bg-emerald-50/40 dark:bg-slate-950 border border-emerald-500/30 text-xs space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="font-mono font-black text-emerald-700 dark:text-emerald-400 mr-2">
+                              {m.matchCode}
+                            </span>
+                            <span className="font-extrabold text-slate-900 dark:text-white">
+                              {m.myRole === 'INVESTOR_LENDER'
+                                ? m.startup?.companyName
+                                : m.investor?.opportunityTitle || m.investor?.name}
+                            </span>
+                          </div>
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
+                            {m.status}
+                          </span>
+                        </div>
+
+                        <div className="text-[11px] text-slate-500 flex flex-wrap gap-3">
+                          <span>Role: <strong>{m.myRole === 'INVESTOR_LENDER' ? 'Investor / Lender' : 'Startup / Borrower'}</strong></span>
+                          <span>Type: <strong>{m.dealType === 'DEBT_LOAN' ? 'Loan / Debt' : 'Equity'}</strong></span>
+                          {m.proposedAmount && (
+                            <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                              ${Number(m.proposedAmount).toLocaleString()} {m.currency}
+                            </span>
+                          )}
+                        </div>
+
+                        {m.sharedSummary && (
+                          <p className="text-[11px] text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                            {m.sharedSummary}
+                          </p>
+                        )}
+
+                        {m.meetingScheduledAt && (
+                          <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-500/30 space-y-1 text-[11px]">
+                            <div className="font-black text-indigo-700 dark:text-indigo-300">
+                              Facilitated Meeting Scheduled ({m.meetingMode || 'VIDEO_CALL'}): {new Date(m.meetingScheduledAt).toLocaleString()}
+                            </div>
+                            {m.meetingAgenda && <div className="text-slate-700 dark:text-slate-300">Agenda: {m.meetingAgenda}</div>}
+                            {m.meetingLink && (
+                              <a
+                                href={m.meetingLink.startsWith('http') ? m.meetingLink : `https://${m.meetingLink}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 font-bold hover:underline"
+                              >
+                                <span>Join Facilitated Meeting</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Section 1: My Submitted Applications */}
               <div className="space-y-3">
                 <h4 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">

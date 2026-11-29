@@ -117,10 +117,20 @@ export const KycVerificationModal: React.FC<KycVerificationModalProps> = ({
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'];
+      const extOk = /\.(jpg|jpeg|png|webp|pdf)$/i.test(file.name);
+      if (!allowedTypes.includes(file.type.toLowerCase()) && !extOk) {
+        setFeedback({
+          text: 'Unsupported file format. Please upload a PDF, PNG, JPG/JPEG, or WEBP document.',
+          type: 'error',
+        });
+        return;
+      }
       if (file.size > 10 * 1024 * 1024) {
         setFeedback({ text: 'Document file size must not exceed 10MB.', type: 'error' });
         return;
       }
+      setFeedback(null);
       setSelectedFileName(file.name);
       const reader = new FileReader();
       reader.onload = () => {
@@ -403,7 +413,7 @@ export const KycVerificationModal: React.FC<KycVerificationModalProps> = ({
                         type="file"
                         ref={fileInputRef}
                         onChange={handleFileUpload}
-                        accept="image/*,.pdf"
+                        accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
                         className="hidden"
                       />
                       <div

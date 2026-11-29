@@ -17,7 +17,7 @@ try {
     if (!fs_1.default.existsSync(uploadDir)) {
         fs_1.default.mkdirSync(uploadDir, { recursive: true });
     }
-    ['documents', 'branding', 'brochures', 'receipts'].forEach((sub) => {
+    ['documents', 'branding', 'brochures', 'receipts', 'upi-qr'].forEach((sub) => {
         const p = path_1.default.join(uploadDir, sub);
         if (!fs_1.default.existsSync(p))
             fs_1.default.mkdirSync(p, { recursive: true });
@@ -33,6 +33,8 @@ const storage = multer_1.default.diskStorage({
             folder = 'branding';
         else if (file.fieldname === 'brochure')
             folder = 'brochures';
+        else if (file.fieldname === 'upi_qr')
+            folder = 'upi-qr';
         else if (file.fieldname === 'proof')
             folder = 'receipts';
         cb(null, path_1.default.join(uploadDir, folder));
