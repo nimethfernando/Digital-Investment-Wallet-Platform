@@ -36,6 +36,50 @@ import { PortfolioBreakdownModal } from '../../../components/PortfolioBreakdownM
 import CredibilityBadge from '../../../components/CredibilityBadge';
 import AdminCredibilityModal from '../../../components/admin/AdminCredibilityModal';
 
+const SUPPORTED_PLATFORM_CURRENCIES: Array<{ code: string; name: string; type: 'CRYPTO' | 'FIAT' }> = [
+  { code: 'USD', name: 'United States Dollar', type: 'FIAT' },
+  { code: 'USDT', name: 'Tether USD (BEP-20 / TRC-20)', type: 'CRYPTO' },
+  { code: 'USDC', name: 'USD Coin', type: 'CRYPTO' },
+  { code: 'BTC', name: 'Bitcoin', type: 'CRYPTO' },
+  { code: 'ETH', name: 'Ethereum', type: 'CRYPTO' },
+  { code: 'EUR', name: 'Euro (SEPA)', type: 'FIAT' },
+  { code: 'GBP', name: 'British Pound Sterling', type: 'FIAT' },
+  { code: 'GEL', name: 'Georgian Lari', type: 'FIAT' },
+  { code: 'INR', name: 'Indian Rupee', type: 'FIAT' },
+  { code: 'AED', name: 'UAE Dirham', type: 'FIAT' },
+  { code: 'LKR', name: 'Sri Lankan Rupee', type: 'FIAT' },
+  { code: 'CAD', name: 'Canadian Dollar', type: 'FIAT' },
+  { code: 'AUD', name: 'Australian Dollar', type: 'FIAT' },
+  { code: 'CHF', name: 'Swiss Franc', type: 'FIAT' },
+  { code: 'SGD', name: 'Singapore Dollar', type: 'FIAT' },
+  { code: 'JPY', name: 'Japanese Yen', type: 'FIAT' },
+  { code: 'HKD', name: 'Hong Kong Dollar', type: 'FIAT' },
+  { code: 'CNY', name: 'Chinese Yuan', type: 'FIAT' },
+  { code: 'SAR', name: 'Saudi Riyal', type: 'FIAT' },
+  { code: 'QAR', name: 'Qatari Riyal', type: 'FIAT' },
+  { code: 'KWD', name: 'Kuwaiti Dinar', type: 'FIAT' },
+  { code: 'BHD', name: 'Bahraini Dinar', type: 'FIAT' },
+  { code: 'OMR', name: 'Omani Rial', type: 'FIAT' },
+  { code: 'TRY', name: 'Turkish Lira', type: 'FIAT' },
+  { code: 'ZAR', name: 'South African Rand', type: 'FIAT' },
+  { code: 'BRL', name: 'Brazilian Real', type: 'FIAT' },
+  { code: 'MXN', name: 'Mexican Peso', type: 'FIAT' },
+  { code: 'SEK', name: 'Swedish Krona', type: 'FIAT' },
+  { code: 'NOK', name: 'Norwegian Krone', type: 'FIAT' },
+  { code: 'DKK', name: 'Danish Krone', type: 'FIAT' },
+  { code: 'PLN', name: 'Polish Zloty', type: 'FIAT' },
+  { code: 'THB', name: 'Thai Baht', type: 'FIAT' },
+  { code: 'MYR', name: 'Malaysian Ringgit', type: 'FIAT' },
+  { code: 'IDR', name: 'Indonesian Rupiah', type: 'FIAT' },
+  { code: 'PHP', name: 'Philippine Peso', type: 'FIAT' },
+  { code: 'VND', name: 'Vietnamese Dong', type: 'FIAT' },
+  { code: 'PKR', name: 'Pakistani Rupee', type: 'FIAT' },
+  { code: 'BDT', name: 'Bangladeshi Taka', type: 'FIAT' },
+  { code: 'EGP', name: 'Egyptian Pound', type: 'FIAT' },
+  { code: 'NGN', name: 'Nigerian Naira', type: 'FIAT' },
+  { code: 'KES', name: 'Kenyan Shilling', type: 'FIAT' },
+];
+
 interface UsersTabProps {
   users: any[];
   usersLoading: boolean;
@@ -99,6 +143,7 @@ export default function AdminUsersTab({
   const [kycPreviewMime, setKycPreviewMime] = useState<string>('');
   const [kycPreviewDoc, setKycPreviewDoc] = useState<any | null>(null);
   const [kycPreviewLoading, setKycPreviewLoading] = useState<boolean>(false);
+  const [showAllZeroCurrencies, setShowAllZeroCurrencies] = useState<boolean>(true);
 
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -478,56 +523,111 @@ export default function AdminUsersTab({
       </div>
 
       {/* Platform Client Crypto & Liquidity Holdings Summary Bar (Clickable Asset Filters) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            setAssetFilter(assetFilter === 'ANY_CRYPTO' ? '' : 'ANY_CRYPTO');
-            setPage(1);
-          }}
-          className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-            assetFilter === 'ANY_CRYPTO'
-              ? 'bg-emerald-950/35 border-emerald-500/60'
-              : 'bg-slate-900 border-slate-800 hover:border-emerald-500/40'
-          }`}
-        >
-          <div className="text-[10px] text-emerald-400 uppercase font-mono font-bold">Any Crypto (&gt;0)</div>
-          <div className="text-lg font-black font-mono text-white mt-0.5">{aggregateHoldings.anyCryptoHolders} Users</div>
-          <div className="text-[10px] text-slate-400">
-            {assetFilter === 'ANY_CRYPTO' ? 'Filtered (Click to clear)' : 'Filter Crypto Holders →'}
-          </div>
-        </button>
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setAssetFilter(assetFilter === 'ANY_CRYPTO' ? '' : 'ANY_CRYPTO');
+              setPage(1);
+            }}
+            className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+              assetFilter === 'ANY_CRYPTO'
+                ? 'bg-emerald-950/35 border-emerald-500/60'
+                : 'bg-slate-900 border-slate-800 hover:border-emerald-500/40'
+            }`}
+          >
+            <div className="text-[10px] text-emerald-400 uppercase font-mono font-bold">Any Crypto (&gt;0)</div>
+            <div className="text-lg font-black font-mono text-white mt-0.5">{aggregateHoldings.anyCryptoHolders} Users</div>
+            <div className="text-[10px] text-slate-400">
+              {assetFilter === 'ANY_CRYPTO' ? 'Filtered (Click to clear)' : 'Filter Crypto Holders →'}
+            </div>
+          </button>
 
-        {(['USDT', 'BTC', 'ETH', 'USDC', 'USD'] as const).map((cur) => {
-          const stat = aggregateHoldings.totals[cur] || { avail: 0, locked: 0, holders: 0 };
-          const active = assetFilter === cur;
-          return (
-            <button
-              key={cur}
-              type="button"
-              onClick={() => {
-                setAssetFilter(active ? '' : cur);
-                setPage(1);
-              }}
-              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                active
-                  ? 'bg-purple-950/35 border-purple-500/60'
-                  : 'bg-slate-900 border-slate-800 hover:border-slate-700'
-              }`}
-            >
-              <div className="flex items-center justify-between text-[10px] uppercase font-mono font-bold">
-                <span className={cur === 'USD' ? 'text-slate-400' : 'text-purple-300'}>{cur} Held</span>
-                <span className="text-slate-400">{stat.holders} holders</span>
-              </div>
-              <div className="text-base font-black font-mono text-white mt-0.5 truncate">
-                {cur === 'USD' ? `$${formatBalVal(stat.avail, cur)}` : `${formatBalVal(stat.avail, cur)} ${cur}`}
-              </div>
-              <div className="text-[10px] text-slate-500 font-mono truncate">
-                Locked: {formatBalVal(stat.locked, cur)} {cur}
-              </div>
-            </button>
-          );
-        })}
+          {(['USDT', 'BTC', 'ETH', 'USDC', 'USD'] as const).map((cur) => {
+            const stat = aggregateHoldings.totals[cur] || { avail: 0, locked: 0, holders: 0 };
+            const active = assetFilter === cur;
+            return (
+              <button
+                key={cur}
+                type="button"
+                onClick={() => {
+                  setAssetFilter(active ? '' : cur);
+                  setPage(1);
+                }}
+                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                  active
+                    ? 'bg-purple-950/35 border-purple-500/60'
+                    : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[10px] uppercase font-mono font-bold">
+                  <span className={cur === 'USD' ? 'text-slate-400' : 'text-purple-300'}>{cur} Held</span>
+                  <span className="text-slate-400">{stat.holders} holders</span>
+                </div>
+                <div className="text-base font-black font-mono text-white mt-0.5 truncate">
+                  {cur === 'USD' ? `$${formatBalVal(stat.avail, cur)}` : `${formatBalVal(stat.avail, cur)} ${cur}`}
+                </div>
+                <div className="text-[10px] text-slate-500 font-mono truncate">
+                  Locked: {formatBalVal(stat.locked, cur)} {cur}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Multi-Currency Fiat & Global Corridor Holdings Bar */}
+        <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-bold text-slate-300 uppercase font-mono">
+              Global Multi-Currency Fiat &amp; Corridor Holdings Across Platform ({SUPPORTED_PLATFORM_CURRENCIES.length} Supported Currencies)
+            </span>
+            {assetFilter && (
+              <button
+                type="button"
+                onClick={() => setAssetFilter('')}
+                className="text-rose-400 hover:underline font-bold cursor-pointer"
+              >
+                Clear Currency Filter ({assetFilter}) ✕
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {SUPPORTED_PLATFORM_CURRENCIES.filter((c) => !['USDT', 'BTC', 'ETH', 'USDC', 'USD'].includes(c.code)).map((c) => {
+              const stat = aggregateHoldings.totals[c.code] || { avail: 0, locked: 0, holders: 0 };
+              const active = assetFilter === c.code;
+              const hasFunds = stat.avail > 0 || stat.locked > 0;
+              return (
+                <button
+                  key={c.code}
+                  type="button"
+                  onClick={() => {
+                    setAssetFilter(active ? '' : c.code);
+                    setPage(1);
+                  }}
+                  title={`${c.name} (${c.code}) — Available: ${formatBalVal(stat.avail, c.code)} ${c.code} • Holders: ${stat.holders}`}
+                  className={`px-2.5 py-1.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2 text-xs font-mono ${
+                    active
+                      ? 'bg-emerald-950/50 border-emerald-500 text-emerald-300'
+                      : hasFunds
+                      ? 'bg-slate-950 border-blue-500/40 text-white hover:border-blue-400'
+                      : 'bg-slate-950/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                  }`}
+                >
+                  <span className="font-black text-white">{c.code}</span>
+                  <span className={hasFunds ? 'text-emerald-400 font-bold' : 'text-slate-500'}>
+                    {formatBalVal(stat.avail, c.code)}
+                  </span>
+                  {stat.holders > 0 && (
+                    <span className="px-1.5 py-0.2 rounded bg-blue-500/20 text-blue-300 text-[9px] font-bold">
+                      {stat.holders}u
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Users Table */}
@@ -1085,32 +1185,129 @@ export default function AdminUsersTab({
             )}
 
             {/* Multi-Currency Balances */}
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold text-slate-400 uppercase font-mono">Multi-Currency &amp; Crypto Balances Breakdown</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(selectedUser.wallet?.balances || []).map((b: any) => (
-                  <div key={b.id} className="p-3.5 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-white text-sm flex items-center gap-1.5">
-                        <span>{b.currency}</span>
-                        {['BTC', 'ETH', 'USDT', 'USDC'].includes(String(b.currency).toUpperCase()) && (
-                          <span className="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 text-[9px] font-mono">
-                            CRYPTO
-                          </span>
-                        )}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold text-slate-400 uppercase font-mono">
+                  Multi-Currency &amp; Crypto Balances Breakdown ({SUPPORTED_PLATFORM_CURRENCIES.length} Currencies)
+                </h4>
+                <div className="flex items-center gap-3">
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showAllZeroCurrencies}
+                      onChange={(e) => setShowAllZeroCurrencies(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-900 text-emerald-500"
+                    />
+                    <span>Show all {SUPPORTED_PLATFORM_CURRENCIES.length} multi-currencies (including 0.00)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserModalOpen(false);
+                      handleOpenAdjustModal(selectedUser);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    + Credit / Debit Any Currency
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
+                {(() => {
+                  const existingMap = new Map<string, any>();
+                  for (const b of selectedUser.wallet?.balances || []) {
+                    existingMap.set(String(b.currency || '').toUpperCase(), b);
+                  }
+                  const mergedList = SUPPORTED_PLATFORM_CURRENCIES.map((c) => {
+                    const found = existingMap.get(c.code);
+                    return {
+                      id: found?.id || `virt-${c.code}`,
+                      currency: c.code,
+                      name: c.name,
+                      type: c.type,
+                      availableBalance: found?.availableBalance ?? '0',
+                      lockedPrincipal: found?.lockedPrincipal ?? '0',
+                    };
+                  });
+                  // Also include any custom currency in DB not in SUPPORTED_PLATFORM_CURRENCIES
+                  for (const [code, b] of existingMap.entries()) {
+                    if (!SUPPORTED_PLATFORM_CURRENCIES.some((c) => c.code === code)) {
+                      mergedList.push({
+                        id: b.id || `virt-${code}`,
+                        currency: code,
+                        name: code,
+                        type: ['BTC', 'ETH', 'USDT', 'USDC'].includes(code) ? 'CRYPTO' : 'FIAT',
+                        availableBalance: b.availableBalance ?? '0',
+                        lockedPrincipal: b.lockedPrincipal ?? '0',
+                      });
+                    }
+                  }
+                  const visibleList = showAllZeroCurrencies
+                    ? mergedList
+                    : mergedList.filter(
+                        (b) =>
+                          parseFloat(String(b.availableBalance || '0')) > 0 ||
+                          parseFloat(String(b.lockedPrincipal || '0')) > 0 ||
+                          ['USD', 'USDT', 'EUR', 'GEL', 'INR', 'BTC', 'ETH', 'USDC'].includes(b.currency)
+                      );
+                  return visibleList.map((b) => {
+                    const hasAvail = parseFloat(String(b.availableBalance || '0')) > 0;
+                    const hasLocked = parseFloat(String(b.lockedPrincipal || '0')) > 0;
+                    return (
+                      <div
+                        key={b.id}
+                        className={`p-3 rounded-2xl border flex items-center justify-between transition-colors ${
+                          hasAvail || hasLocked
+                            ? 'bg-slate-900 border-emerald-500/40'
+                            : 'bg-slate-900/60 border-slate-800/80'
+                        }`}
+                      >
+                        <div>
+                          <div className="font-bold text-white text-xs flex items-center gap-1.5">
+                            <span>{b.currency}</span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded text-[9px] font-mono ${
+                                b.type === 'CRYPTO'
+                                  ? 'bg-purple-500/15 text-purple-300'
+                                  : 'bg-blue-500/15 text-blue-300'
+                              }`}
+                            >
+                              {b.type}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate max-w-[140px]" title={b.name}>
+                            {b.name}
+                          </div>
+                          {hasLocked && (
+                            <div className="text-[10px] text-amber-300 font-mono">
+                              Locked: {formatBalVal(b.lockedPrincipal, b.currency)} {b.currency}
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-right">
+                          <div
+                            className={`font-mono font-bold text-xs ${
+                              hasAvail ? 'text-emerald-400' : 'text-slate-500'
+                            }`}
+                          >
+                            {formatBalVal(b.availableBalance, b.currency)} {b.currency}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAdjustCurrency(b.currency);
+                              setUserModalOpen(false);
+                              handleOpenAdjustModal(selectedUser);
+                            }}
+                            className="text-[10px] text-rose-400 hover:underline font-bold cursor-pointer"
+                          >
+                            Adjust →
+                          </button>
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400 font-mono">
-                        Locked: {formatBalVal(b.lockedPrincipal, b.currency)} {b.currency}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-mono font-bold text-emerald-400 text-sm">
-                        {formatBalVal(b.availableBalance, b.currency)} {b.currency}
-                      </div>
-                      <div className="text-[10px] text-slate-500">Available Funds</div>
-                    </div>
-                  </div>
-                ))}
+                    );
+                  });
+                })()}
               </div>
             </div>
 
@@ -1548,14 +1745,11 @@ export default function AdminUsersTab({
                     onChange={(e) => setAdjustCurrency(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-rose-500"
                   >
-                    <option value="USD">USD (United States Dollar)</option>
-                    <option value="USDT">USDT (Tether USD)</option>
-                    <option value="USDC">USDC (USD Coin)</option>
-                    <option value="BTC">BTC (Bitcoin)</option>
-                    <option value="ETH">ETH (Ethereum)</option>
-                    <option value="EUR">EUR (Euro)</option>
-                    <option value="INR">INR (Indian Rupee)</option>
-                    <option value="GEL">GEL (Georgian Lari)</option>
+                    {SUPPORTED_PLATFORM_CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code} ({c.name})
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

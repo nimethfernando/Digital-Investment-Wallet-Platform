@@ -18,6 +18,50 @@ import {
 } from 'lucide-react';
 import { api } from '../../../lib/api';
 
+const ALL_MODAL_CURRENCIES: Array<{ code: string; label: string }> = [
+  { code: 'USDT', label: 'USDT (Tether USD - Crypto)' },
+  { code: 'USD', label: 'USD (United States Dollar)' },
+  { code: 'USDC', label: 'USDC (USD Coin - Crypto)' },
+  { code: 'BTC', label: 'BTC (Bitcoin - Crypto)' },
+  { code: 'ETH', label: 'ETH (Ethereum - Crypto)' },
+  { code: 'EUR', label: 'EUR (Euro - SEPA)' },
+  { code: 'GBP', label: 'GBP (British Pound Sterling)' },
+  { code: 'GEL', label: 'GEL (Georgian Lari)' },
+  { code: 'INR', label: 'INR (Indian Rupee)' },
+  { code: 'AED', label: 'AED (UAE Dirham)' },
+  { code: 'LKR', label: 'LKR (Sri Lankan Rupee)' },
+  { code: 'CAD', label: 'CAD (Canadian Dollar)' },
+  { code: 'AUD', label: 'AUD (Australian Dollar)' },
+  { code: 'CHF', label: 'CHF (Swiss Franc)' },
+  { code: 'SGD', label: 'SGD (Singapore Dollar)' },
+  { code: 'JPY', label: 'JPY (Japanese Yen)' },
+  { code: 'HKD', label: 'HKD (Hong Kong Dollar)' },
+  { code: 'CNY', label: 'CNY (Chinese Yuan)' },
+  { code: 'SAR', label: 'SAR (Saudi Riyal)' },
+  { code: 'QAR', label: 'QAR (Qatari Riyal)' },
+  { code: 'KWD', label: 'KWD (Kuwaiti Dinar)' },
+  { code: 'BHD', label: 'BHD (Bahraini Dinar)' },
+  { code: 'OMR', label: 'OMR (Omani Rial)' },
+  { code: 'TRY', label: 'TRY (Turkish Lira)' },
+  { code: 'ZAR', label: 'ZAR (South African Rand)' },
+  { code: 'BRL', label: 'BRL (Brazilian Real)' },
+  { code: 'MXN', label: 'MXN (Mexican Peso)' },
+  { code: 'SEK', label: 'SEK (Swedish Krona)' },
+  { code: 'NOK', label: 'NOK (Norwegian Krone)' },
+  { code: 'DKK', label: 'DKK (Danish Krone)' },
+  { code: 'PLN', label: 'PLN (Polish Zloty)' },
+  { code: 'THB', label: 'THB (Thai Baht)' },
+  { code: 'MYR', label: 'MYR (Malaysian Ringgit)' },
+  { code: 'IDR', label: 'IDR (Indonesian Rupiah)' },
+  { code: 'PHP', label: 'PHP (Philippine Peso)' },
+  { code: 'VND', label: 'VND (Vietnamese Dong)' },
+  { code: 'PKR', label: 'PKR (Pakistani Rupee)' },
+  { code: 'BDT', label: 'BDT (Bangladeshi Taka)' },
+  { code: 'EGP', label: 'EGP (Egyptian Pound)' },
+  { code: 'NGN', label: 'NGN (Nigerian Naira)' },
+  { code: 'KES', label: 'KES (Kenyan Shilling)' },
+];
+
 interface ActionModalsProps {
   onboardOpen: boolean;
   onCloseOnboard: () => void;
@@ -364,11 +408,9 @@ export default function AdminActionModals({
                     onChange={(e) => setOnboardData({ ...onboardData, initialCurrency: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-rose-500 font-mono"
                   >
-                    <option value="USD">USD (Fiat)</option>
-                    <option value="USDT">USDT (Crypto)</option>
-                    <option value="EUR">EUR (Euro)</option>
-                    <option value="GEL">GEL (Lari)</option>
-                    <option value="INR">INR (Rupee)</option>
+                    {ALL_MODAL_CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>{c.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -824,11 +866,9 @@ export default function AdminActionModals({
                     onChange={(e) => setDepCurrency(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-emerald-500 font-mono"
                   >
-                    <option value="USDT">USDT (Crypto - BSC / TRC)</option>
-                    <option value="USD">USD (United States Dollar)</option>
-                    <option value="EUR">EUR (Euro)</option>
-                    <option value="GEL">GEL (Georgian Lari)</option>
-                    <option value="INR">INR (Indian Rupee)</option>
+                    {ALL_MODAL_CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>{c.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>

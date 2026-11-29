@@ -861,7 +861,33 @@ class LedgerService {
         let fiatTotalUsd = new decimal_js_1.default(0);
         let stablecoinTotalUsd = new decimal_js_1.default(0);
         const assetItems = [];
+        const supportedCatalog = [
+            'USD', 'USDT', 'USDC', 'BTC', 'ETH',
+            'EUR', 'GBP', 'GEL', 'INR', 'AED', 'LKR', 'CAD', 'AUD', 'CHF', 'SGD',
+            'JPY', 'HKD', 'CNY', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR', 'TRY', 'ZAR',
+            'BRL', 'MXN', 'SEK', 'NOK', 'DKK', 'PLN', 'THB', 'MYR', 'IDR', 'PHP',
+            'VND', 'PKR', 'BDT', 'EGP', 'NGN', 'KES',
+        ];
+        const balanceByCur = new Map();
         for (const b of balances) {
+            balanceByCur.set((b.currency || 'USD').toUpperCase(), b);
+        }
+        const allCurrencies = Array.from(new Set([
+            ...supportedCatalog,
+            ...Array.from(balanceByCur.keys()),
+        ]));
+        const normalizedBalances = allCurrencies.map((cur) => {
+            const existing = balanceByCur.get(cur);
+            if (existing)
+                return existing;
+            return {
+                currency: cur,
+                availableBalance: '0.00000000',
+                lockedPrincipal: '0.00000000',
+                pendingSettlement: '0.00000000',
+            };
+        });
+        for (const b of normalizedBalances) {
             const upper = (b.currency || 'USD').toUpperCase();
             const isVolatileCrypto = ['BTC', 'ETH'].includes(upper);
             const isStablecoin = ['USDT', 'USDC'].includes(upper);
@@ -1064,7 +1090,7 @@ class LedgerService {
                 },
                 formula: 'Total Portfolio Value = Liquid Available Balances ($) + Locked Escrow/Reserves ($) + Pending Settlements ($) + Venture Equity Holdings ($)',
             },
-            balances: balances.map((b) => {
+            balances: normalizedBalances.map((b) => {
                 const dp = ['BTC', 'ETH'].includes((b.currency || '').toUpperCase()) ? 8 : 2;
                 const availStr = new decimal_js_1.default(b.availableBalance.toString()).toFixed(dp);
                 const lockedStr = new decimal_js_1.default(b.lockedPrincipal.toString()).toFixed(dp);

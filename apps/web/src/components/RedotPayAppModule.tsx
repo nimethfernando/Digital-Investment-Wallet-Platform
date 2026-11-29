@@ -66,6 +66,46 @@ import { ChooseSendMethodModal } from './ChooseSendMethodModal';
 import { getCountryTransferRule, TRANSFER_PURPOSE_OPTIONS } from '../lib/country-transfer-rules';
 import { GMT_GLOBAL_COUNTRIES } from '../lib/gmt-countries';
 
+const ALL_FIAT_CURRENCIES_META: Array<{ code: string; sub: string; sym: string }> = [
+  { code: 'USD', sub: 'US Dollar (Federal Reserve Clearing)', sym: '$' },
+  { code: 'EUR', sub: 'Euro (SEPA Target2 Clearing)', sym: '€' },
+  { code: 'GBP', sub: 'British Pound (Faster Payments / CHAPS)', sym: '£' },
+  { code: 'GEL', sub: 'Georgian Lari (Tbilisi OTC Counter)', sym: '₾' },
+  { code: 'INR', sub: 'Indian Rupee (UPI / IMPS Rails)', sym: '₹' },
+  { code: 'AED', sub: 'UAE Dirham (Central Bank UAEFTS)', sym: 'د.إ' },
+  { code: 'LKR', sub: 'Sri Lankan Rupee (CEFTS / Colombo Desk)', sym: 'Rs' },
+  { code: 'CAD', sub: 'Canadian Dollar (Interac / Lynx)', sym: 'C$' },
+  { code: 'AUD', sub: 'Australian Dollar (NPP / Osko)', sym: 'A$' },
+  { code: 'CHF', sub: 'Swiss Franc (SIC Clearing)', sym: 'Fr' },
+  { code: 'SGD', sub: 'Singapore Dollar (FAST / PayNow)', sym: 'S$' },
+  { code: 'JPY', sub: 'Japanese Yen (Zengin Clearing)', sym: '¥' },
+  { code: 'HKD', sub: 'Hong Kong Dollar (FPS Clearing)', sym: 'HK$' },
+  { code: 'CNY', sub: 'Chinese Yuan (CNAPS Corridor)', sym: '¥' },
+  { code: 'SAR', sub: 'Saudi Riyal (SARIE Clearing)', sym: '﷼' },
+  { code: 'QAR', sub: 'Qatari Riyal (QATCH Clearing)', sym: 'QR' },
+  { code: 'KWD', sub: 'Kuwaiti Dinar (KASSIP Clearing)', sym: 'KD' },
+  { code: 'BHD', sub: 'Bahraini Dinar (EFTS Clearing)', sym: 'BD' },
+  { code: 'OMR', sub: 'Omani Rial (RTGS Clearing)', sym: 'OMR' },
+  { code: 'TRY', sub: 'Turkish Lira (FAST / EFT Rails)', sym: '₺' },
+  { code: 'ZAR', sub: 'South African Rand (SAMOS / RTC)', sym: 'R' },
+  { code: 'BRL', sub: 'Brazilian Real (PIX Instant Rails)', sym: 'R$' },
+  { code: 'MXN', sub: 'Mexican Peso (SPEI Clearing)', sym: 'Mex$' },
+  { code: 'SEK', sub: 'Swedish Krona (RIX Clearing)', sym: 'kr' },
+  { code: 'NOK', sub: 'Norwegian Krone (NBO Clearing)', sym: 'kr' },
+  { code: 'DKK', sub: 'Danish Krone (Kronos2 Clearing)', sym: 'kr' },
+  { code: 'PLN', sub: 'Polish Zloty (ELIXIR / SORBNET)', sym: 'zł' },
+  { code: 'THB', sub: 'Thai Baht (PromptPay / BAHTNET)', sym: '฿' },
+  { code: 'MYR', sub: 'Malaysian Ringgit (DuitNow / RENTAS)', sym: 'RM' },
+  { code: 'IDR', sub: 'Indonesian Rupiah (BI-FAST)', sym: 'Rp' },
+  { code: 'PHP', sub: 'Philippine Peso (InstaPay / PESONet)', sym: '₱' },
+  { code: 'VND', sub: 'Vietnamese Dong (NAPAS 24/7)', sym: '₫' },
+  { code: 'PKR', sub: 'Pakistani Rupee (Raast / PRISM)', sym: '₨' },
+  { code: 'BDT', sub: 'Bangladeshi Taka (BEFTN / NPSB)', sym: '৳' },
+  { code: 'EGP', sub: 'Egyptian Pound (InstaPay Egypt)', sym: 'E£' },
+  { code: 'NGN', sub: 'Nigerian Naira (NIP Instant)', sym: '₦' },
+  { code: 'KES', sub: 'Kenyan Shilling (M-Pesa / KEPSS)', sym: 'KSh' },
+];
+
 interface RedotPayAppModuleProps {
   user: any;
   wallet: any;
@@ -95,6 +135,8 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
 
   const [showBalance, setShowBalance] = useState(true);
   const [assetsSubTab, setAssetsSubTab] = useState<'crypto' | 'fiat'>('crypto');
+  const [showAllFiatCurrencies, setShowAllFiatCurrencies] = useState(false);
+  const [fiatSearchQuery, setFiatSearchQuery] = useState('');
   const [portfolioBreakdownModalOpen, setPortfolioBreakdownModalOpen] = useState(false);
 
   // Method Selection Modal: International Transfer vs Transfer to Avora User
@@ -539,16 +581,30 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
   const gelBal = wallet?.balances?.find((b: any) => b.currency === 'GEL')?.availableBalance || '0.00';
   const inrBal = wallet?.balances?.find((b: any) => b.currency === 'INR')?.availableBalance || '0.00';
 
-  const balanceMap: Record<string, string> = {
-    USD: usdBal,
-    USDT: usdtBal,
-    USDC: usdcBal,
-    BTC: btcBal,
-    ETH: ethBal,
-    EUR: eurBal,
-    GEL: gelBal,
-    INR: inrBal,
-  };
+  const balanceMap: Record<string, string> = React.useMemo(() => {
+    const map: Record<string, string> = {
+      USD: usdBal,
+      USDT: usdtBal,
+      USDC: usdcBal,
+      BTC: btcBal,
+      ETH: ethBal,
+      EUR: eurBal,
+      GEL: gelBal,
+      INR: inrBal,
+    };
+    for (const c of ALL_FIAT_CURRENCIES_META) {
+      if (!map[c.code]) {
+        map[c.code] = wallet?.balances?.find((b: any) => b.currency === c.code)?.availableBalance || '0.00';
+      }
+    }
+    for (const b of wallet?.balances || []) {
+      const code = String(b.currency || '').toUpperCase();
+      if (code && !map[code]) {
+        map[code] = b.availableBalance || '0.00';
+      }
+    }
+    return map;
+  }, [wallet?.balances, usdBal, usdtBal, usdcBal, btcBal, ethBal, eurBal, gelBal, inrBal]);
 
   const currentFromBalance = balanceMap[sendFromCurrency] || '0.00';
   const isInsufficientFromBalance = parseFloat(currentFromBalance) < parseFloat(sendAmount || '0') || parseFloat(currentFromBalance) <= 0;
@@ -1025,9 +1081,9 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
                       <option value="BTC">BTC</option>
                       <option value="ETH">ETH</option>
                       <option value="USDC">USDC</option>
-                      <option value="EUR">EUR</option>
-                      <option value="GEL">GEL</option>
-                      <option value="INR">INR</option>
+                      {ALL_FIAT_CURRENCIES_META.filter((c) => c.code !== 'USD').map((c) => (
+                        <option key={c.code} value={c.code}>{c.code}</option>
+                      ))}
                     </select>
                     <div className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-[10px] font-bold pointer-events-none">
                       {sendFromCurrency === 'USDT' ? '₮' : sendFromCurrency === 'BTC' ? '₿' : sendFromCurrency === 'ETH' ? 'Ξ' : sendFromCurrency === 'EUR' ? '€' : sendFromCurrency === 'GEL' ? '₾' : sendFromCurrency === 'INR' ? '₹' : '$'}
@@ -1138,9 +1194,9 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
                       <option value="BTC">BTC</option>
                       <option value="ETH">ETH</option>
                       <option value="USDC">USDC</option>
-                      <option value="EUR">EUR</option>
-                      <option value="GEL">GEL</option>
-                      <option value="INR">INR</option>
+                      {ALL_FIAT_CURRENCIES_META.filter((c) => c.code !== 'USD').map((c) => (
+                        <option key={c.code} value={c.code}>{c.code}</option>
+                      ))}
                     </select>
                     <div className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center text-[10px] font-bold pointer-events-none">
                       {sendToCurrency === 'BTC' ? '₿' : sendToCurrency === 'ETH' ? 'Ξ' : sendToCurrency === 'EUR' ? '€' : sendToCurrency === 'GEL' ? '₾' : sendToCurrency === 'INR' ? '₹' : '$'}
@@ -1523,47 +1579,90 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
             {/* Fiat Assets List */}
             {assetsSubTab === 'fiat' && (
               <div className="space-y-2.5">
-                {[
-                  { name: 'USD', sub: 'US Dollar (Federal Reserve Clearing)', balNum: parseFloat(usdBal), bal: `$${parseFloat(usdBal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, val: `$${parseFloat(usdBal).toFixed(2)} USD`, sym: '$' },
-                  { name: 'EUR', sub: 'Euro (SEPA Target2 Clearing)', balNum: parseFloat(eurBal), bal: `€${parseFloat(eurBal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, val: `$${eurInUsd.toFixed(2)} USD`, sym: '€' },
-                  { name: 'GEL', sub: 'Georgian Lari (Tbilisi OTC Counter)', balNum: parseFloat(gelBal), bal: `₾${parseFloat(gelBal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, val: `$${gelInUsd.toFixed(2)} USD`, sym: '₾' },
-                  { name: 'INR', sub: 'Indian Rupee (UPI / IMPS Rails)', balNum: parseFloat(inrBal), bal: `₹${parseFloat(inrBal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, val: `$${inrInUsd.toFixed(2)} USD`, sym: '₹' },
-                ].map((fiat) => (
-                  <div
-                    key={fiat.name}
-                    className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/90 dark:border-slate-800/80 flex items-center justify-between hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100/60 dark:hover:bg-slate-950 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-slate-200/80 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700/60 flex items-center justify-center font-bold text-sm text-slate-700 dark:text-slate-300">
-                        {fiat.sym}
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-white">{fiat.name}</div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">{fiat.sub}</div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                      <div className="text-right">
-                        <div className="text-xs font-mono font-bold text-slate-900 dark:text-white">
-                          {showBalance ? fiat.bal : '••••'}
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                          ≈ {showBalance ? fiat.val : '••••'}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleSelectSwapRow(fiat.name)}
-                        className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-bold shadow-xs transition-colors cursor-pointer"
-                        title={fiat.balNum > 0 ? `Swap ${fiat.name} to another currency` : `Swap into ${fiat.name}`}
-                      >
-                        Swap
-                      </button>
-                    </div>
+                <div className="flex items-center justify-between gap-2 pb-1">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={fiatSearchQuery}
+                      onChange={(e) => setFiatSearchQuery(e.target.value)}
+                      placeholder={`Search ${ALL_FIAT_CURRENCIES_META.length} fiat currencies (USD, EUR, GBP, AED, INR, LKR, GEL...)`}
+                      className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+                    />
                   </div>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setShowAllFiatCurrencies((prev) => !prev)}
+                    className="px-2.5 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                  >
+                    {showAllFiatCurrencies ? 'Show Core Currencies' : `View All (${ALL_FIAT_CURRENCIES_META.length})`}
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                  {(() => {
+                    const q = fiatSearchQuery.trim().toLowerCase();
+                    const allRows = ALL_FIAT_CURRENCIES_META.map((c) => {
+                      const rawStr = balanceMap[c.code] || '0.00';
+                      const balNum = parseFloat(rawStr) || 0;
+                      const rate = c.code === 'USD' ? 1.0 : livePerUsdRates[c.code] || 1.0;
+                      const inUsd = c.code === 'USD' ? balNum : rate > 0 ? balNum / rate : 0;
+                      return {
+                        name: c.code,
+                        sub: c.sub,
+                        sym: c.sym,
+                        balNum,
+                        bal: `${c.sym}${balNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+                        val: `$${inUsd.toFixed(2)} USD`,
+                      };
+                    });
+
+                    const visibleRows = allRows.filter((row) => {
+                      if (q) {
+                        return row.name.toLowerCase().includes(q) || row.sub.toLowerCase().includes(q);
+                      }
+                      if (showAllFiatCurrencies || isAdminViewer) return true;
+                      return ['USD', 'EUR', 'GBP', 'GEL', 'INR', 'AED', 'LKR'].includes(row.name) || row.balNum > 0;
+                    });
+
+                    return visibleRows.map((fiat) => (
+                      <div
+                        key={fiat.name}
+                        className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200/90 dark:border-slate-800/80 flex items-center justify-between hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100/60 dark:hover:bg-slate-950 transition-colors"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-slate-200/80 dark:bg-slate-800 border border-slate-300/80 dark:border-slate-700/60 flex items-center justify-center font-bold text-xs text-slate-700 dark:text-slate-300">
+                            {fiat.sym}
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-slate-900 dark:text-white">{fiat.name}</div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">{fiat.sub}</div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2.5">
+                          <div className="text-right">
+                            <div className="text-xs font-mono font-bold text-slate-900 dark:text-white">
+                              {showBalance ? fiat.bal : '••••'}
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                              ≈ {showBalance ? fiat.val : '••••'}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSelectSwapRow(fiat.name)}
+                            className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-bold shadow-xs transition-colors cursor-pointer"
+                            title={fiat.balNum > 0 ? `Swap ${fiat.name} to another currency` : `Swap into ${fiat.name}`}
+                          >
+                            Swap
+                          </button>
+                        </div>
+                      </div>
+                    ));
+                  })()}
+                </div>
               </div>
             )}
           </div>

@@ -4440,7 +4440,7 @@ export default function AdminPortalPage() {
                     const query = fxCurrencySearch.trim().toUpperCase();
                     const filteredCodes = query
                       ? allCodes.filter((c) => c.includes(query))
-                      : allCodes.slice(0, 35);
+                      : allCodes;
 
                     return filteredCodes.map((code) => {
                       const marketRate = adminRatesData?.marketRates?.[code] ?? adminRatesData?.rates?.[code] ?? 1;
