@@ -33,6 +33,15 @@ router.post(
 router.post('/watchlist/toggle', (req, res, next) => investmentsController.toggleWatchlist(req, res, next));
 router.post('/inquiries', (req, res, next) => investmentsController.submitInquiry(req, res, next));
 router.get('/dashboard', (req, res, next) => investmentsController.getDashboard(req, res, next));
+router.get('/commitments/:id/exit-quote', (req, res, next) =>
+  investmentsController.getCommitmentExitQuote(req, res, next)
+);
+router.post('/commitments/:id/redeem', (req, res, next) =>
+  investmentsController.redeemCommitment(req, res, next)
+);
+router.patch('/listings/:id/profile', (req, res, next) =>
+  investmentsController.updateStartupProfile(req, res, next)
+);
 
 // Protected: Dealflow Opportunity Post & Application Lifecycle
 router.post('/dealflow/opportunities', (req, res, next) =>

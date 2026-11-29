@@ -1402,10 +1402,21 @@ export class AdminController {
 
       const lifecycleMetaRows = (await prisma
         .$queryRawUnsafe<any[]>(
-          `SELECT id, status, visibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, rejectedReason FROM diw_startup_listings`
+          `SELECT id, status, visibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, rejectedReason,
+                  commitmentPeriodMonths, earlyExitPermitted, earlyExitFeePct, earlyExitConditions, exitConditions, distributionStructure,
+                  previousFundingHistory, yearlyTimeline, videos, verificationClassification, termsVersion
+           FROM diw_startup_listings`
         )
         .catch(() => [])) as any[];
       const lifecycleMetaById = new Map(lifecycleMetaRows.map((m) => [String(m.id), m]));
+
+      const commitMetaRows = (await prisma
+        .$queryRawUnsafe<any[]>(
+          `SELECT id, termsVersion, acknowledgedAt, acknowledgementPayload, earlyExitPermitted, earlyExitFeePct
+           FROM diw_investment_commitments`
+        )
+        .catch(() => [])) as any[];
+      const commitMetaById = new Map(commitMetaRows.map((m) => [String(m.id), m]));
 
       const formattedListings = listings.map((l) => {
         const lMeta = lifecycleMetaById.get(String(l.id)) || {};
@@ -1490,6 +1501,25 @@ export class AdminController {
           parsedContact = {};
         }
 
+        const safeJson = (val: any, fb: any) => {
+          if (!val) return fb;
+          if (typeof val !== 'string') return val;
+          try {
+            return JSON.parse(val);
+          } catch {
+            return fb;
+          }
+        };
+
+        const lockM = Math.max(0, Number(l.lockInMonths ?? 12));
+        const commitM = Math.max(lockM, Number(lMeta.commitmentPeriodMonths ?? lockM));
+        const earlyExitPermitted = Boolean(Number(lMeta.earlyExitPermitted ?? 0) === 1);
+        const earlyExitFeePct = Number(lMeta.earlyExitFeePct ?? 15.0);
+        const remainingRequirement = Math.max(
+          0,
+          Number((Number(l.fundingTarget || 0) - Number(l.verifiedFundsRaised || 0)).toFixed(2))
+        );
+
         return {
           ...l,
           status: effectiveStatus,
@@ -1501,6 +1531,21 @@ export class AdminController {
           publishedByEmail: lMeta.publishedByEmail || null,
           publishedAt: lMeta.publishedAt || null,
           rejectedReason: lMeta.rejectedReason || null,
+          commitmentPeriodMonths: commitM,
+          earlyExitPermitted,
+          earlyExitFeePct,
+          earlyExitConditions: lMeta.earlyExitConditions || null,
+          exitConditions: lMeta.exitConditions || null,
+          distributionStructure: lMeta.distributionStructure || null,
+          previousFundingHistory: safeJson(lMeta.previousFundingHistory, []),
+          yearlyTimeline: safeJson(lMeta.yearlyTimeline, []),
+          videos: safeJson(lMeta.videos, []),
+          verificationClassification: safeJson(lMeta.verificationClassification, null),
+          founders: safeJson(l.founders, []),
+          useOfFunds: safeJson(l.useOfFunds, null),
+          milestones: safeJson(l.milestones, []),
+          termsVersion: lMeta.termsVersion || 'AVR-VENTURE-TERMS-v2026.4',
+          remainingRequirement,
           displayDestination,
           inquiriesCount: listingInquiriesCount,
           supportingDocuments: Array.isArray(parsedDocs) ? parsedDocs : [],
@@ -1560,6 +1605,8 @@ export class AdminController {
         } catch {
           docs = [];
         }
+        const cMeta = commitMetaById.get(String(c.id)) || {};
+        const lMeta = lifecycleMetaById.get(String(c.listingId)) || {};
         return {
           ...c,
           sourceType: effectiveSourceType,
@@ -1573,6 +1620,12 @@ export class AdminController {
           expectedMaturityDate: c.listing?.maturityDate || lockEnd,
           isLockInEnded,
           daysRemaining,
+          termsVersion: cMeta.termsVersion || lMeta.termsVersion || 'AVR-VENTURE-TERMS-v2026.4',
+          acknowledgedAt: cMeta.acknowledgedAt || c.createdAt,
+          earlyExitPermitted: Boolean(
+            Number(cMeta.earlyExitPermitted ?? lMeta.earlyExitPermitted ?? 0) === 1
+          ),
+          earlyExitFeePct: Number(cMeta.earlyExitFeePct ?? lMeta.earlyExitFeePct ?? 15.0),
           listing: c.listing
             ? {
                 ...c.listing,
@@ -1842,6 +1895,24 @@ export class AdminController {
             : null;
       }
       if (pitchDeckUrl !== undefined) updateData.pitchDeckUrl = pitchDeckUrl || null;
+      if (req.body.founders !== undefined) {
+        updateData.founders =
+          typeof req.body.founders === 'string'
+            ? req.body.founders
+            : JSON.stringify(Array.isArray(req.body.founders) ? req.body.founders : []);
+      }
+      if (req.body.useOfFunds !== undefined) {
+        updateData.useOfFunds =
+          typeof req.body.useOfFunds === 'string'
+            ? req.body.useOfFunds
+            : JSON.stringify(req.body.useOfFunds && typeof req.body.useOfFunds === 'object' ? req.body.useOfFunds : {});
+      }
+      if (req.body.milestones !== undefined) {
+        updateData.milestones =
+          typeof req.body.milestones === 'string'
+            ? req.body.milestones
+            : JSON.stringify(Array.isArray(req.body.milestones) ? req.body.milestones : []);
+      }
 
       if (officialLinks !== undefined) {
         updateData.officialLinks =
@@ -2015,6 +2086,75 @@ export class AdminController {
             listingId
           );
         }
+        const extSets: string[] = [];
+        const extVals: any[] = [];
+        if (req.body.commitmentPeriodMonths !== undefined && req.body.commitmentPeriodMonths !== '') {
+          extSets.push('commitmentPeriodMonths = ?');
+          extVals.push(Math.max(0, Math.floor(Number(req.body.commitmentPeriodMonths))));
+        }
+        if (req.body.earlyExitPermitted !== undefined) {
+          extSets.push('earlyExitPermitted = ?');
+          extVals.push(req.body.earlyExitPermitted === true || req.body.earlyExitPermitted === 'true' || Number(req.body.earlyExitPermitted) === 1 ? 1 : 0);
+        }
+        if (req.body.earlyExitFeePct !== undefined && req.body.earlyExitFeePct !== '') {
+          extSets.push('earlyExitFeePct = ?');
+          extVals.push(Number(req.body.earlyExitFeePct));
+        }
+        if (req.body.earlyExitConditions !== undefined) {
+          extSets.push('earlyExitConditions = ?');
+          extVals.push(req.body.earlyExitConditions || null);
+        }
+        if (req.body.exitConditions !== undefined) {
+          extSets.push('exitConditions = ?');
+          extVals.push(req.body.exitConditions || null);
+        }
+        if (req.body.distributionStructure !== undefined) {
+          extSets.push('distributionStructure = ?');
+          extVals.push(req.body.distributionStructure || null);
+        }
+        if (req.body.previousFundingHistory !== undefined) {
+          extSets.push('previousFundingHistory = ?');
+          extVals.push(
+            typeof req.body.previousFundingHistory === 'string'
+              ? req.body.previousFundingHistory
+              : JSON.stringify(req.body.previousFundingHistory || [])
+          );
+        }
+        if (req.body.yearlyTimeline !== undefined) {
+          extSets.push('yearlyTimeline = ?');
+          extVals.push(
+            typeof req.body.yearlyTimeline === 'string'
+              ? req.body.yearlyTimeline
+              : JSON.stringify(req.body.yearlyTimeline || [])
+          );
+        }
+        if (req.body.videos !== undefined) {
+          extSets.push('videos = ?');
+          extVals.push(
+            typeof req.body.videos === 'string'
+              ? req.body.videos
+              : JSON.stringify(req.body.videos || [])
+          );
+        }
+        if (req.body.verificationClassification !== undefined) {
+          extSets.push('verificationClassification = ?');
+          extVals.push(
+            typeof req.body.verificationClassification === 'string'
+              ? req.body.verificationClassification
+              : JSON.stringify(req.body.verificationClassification || {})
+          );
+        }
+        if (req.body.termsVersion !== undefined && String(req.body.termsVersion).trim()) {
+          extSets.push('termsVersion = ?');
+          extVals.push(String(req.body.termsVersion).trim());
+        }
+        if (extSets.length > 0) {
+          await prisma.$executeRawUnsafe(
+            `UPDATE diw_startup_listings SET ${extSets.join(', ')} WHERE id = ?`,
+            ...extVals,
+            listingId
+          );
+        }
       } catch {
         // Ignore if column not ready
       }
@@ -2130,6 +2270,78 @@ export class AdminController {
 
       if (listing.investments.length === 0) {
         return res.status(400).json({ success: false, message: 'No active investor commitments found for this listing' });
+      }
+
+      // Backend Lock-In Protection for Full Exit / Redemption (dividends are permitted during lock-in)
+      const isFullExit = String(distributionType || 'EXIT').toUpperCase() !== 'DIVIDEND';
+      const now = new Date();
+      const lockInMonths = Math.max(0, Number(listing.lockInMonths ?? 12));
+      const lockedCommitments = listing.investments.filter((inv) => {
+        const lockEnd =
+          inv.lockInEnd ||
+          listing.maturityDate ||
+          (lockInMonths > 0
+            ? new Date(new Date(inv.createdAt).setMonth(new Date(inv.createdAt).getMonth() + lockInMonths))
+            : null);
+        return lockEnd ? new Date(lockEnd) > now : false;
+      });
+
+      const overrideLockIn =
+        req.body.overrideLockIn === true ||
+        req.body.overrideLockIn === 'true' ||
+        Number(req.body.overrideLockIn) === 1;
+      const overrideReason = String(req.body.overrideReason || '').trim();
+
+      if (isFullExit && lockedCommitments.length > 0) {
+        const latestLockEnd = lockedCommitments.reduce((latest, inv) => {
+          const d = new Date(
+            inv.lockInEnd ||
+              listing.maturityDate ||
+              new Date(new Date(inv.createdAt).setMonth(new Date(inv.createdAt).getMonth() + lockInMonths))
+          );
+          return d > latest ? d : latest;
+        }, now);
+
+        if (!overrideLockIn) {
+          return res.status(400).json({
+            success: false,
+            code: 'LOCK_IN_PROTECTION_ACTIVE',
+            message: `Lock-In Protection: ${lockedCommitments.length} active investor commitment(s) in ${
+              listing.companyName
+            } are still locked under a ${lockInMonths}-month lock-in until ${latestLockEnd
+              .toISOString()
+              .slice(
+                0,
+                10
+              )}. Full principal redemption / exit cannot be triggered before the eligible exit date unless you explicitly enable Administrative Lock-In Override and record an official audit reason.`,
+          });
+        }
+        if (overrideReason.length < 10) {
+          return res.status(400).json({
+            success: false,
+            code: 'LOCK_IN_OVERRIDE_REASON_REQUIRED',
+            message:
+              'Administrative Lock-In Override requires a mandatory audit reason of at least 10 characters explaining the early exit/buyout authorization.',
+          });
+        }
+
+        await prisma.adminAuditLog
+          .create({
+            data: {
+              userId: adminUserId,
+              action: 'ADMIN_LOCKED_INVESTMENT_EXIT_OVERRIDE',
+              entity: 'StartupListing',
+              entityId: listingId,
+              details: `${overrideReason} | ${JSON.stringify({
+                companyName: listing.companyName,
+                lockInMonths,
+                lockedCommitmentsCount: lockedCommitments.length,
+                latestEligibleExitDate: latestLockEnd.toISOString(),
+                distributionType,
+              })}`,
+            },
+          })
+          .catch(() => {});
       }
 
       const totalRaised = listing.investments.reduce(
@@ -4244,6 +4456,21 @@ export class AdminController {
               ? supportingDocuments
               : JSON.stringify(supportingDocuments)
             : null,
+          founders: req.body.founders
+            ? typeof req.body.founders === 'string'
+              ? req.body.founders
+              : JSON.stringify(req.body.founders)
+            : null,
+          useOfFunds: req.body.useOfFunds
+            ? typeof req.body.useOfFunds === 'string'
+              ? req.body.useOfFunds
+              : JSON.stringify(req.body.useOfFunds)
+            : null,
+          milestones: req.body.milestones
+            ? typeof req.body.milestones === 'string'
+              ? req.body.milestones
+              : JSON.stringify(req.body.milestones)
+            : null,
           logoUrl: logoUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=200&auto=format&fit=crop&q=80',
           coverImageUrl: coverImageUrl || 'https://images.unsplash.com/photo-1559136555-9303baea8ebd?w=1200&auto=format&fit=crop&q=80',
           pitchDeckUrl,
@@ -4257,6 +4484,60 @@ export class AdminController {
           dueDiligenceStatus: 'VERIFIED',
         },
       });
+
+      const commitMonths = Math.max(lockM, Math.floor(Number(req.body.commitmentPeriodMonths || lockM)));
+      const earlyExitPerm =
+        req.body.earlyExitPermitted === true ||
+        req.body.earlyExitPermitted === 'true' ||
+        Number(req.body.earlyExitPermitted) === 1
+          ? 1
+          : 0;
+      const earlyExitFee = Number(req.body.earlyExitFeePct ?? 15.0);
+      await prisma
+        .$executeRawUnsafe(
+          `UPDATE diw_startup_listings
+           SET commitmentPeriodMonths = ?,
+               earlyExitPermitted = ?,
+               earlyExitFeePct = ?,
+               earlyExitConditions = ?,
+               exitConditions = ?,
+               distributionStructure = ?,
+               previousFundingHistory = ?,
+               yearlyTimeline = ?,
+               videos = ?,
+               verificationClassification = ?,
+               termsVersion = ?
+           WHERE id = ?`,
+          commitMonths,
+          earlyExitPerm,
+          earlyExitFee,
+          req.body.earlyExitConditions || null,
+          req.body.exitConditions || null,
+          req.body.distributionStructure || null,
+          req.body.previousFundingHistory
+            ? typeof req.body.previousFundingHistory === 'string'
+              ? req.body.previousFundingHistory
+              : JSON.stringify(req.body.previousFundingHistory)
+            : null,
+          req.body.yearlyTimeline
+            ? typeof req.body.yearlyTimeline === 'string'
+              ? req.body.yearlyTimeline
+              : JSON.stringify(req.body.yearlyTimeline)
+            : null,
+          req.body.videos
+            ? typeof req.body.videos === 'string'
+              ? req.body.videos
+              : JSON.stringify(req.body.videos)
+            : null,
+          req.body.verificationClassification
+            ? typeof req.body.verificationClassification === 'string'
+              ? req.body.verificationClassification
+              : JSON.stringify(req.body.verificationClassification)
+            : null,
+          String(req.body.termsVersion || 'AVR-VENTURE-TERMS-v2026.4'),
+          listing.id
+        )
+        .catch(() => {});
 
       await prisma.adminAuditLog.create({
         data: {
@@ -4422,6 +4703,77 @@ export class AdminController {
           await prisma.$executeRawUnsafe(
             `UPDATE diw_startup_listings SET rejectedReason = ? WHERE id = ?`,
             reqRejectedReason || (finalSt === 'REJECTED' ? 'Rejected during compliance review' : null),
+            id
+          );
+        }
+        const extSets: string[] = [];
+        const extVals: any[] = [];
+        if (req.body.commitmentPeriodMonths !== undefined && req.body.commitmentPeriodMonths !== '') {
+          extSets.push('commitmentPeriodMonths = ?');
+          extVals.push(Math.max(0, Math.floor(Number(req.body.commitmentPeriodMonths))));
+        }
+        if (req.body.earlyExitPermitted !== undefined) {
+          extSets.push('earlyExitPermitted = ?');
+          extVals.push(
+            req.body.earlyExitPermitted === true ||
+              req.body.earlyExitPermitted === 'true' ||
+              Number(req.body.earlyExitPermitted) === 1
+              ? 1
+              : 0
+          );
+        }
+        if (req.body.earlyExitFeePct !== undefined && req.body.earlyExitFeePct !== '') {
+          extSets.push('earlyExitFeePct = ?');
+          extVals.push(Number(req.body.earlyExitFeePct));
+        }
+        if (req.body.earlyExitConditions !== undefined) {
+          extSets.push('earlyExitConditions = ?');
+          extVals.push(req.body.earlyExitConditions || null);
+        }
+        if (req.body.exitConditions !== undefined) {
+          extSets.push('exitConditions = ?');
+          extVals.push(req.body.exitConditions || null);
+        }
+        if (req.body.distributionStructure !== undefined) {
+          extSets.push('distributionStructure = ?');
+          extVals.push(req.body.distributionStructure || null);
+        }
+        if (req.body.previousFundingHistory !== undefined) {
+          extSets.push('previousFundingHistory = ?');
+          extVals.push(
+            typeof req.body.previousFundingHistory === 'string'
+              ? req.body.previousFundingHistory
+              : JSON.stringify(req.body.previousFundingHistory || [])
+          );
+        }
+        if (req.body.yearlyTimeline !== undefined) {
+          extSets.push('yearlyTimeline = ?');
+          extVals.push(
+            typeof req.body.yearlyTimeline === 'string'
+              ? req.body.yearlyTimeline
+              : JSON.stringify(req.body.yearlyTimeline || [])
+          );
+        }
+        if (req.body.videos !== undefined) {
+          extSets.push('videos = ?');
+          extVals.push(
+            typeof req.body.videos === 'string'
+              ? req.body.videos
+              : JSON.stringify(req.body.videos || [])
+          );
+        }
+        if (req.body.verificationClassification !== undefined) {
+          extSets.push('verificationClassification = ?');
+          extVals.push(
+            typeof req.body.verificationClassification === 'string'
+              ? req.body.verificationClassification
+              : JSON.stringify(req.body.verificationClassification || {})
+          );
+        }
+        if (extSets.length > 0) {
+          await prisma.$executeRawUnsafe(
+            `UPDATE diw_startup_listings SET ${extSets.join(', ')} WHERE id = ?`,
+            ...extVals,
             id
           );
         }

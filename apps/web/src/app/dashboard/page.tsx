@@ -201,10 +201,20 @@ interface StartupInvestmentItem {
   settlementReference?: string | null;
   profitLossUsd?: number;
   lockInMonths?: number;
+  commitmentPeriodMonths?: number;
   lockInEnd?: string | null;
   expectedMaturityDate?: string | null;
   isLockInEnded?: boolean;
   daysRemaining?: number;
+  earlyExitPermitted?: boolean;
+  earlyExitFeePct?: number;
+  earlyExitConditions?: string | null;
+  exitConditions?: string | null;
+  applicableEarlyExitFee?: number;
+  estimatedNetExitPayout?: number;
+  canRedeemOrEarlyExit?: boolean;
+  termsVersion?: string | null;
+  acknowledgedAt?: string | null;
   notes?: string | null;
   listing: {
     id: string;
@@ -3600,6 +3610,20 @@ function DashboardContent() {
                               <span className="text-slate-500">Expected Maturity / Exit:</span>
                               <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
                                 {matDate ? new Date(matDate).toLocaleDateString() : 'Per Round Schedule'}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">Early-Exit Rule:</span>
+                              <span className={`font-mono font-bold ${inv.earlyExitPermitted ? 'text-amber-600 dark:text-amber-400' : 'text-rose-500'}`}>
+                                {inv.earlyExitPermitted
+                                  ? `Permitted (${inv.earlyExitFeePct ?? 15}% Fee)`
+                                  : `Strict ${lockMonths}m Lock-In`}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">Terms Acknowledged:</span>
+                              <span className="font-mono text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                                {inv.termsVersion || 'AVR-VENTURE-TERMS-v2026.4'}
                               </span>
                             </div>
                             <div className="flex justify-between border-t border-slate-200 dark:border-slate-800 pt-1">

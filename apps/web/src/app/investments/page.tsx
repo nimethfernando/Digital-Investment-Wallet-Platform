@@ -105,6 +105,48 @@ function FormattedMarkdownContent({ content }: { content?: string }) {
   );
 }
 
+interface PreviousFundingRound {
+  roundName: string;
+  fundingYear: string;
+  stage: string;
+  amountRaisedUsd: number;
+  valuationUsd?: number;
+  leadInvestors?: string;
+  useOfFunds?: string;
+  verificationBadge?: string;
+}
+
+interface YearlyTimelineEntry {
+  year: string;
+  headline: string;
+  revenueUsd?: number;
+  fundingRaisedUsd?: number;
+  growthPct?: number;
+  milestones?: string;
+  productLaunches?: string;
+  partnerships?: string;
+  futurePlans?: string;
+  verificationBadge?: string;
+}
+
+interface StartupVideoItem {
+  title: string;
+  category?: string;
+  youtubeUrl: string;
+  description?: string;
+  verificationBadge?: string;
+}
+
+interface SupportingDocItem {
+  title: string;
+  category?: string;
+  year?: string;
+  url: string;
+  uploadedAt?: string;
+  verificationBadge?: string;
+  summary?: string;
+}
+
 interface StartupItem {
   id: string;
   slug: string;
@@ -122,16 +164,24 @@ interface StartupItem {
   fundingTarget: number;
   minInvestment: number;
   verifiedFundsRaised: number;
+  remainingRequirement?: number;
   investorCount: number;
   progressPct: number;
   startDate?: string;
   deadline: string;
   lockInMonths?: number;
+  commitmentPeriodMonths?: number;
   maturityDate?: string;
+  earlyExitPermitted?: boolean;
+  earlyExitFeePct?: number;
+  earlyExitConditions?: string;
+  exitConditions?: string;
+  distributionStructure?: string;
+  termsVersion?: string;
   expectedReturnPct?: number;
   performancePct?: number;
   termsAndNotes?: string;
-  supportingDocuments?: { title: string; url: string; uploadedAt?: string }[];
+  supportingDocuments?: SupportingDocItem[];
   dueDiligenceStatus: string;
   dueDiligenceSummary: string;
   pitchOverview: string;
@@ -142,11 +192,23 @@ interface StartupItem {
   registrationDetails?: string;
   pitchDeckUrl?: string;
   officialLinks?: {
+    website?: string;
     websiteUrl?: string;
+    youtube?: string;
+    linkedin?: string;
     linkedinUrl?: string;
+    twitter?: string;
     twitterUrl?: string;
+    instagram?: string;
+    facebook?: string;
+    appStore?: string;
+    googlePlay?: string;
+    github?: string;
     githubUrl?: string;
+    pressMedia?: string;
+    registryUrl?: string;
     registryVerifyUrl?: string;
+    pitchDeck?: string;
     pitchDeckUrl?: string;
     extraLinks?: { label: string; url: string }[];
   };
@@ -162,9 +224,63 @@ interface StartupItem {
   profitShareFeePct: number;
   useOfFunds?: Record<string, string>;
   milestones?: { title: string; date: string; status: string }[];
-  financialHighlights?: Record<string, string>;
-  founders?: { name: string; role: string; bio: string }[];
+  financialHighlights?: Record<string, string> | string;
+  founders?: { name: string; role: string; bio: string; linkedinUrl?: string; verificationBadge?: string }[];
+  previousFundingHistory?: PreviousFundingRound[];
+  yearlyTimeline?: YearlyTimelineEntry[];
+  videos?: StartupVideoItem[];
+  verificationClassification?: Record<
+    string,
+    { label: string; status: string; notes?: string }
+  >;
 }
+
+const getProvenanceMeta = (code?: string) => {
+  const norm = String(code || 'STARTUP_PROVIDED').toUpperCase();
+  switch (norm) {
+    case 'AVORA_VERIFIED':
+      return {
+        label: 'Avora-Verified Information',
+        shortLabel: 'Avora-Verified',
+        cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+      };
+    case 'THIRD_PARTY_INDEPENDENT':
+      return {
+        label: 'Third-Party / Independent Information',
+        shortLabel: 'Third-Party Audited',
+        cls: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30',
+      };
+    case 'PUBLICLY_AVAILABLE':
+      return {
+        label: 'Publicly Available Information',
+        shortLabel: 'Public Record',
+        cls: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
+      };
+    case 'NOT_INDEPENDENTLY_VERIFIED':
+      return {
+        label: 'Not Independently Verified',
+        shortLabel: 'Unverified Forecast',
+        cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+      };
+    default:
+      return {
+        label: 'Startup-Provided Information',
+        shortLabel: 'Startup-Provided',
+        cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+      };
+  }
+};
+
+const getYouTubeEmbedUrl = (rawUrl?: string): string | null => {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  const regExp = /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,15})/;
+  const match = trimmed.match(regExp);
+  if (match && match[1]) {
+    return `https://www.youtube.com/embed/${match[1]}`;
+  }
+  return null;
+};
 
 export default function InvestmentsMarketplacePage() {
   const router = useRouter();
@@ -192,8 +308,15 @@ export default function InvestmentsMarketplacePage() {
   const [investModalOpen, setInvestModalOpen] = useState<boolean>(false);
   const [investAmount, setInvestAmount] = useState<string>('1000');
   const [investRiskAccepted, setInvestRiskAccepted] = useState<boolean>(false);
+  const [investTermsAccepted, setInvestTermsAccepted] = useState<boolean>(false);
+  const [investLockInAccepted, setInvestLockInAccepted] = useState<boolean>(false);
+  const [investDueDiligenceAccepted, setInvestDueDiligenceAccepted] = useState<boolean>(false);
   const [investLoading, setInvestLoading] = useState<boolean>(false);
   const [investMsg, setInvestMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Commitment Redemption / Early-Exit State
+  const [redeemingCommitmentId, setRedeemingCommitmentId] = useState<string | null>(null);
+  const [redeemFeedback, setRedeemFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const openContactModal = (campaign: StartupItem) => {
     setSelectedCampaign(campaign);
@@ -249,8 +372,21 @@ export default function InvestmentsMarketplacePage() {
   const [founderCountryCode, setFounderCountryCode] = useState<string>('US');
   const [founderCity, setFounderCity] = useState<string>('San Francisco');
   const [founderIndustry, setFounderIndustry] = useState<string>('AI & DeepTech');
+  const [founderStage, setFounderStage] = useState<string>('SEED');
   const [founderTarget, setFounderTarget] = useState<string>('500000');
   const [founderValuation, setFounderValuation] = useState<string>('5000000');
+  const [founderMinInvestment, setFounderMinInvestment] = useState<string>('250');
+  const [founderLockInMonths, setFounderLockInMonths] = useState<string>('24');
+  const [founderEarlyExitPermitted, setFounderEarlyExitPermitted] = useState<boolean>(false);
+  const [founderEarlyExitFeePct, setFounderEarlyExitFeePct] = useState<string>('15');
+  const [founderBusinessModel, setFounderBusinessModel] = useState<string>('');
+  const [founderName, setFounderName] = useState<string>('');
+  const [founderRole, setFounderRole] = useState<string>('CEO & Co-Founder');
+  const [founderWebsiteUrl, setFounderWebsiteUrl] = useState<string>('');
+  const [founderLinkedinUrl, setFounderLinkedinUrl] = useState<string>('');
+  const [founderYoutubeUrl, setFounderYoutubeUrl] = useState<string>('');
+  const [founderPitchDeckUrl, setFounderPitchDeckUrl] = useState<string>('');
+  const [founderPrevRoundSummary, setFounderPrevRoundSummary] = useState<string>('');
   const [founderInstrument, setFounderInstrument] = useState<string>('SAFE');
   const [founderPitch, setFounderPitch] = useState<string>('');
   const [applyLoading, setApplyLoading] = useState<boolean>(false);
@@ -405,6 +541,9 @@ export default function InvestmentsMarketplacePage() {
   const allocationFee = numericInvestAmount * (feeConfig.allocationFeePct / 100);
   const totalRequired = numericInvestAmount + allocationFee;
 
+  const allAcknowledgementsAccepted =
+    investRiskAccepted && investTermsAccepted && investLockInAccepted && investDueDiligenceAccepted;
+
   // Handle Invest Submit
   const handleExecuteInvest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -413,10 +552,10 @@ export default function InvestmentsMarketplacePage() {
       return;
     }
     if (!selectedCampaign) return;
-    if (!investRiskAccepted) {
+    if (!allAcknowledgementsAccepted) {
       setInvestMsg({
         type: 'error',
-        text: 'Please read the Risk Disclosure and tick the acknowledgement checkbox before confirming.',
+        text: 'Please review and tick all mandatory Investor Acknowledgement checkboxes (Terms, Lock-In Period, Information Provenance, and Risk Disclosure) before confirming.',
       });
       return;
     }
@@ -430,6 +569,11 @@ export default function InvestmentsMarketplacePage() {
         grossAmount: numericInvestAmount,
         instrument: selectedCampaign.instrument,
         riskAcknowledged: true,
+        termsAcknowledged: investTermsAccepted,
+        lockInAcknowledged: investLockInAccepted,
+        earlyExitAcknowledged: investLockInAccepted,
+        dueDiligenceAcknowledged: investDueDiligenceAccepted,
+        termsVersion: selectedCampaign.termsVersion || 'AVR-VENTURE-TERMS-v2026.4',
       });
 
       if (res.data?.success) {
@@ -451,6 +595,44 @@ export default function InvestmentsMarketplacePage() {
     }
   };
 
+  // Handle Investor Redemption / Early-Exit Request
+  const handleRedeemCommitment = async (c: any) => {
+    if (!c?.id) return;
+    const isLocked = !c.isLockInEnded;
+    if (isLocked && !c.earlyExitPermitted) {
+      setRedeemFeedback({
+        type: 'error',
+        text: `Redemption Locked: ${c.companyName} (${c.investmentCode}) is under a strict ${
+          c.lockInMonths ?? 12
+        }-month lock-in (${c.daysRemaining ?? 0} days remaining). Early withdrawal is not permitted under the investment terms.`,
+      });
+      return;
+    }
+
+    setRedeemingCommitmentId(c.id);
+    setRedeemFeedback(null);
+    try {
+      const res = await api.post(`/investments/commitments/${c.id}/redeem`, {
+        confirmEarlyExitFee: true,
+      });
+      if (res.data?.success) {
+        setRedeemFeedback({
+          type: 'success',
+          text: res.data.message || 'Redemption processed and credited to your USD wallet.',
+        });
+        loadInvestorDashboard();
+        fetchCampaigns();
+      }
+    } catch (err: any) {
+      setRedeemFeedback({
+        type: 'error',
+        text: extractErrorMessage(err, 'Unable to process redemption at this time.'),
+      });
+    } finally {
+      setRedeemingCommitmentId(null);
+    }
+  };
+
   // Handle Apply for Funding Submit
   const handleApplyFunding = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -463,6 +645,7 @@ export default function InvestmentsMarketplacePage() {
     setApplyMsg(null);
 
     try {
+      const lockM = Math.max(1, parseInt(founderLockInMonths || '24', 10) || 24);
       const res = await api.post('/investments/apply', {
         companyName: founderCompanyName,
         tagline: founderTagline,
@@ -470,12 +653,59 @@ export default function InvestmentsMarketplacePage() {
         countryCode: founderCountryCode,
         city: founderCity,
         industry: founderIndustry,
-        stage: 'SEED',
+        stage: founderStage || 'SEED',
         instrument: founderInstrument,
         valuation: parseFloat(founderValuation) || 0,
         fundingTarget: parseFloat(founderTarget) || 0,
-        minInvestment: 250,
+        minInvestment: parseFloat(founderMinInvestment) || 250,
+        lockInMonths: lockM,
+        commitmentPeriodMonths: lockM,
+        earlyExitPermitted: founderEarlyExitPermitted,
+        earlyExitFeePct: parseFloat(founderEarlyExitFeePct) || 15,
+        businessModel: founderBusinessModel || undefined,
         pitchOverview: founderPitch,
+        pitchDeckUrl: founderPitchDeckUrl || undefined,
+        founders: founderName
+          ? [
+              {
+                name: founderName,
+                role: founderRole || 'CEO & Co-Founder',
+                bio: `Founder of ${founderCompanyName}`,
+                linkedinUrl: founderLinkedinUrl || undefined,
+                verificationBadge: 'STARTUP_PROVIDED',
+              },
+            ]
+          : undefined,
+        officialLinks: {
+          website: founderWebsiteUrl || undefined,
+          linkedin: founderLinkedinUrl || undefined,
+          youtube: founderYoutubeUrl || undefined,
+          pitchDeck: founderPitchDeckUrl || undefined,
+        },
+        videos: founderYoutubeUrl
+          ? [
+              {
+                title: `${founderCompanyName} — Founder & Product Presentation`,
+                category: 'FOUNDER_MESSAGE',
+                youtubeUrl: founderYoutubeUrl,
+                description: founderTagline,
+                verificationBadge: 'STARTUP_PROVIDED',
+              },
+            ]
+          : undefined,
+        previousFundingHistory: founderPrevRoundSummary
+          ? [
+              {
+                roundName: 'Prior Fundraising Round',
+                fundingYear: '2025',
+                stage: 'PRE_SEED',
+                amountRaisedUsd: 0,
+                leadInvestors: 'Founder-Reported Prior Round',
+                useOfFunds: founderPrevRoundSummary,
+                verificationBadge: 'STARTUP_PROVIDED',
+              },
+            ]
+          : undefined,
       });
 
       if (res.data?.success) {
@@ -828,14 +1058,14 @@ export default function InvestmentsMarketplacePage() {
                 </span>
               </button>
 
-              {/* Progress Bar & Amount Raised */}
+              {/* Progress Bar & Amount Raised / Remaining Requirement */}
               <div className="space-y-1.5 pt-1">
                 <div className="flex justify-between items-baseline text-xs">
                   <span className="font-mono text-base font-black text-emerald-600 dark:text-emerald-400">
-                    ${c.verifiedFundsRaised?.toLocaleString()} USD
+                    ${c.verifiedFundsRaised?.toLocaleString()} USD Raised
                   </span>
                   <span className="text-slate-500 font-mono text-[11px]">
-                    target: ${c.fundingTarget?.toLocaleString()} ({c.progressPct}%)
+                    Target: ${c.fundingTarget?.toLocaleString()} ({c.progressPct}%)
                   </span>
                 </div>
 
@@ -845,10 +1075,21 @@ export default function InvestmentsMarketplacePage() {
                     style={{ width: `${Math.min(100, c.progressPct)}%` }}
                   />
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+                  <span>
+                    Stage: <strong className="text-slate-800 dark:text-slate-200">{c.stage?.replace('_', ' ')}</strong>
+                  </span>
+                  <span>
+                    Remaining Allocation:{' '}
+                    <strong className="font-mono text-indigo-600 dark:text-indigo-400">
+                      ${Math.max(0, Number(c.remainingRequirement ?? (c.fundingTarget - c.verifiedFundsRaised))).toLocaleString()} USD
+                    </strong>
+                  </span>
+                </div>
               </div>
 
-              {/* Metric Grid (StartEngine Benchmark) */}
-              <div className="grid grid-cols-4 gap-2 text-center text-xs pt-1">
+              {/* Metric Grid (StartEngine Benchmark + Lock-In & Early-Exit Policy) */}
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center text-xs pt-1">
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
                   <span className="text-[10px] text-slate-400 block font-semibold">Valuation</span>
                   <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
@@ -864,13 +1105,23 @@ export default function InvestmentsMarketplacePage() {
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 block font-semibold">Investors</span>
-                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                    {c.investorCount}
+                  <span className="text-[10px] text-slate-400 block font-semibold">Lock-In</span>
+                  <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                    {c.lockInMonths ?? 12}m
+                    {(c.lockInMonths ?? 12) >= 12 && (c.lockInMonths ?? 12) % 12 === 0
+                      ? ` (${(c.lockInMonths ?? 12) / 12}yr)`
+                      : ''}
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
+                  <span className="text-[10px] text-slate-400 block font-semibold">Early Exit</span>
+                  <span className={`font-mono font-bold text-[11px] ${c.earlyExitPermitted ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                    {c.earlyExitPermitted ? `${c.earlyExitFeePct ?? 15}% Fee` : 'Locked'}
+                  </span>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 col-span-3 sm:col-span-1">
                   <span className="text-[10px] text-slate-400 block font-semibold">Instrument</span>
                   <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
                     {c.instrument}
@@ -878,23 +1129,45 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
+              {/* Business Model, Founders & Risk Transparency Strip */}
+              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-1.5 text-[11px]">
+                {c.businessModel && (
+                  <div className="text-slate-600 dark:text-slate-300 line-clamp-1">
+                    <strong className="text-slate-900 dark:text-white">Business Model:</strong> {c.businessModel}
+                  </div>
+                )}
+                {Array.isArray(c.founders) && c.founders.length > 0 && (
+                  <div className="text-slate-600 dark:text-slate-300 line-clamp-1">
+                    <strong className="text-slate-900 dark:text-white">Founders:</strong>{' '}
+                    {c.founders.map((f) => `${f.name} (${f.role.split('&')[0].trim()})`).join(' • ')}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[10px]">
+                  <span className="text-amber-700 dark:text-amber-300 font-semibold">
+                    {Array.isArray(c.previousFundingHistory) ? `${c.previousFundingHistory.length} Prior Round(s)` : 'Verified Cap Table'} •{' '}
+                    {Array.isArray(c.supportingDocuments) ? `${c.supportingDocuments.length} Data Room Docs` : 'Data Room Ready'}
+                  </span>
+                  <span className="text-rose-600 dark:text-rose-400 font-bold">
+                    Capital at Risk • Returns Not Guaranteed
+                  </span>
+                </div>
+              </div>
+
               {/* Pitch Snippet */}
               <div className="space-y-1.5">
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-4">
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
                   {stripMarkdownText(c.pitchOverview)}
                 </p>
-                {c.pitchOverview && c.pitchOverview.length > 180 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedCampaign(c);
-                      setDetailsModalOpen(true);
-                    }}
-                    className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
-                  >
-                    Read Full Overview ({c.pitchOverview.length} chars) →
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCampaign(c);
+                    setDetailsModalOpen(true);
+                  }}
+                  className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                >
+                  Open Complete 360° Investment Dossier (Funding History, Yearly Timeline, Docs &amp; Videos) →
+                </button>
               </div>
             </div>
 
@@ -904,8 +1177,11 @@ export default function InvestmentsMarketplacePage() {
                 <button
                   onClick={() => {
                     setSelectedCampaign(c);
-                    setInvestAmount(Math.max(1000, c.minInvestment));
+                    setInvestAmount(String(Math.max(1000, c.minInvestment)));
                     setInvestRiskAccepted(false);
+                    setInvestTermsAccepted(false);
+                    setInvestLockInAccepted(false);
+                    setInvestDueDiligenceAccepted(false);
                     setInvestMsg(null);
                     setInvestModalOpen(true);
                   }}
@@ -1012,12 +1288,62 @@ export default function InvestmentsMarketplacePage() {
 
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-6 text-xs">
-              {/* 1. Valuation, Progress & Deal Summary */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm sm:text-base">
-                    ${Number(selectedCampaign.verifiedFundsRaised || 0).toLocaleString()} USD Raised
+              {/* 0. Information Verification Provenance Classification Legend */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-black uppercase tracking-wider text-[10px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Information Provenance &amp; Verification Transparency Standard</span>
                   </span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    Terms Version: {selectedCampaign.termsVersion || 'AVR-VENTURE-TERMS-v2026.4'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[10px]">
+                  {[
+                    'AVORA_VERIFIED',
+                    'THIRD_PARTY_INDEPENDENT',
+                    'STARTUP_PROVIDED',
+                    'PUBLICLY_AVAILABLE',
+                    'NOT_INDEPENDENTLY_VERIFIED',
+                  ].map((code) => {
+                    const meta = getProvenanceMeta(code);
+                    return (
+                      <span
+                        key={code}
+                        className={`px-2 py-0.5 rounded-full font-bold border ${meta.cls}`}
+                      >
+                        {meta.label}
+                      </span>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  Avora Bank never presents startup-provided projections, valuations, or commercial claims as independently verified unless explicitly tagged{' '}
+                  <strong>Avora-Verified Information</strong> or <strong>Third-Party / Independent Information</strong>.
+                </p>
+              </div>
+
+              {/* 1. Valuation, Progress, Remaining Requirement & Deal Summary */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm sm:text-base">
+                      ${Number(selectedCampaign.verifiedFundsRaised || 0).toLocaleString()} USD Raised
+                    </span>
+                    <span className="ml-2 text-[11px] font-mono text-indigo-600 dark:text-indigo-400 font-bold">
+                      (Remaining Requirement: $
+                      {Math.max(
+                        0,
+                        Number(
+                          selectedCampaign.remainingRequirement ??
+                            Number(selectedCampaign.fundingTarget || 0) -
+                              Number(selectedCampaign.verifiedFundsRaised || 0)
+                        )
+                      ).toLocaleString()}{' '}
+                      USD)
+                    </span>
+                  </div>
                   <span className="text-slate-500 font-mono">
                     Target: ${Number(selectedCampaign.fundingTarget || 0).toLocaleString()} USD ({selectedCampaign.progressPct}%)
                   </span>
@@ -1029,7 +1355,7 @@ export default function InvestmentsMarketplacePage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center pt-1">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center pt-1">
                   <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Post-Money Valuation</span>
                     <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
@@ -1043,12 +1369,18 @@ export default function InvestmentsMarketplacePage() {
                     </span>
                   </div>
                   <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10px] text-slate-400 block">Current Round / Stage</span>
+                    <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
+                      {selectedCampaign.stage?.replace('_', ' ')}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Participating Investors</span>
                     <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
                       {selectedCampaign.investorCount?.toLocaleString()}
                     </span>
                   </div>
-                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 col-span-2 sm:col-span-1">
                     <span className="text-[10px] text-slate-400 block">Security / Instrument</span>
                     <span className="text-sm font-black font-mono text-indigo-600 dark:text-indigo-400">
                       {selectedCampaign.instrument}
@@ -1057,15 +1389,20 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
-              {/* 2. Company Details, Business Thesis & Market */}
+              {/* 2. Company Details, Business Model & Founders */}
               <div className="space-y-3">
-                <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>Company Overview &amp; Investment Thesis</span>
-                </h4>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Startup Profile, Business Model &amp; Founding Leadership</span>
+                  </h4>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('STARTUP_PROVIDED').cls}`}>
+                    Startup-Provided Information
+                  </span>
+                </div>
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
                   <div>
-                    <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1.5">Business Summary</span>
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1.5">Business Summary &amp; Overview</span>
                     <FormattedMarkdownContent content={selectedCampaign.pitchOverview} />
                   </div>
 
@@ -1103,34 +1440,82 @@ export default function InvestmentsMarketplacePage() {
                       )}
                     </div>
                   )}
+
+                  {Array.isArray(selectedCampaign.founders) && selectedCampaign.founders.length > 0 && (
+                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                      <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                        Founders &amp; Executive Team
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {selectedCampaign.founders.map((f, idx) => {
+                          const fProv = getProvenanceMeta(f.verificationBadge || 'AVORA_VERIFIED');
+                          return (
+                            <div
+                              key={idx}
+                              className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-slate-900 dark:text-white text-xs">{f.name}</span>
+                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${fProv.cls}`}>
+                                  {fProv.shortLabel}
+                                </span>
+                              </div>
+                              <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">{f.role}</div>
+                              {f.bio && <p className="text-[11px] text-slate-500 leading-snug">{f.bio}</p>}
+                              {f.linkedinUrl && (
+                                <a
+                                  href={f.linkedinUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline pt-0.5"
+                                >
+                                  <ExternalLink className="w-2.5 h-2.5" />
+                                  <span>Founder LinkedIn</span>
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* 3. Lock-In Period, Expected Returns, Schedule & Fee Structure */}
+              {/* 3. Investment Terms, Commitment & Lock-In Period, Early-Exit Conditions & Return Structure */}
               <div className="space-y-3">
-                <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Investment Terms, Lock-In Period &amp; Expected Returns</span>
-                </h4>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Investment Terms, Commitment &amp; Lock-In Governance, and Early-Exit Rules</span>
+                  </h4>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('AVORA_VERIFIED').cls}`}>
+                    Avora-Verified Terms
+                  </span>
+                </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                    <span className="text-[10px] text-slate-400 block">Commitment Period</span>
+                    <span className="font-black font-mono text-slate-900 dark:text-white">
+                      {selectedCampaign.commitmentPeriodMonths ?? selectedCampaign.lockInMonths ?? 12} Months
+                    </span>
+                  </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Lock-In Period</span>
                     <span className="font-black font-mono text-amber-600 dark:text-amber-400">
                       {selectedCampaign.lockInMonths ?? 12} Months
+                      {(selectedCampaign.lockInMonths ?? 12) >= 12 && (selectedCampaign.lockInMonths ?? 12) % 12 === 0
+                        ? ` (${(selectedCampaign.lockInMonths ?? 12) / 12} Yr)`
+                        : ''}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Expected Return</span>
-                    <span className="font-black font-mono text-emerald-600 dark:text-emerald-400">
-                      {Number(selectedCampaign.expectedReturnPct || 0)}%
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Live Performance</span>
-                    <span className={`font-black font-mono ${Number(selectedCampaign.performancePct || 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                      {Number(selectedCampaign.performancePct || 0) >= 0 ? '+' : ''}
-                      {Number(selectedCampaign.performancePct || 0).toFixed(1)}%
+                    <span className="text-[10px] text-slate-400 block">Early-Exit Policy</span>
+                    <span className={`font-black font-mono ${selectedCampaign.earlyExitPermitted ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                      {selectedCampaign.earlyExitPermitted
+                        ? `Permitted (${selectedCampaign.earlyExitFeePct ?? 15}% Fee)`
+                        : 'Not Permitted'}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
@@ -1146,55 +1531,242 @@ export default function InvestmentsMarketplacePage() {
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Est. Maturity / Exit</span>
+                    <span className="text-[10px] text-slate-400 block">Exit / Maturity Date</span>
                     <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
-                      {selectedCampaign.maturityDate ? new Date(selectedCampaign.maturityDate).toLocaleDateString() : `${selectedCampaign.lockInMonths ?? 12}m lock`}
+                      {selectedCampaign.maturityDate
+                        ? new Date(selectedCampaign.maturityDate).toLocaleDateString()
+                        : `${selectedCampaign.lockInMonths ?? 12}m from entry`}
                     </span>
                   </div>
                 </div>
 
-                {/* Transparent Fee & Custody Structure */}
-                <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-500/30 space-y-2">
+                {/* Transparent Fee, Exit Conditions & Distribution Structure */}
+                <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-500/30 space-y-3">
                   <div className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                     <Percent className="w-3.5 h-3.5" />
-                    <span>Fee Structure, Nominee Custody &amp; Terms</span>
+                    <span>Fee Schedule, Lock-In Enforcement &amp; Exit Distribution Structure</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                    <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-amber-200/70 dark:border-amber-900">
+                    <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-amber-200/70 dark:border-amber-900">
                       <span className="text-slate-500 block">Entry Allocation Fee</span>
                       <strong className="text-slate-900 dark:text-white font-mono">
                         {Number(selectedCampaign.allocationFeePct ?? feeConfig.allocationFeePct)}%
                       </strong>
                       <span className="block text-[10px] text-slate-500">Added on top of net principal</span>
                     </div>
-                    <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-amber-200/70 dark:border-amber-900">
+                    <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-amber-200/70 dark:border-amber-900">
                       <span className="text-slate-500 block">Realized Exit Profit-Share</span>
                       <strong className="text-emerald-600 dark:text-emerald-400 font-mono">
                         {Number(selectedCampaign.profitShareFeePct ?? feeConfig.profitSharePct)}% on net gain only
                       </strong>
-                      <span className="block text-[10px] text-slate-500">Principal returns 100% fee-free</span>
+                      <span className="block text-[10px] text-slate-500">Principal returns 100% fee-free at maturity</span>
                     </div>
-                    <div className="p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-amber-200/70 dark:border-amber-900">
-                      <span className="text-slate-500 block">Withdrawal Availability</span>
-                      <strong className="text-amber-700 dark:text-amber-300">Locked During Tenure</strong>
-                      <span className="block text-[10px] text-slate-500">Unlocks after lock-in &amp; exit proceeds</span>
+                    <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-amber-200/70 dark:border-amber-900">
+                      <span className="text-slate-500 block">Early Withdrawal Rule</span>
+                      <strong className={selectedCampaign.earlyExitPermitted ? 'text-amber-700 dark:text-amber-300' : 'text-rose-600 dark:text-rose-400'}>
+                        {selectedCampaign.earlyExitPermitted
+                          ? `Permitted (${selectedCampaign.earlyExitFeePct ?? 15}% Early-Exit Fee)`
+                          : `Strictly Locked (${selectedCampaign.lockInMonths ?? 12} Months)`}
+                      </strong>
+                      <span className="block text-[10px] text-slate-500">Enforced automatically by backend ledger</span>
                     </div>
                   </div>
-                  {selectedCampaign.termsAndNotes && (
-                    <div className="pt-1 text-xs">
-                      <FormattedMarkdownContent content={selectedCampaign.termsAndNotes} />
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] pt-1">
+                    <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                      <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Exit Conditions</strong>
+                      <span className="text-slate-700 dark:text-slate-300">
+                        {selectedCampaign.exitConditions ||
+                          `Exit liquidity occurs at round maturity (${selectedCampaign.lockInMonths ?? 12} months) or upon a qualified M&A / institutional buyout.`}
+                      </span>
                     </div>
-                  )}
+                    <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                      <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Early Withdrawal Conditions</strong>
+                      <span className="text-slate-700 dark:text-slate-300">
+                        {selectedCampaign.earlyExitConditions ||
+                          (selectedCampaign.earlyExitPermitted
+                            ? `Early exit prior to maturity incurs an automatic ${selectedCampaign.earlyExitFeePct ?? 15}% liquidity adjustment fee deducted by the backend.`
+                            : `Locked for ${selectedCampaign.lockInMonths ?? 12} months. Accidental or premature redemption is blocked at the API level.`)}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                      <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Distribution / Return Structure</strong>
+                      <span className="text-slate-700 dark:text-slate-300">
+                        {selectedCampaign.distributionStructure ||
+                          'Pro-rata USD wallet distribution upon dividend declaration or exit settlement.'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* 4. Use of Funds & Financial Highlights */}
+              {/* 4. Previous Fundraising History & Current Funding Target Breakdown */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
+                    <Coins className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Previous Fundraising History &amp; Capitalization Track Record</span>
+                  </h4>
+                  <span className="text-[10px] font-mono text-slate-500">
+                    Current Target: ${Number(selectedCampaign.fundingTarget || 0).toLocaleString()} • Remaining: $
+                    {Math.max(
+                      0,
+                      Number(
+                        selectedCampaign.remainingRequirement ??
+                          Number(selectedCampaign.fundingTarget || 0) -
+                            Number(selectedCampaign.verifiedFundsRaised || 0)
+                      )
+                    ).toLocaleString()}
+                  </span>
+                </div>
+
+                {Array.isArray(selectedCampaign.previousFundingHistory) &&
+                selectedCampaign.previousFundingHistory.length > 0 ? (
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                    <table className="w-full text-left border-collapse text-[11px]">
+                      <thead>
+                        <tr className="bg-slate-100 dark:bg-slate-950 text-slate-500 uppercase text-[10px]">
+                          <th className="p-2.5 font-bold">Round / Stage</th>
+                          <th className="p-2.5 font-bold">Year</th>
+                          <th className="p-2.5 font-bold">Amount Raised</th>
+                          <th className="p-2.5 font-bold">Valuation</th>
+                          <th className="p-2.5 font-bold">Lead Investors &amp; Use of Funds</th>
+                          <th className="p-2.5 font-bold text-right">Provenance</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                        {selectedCampaign.previousFundingHistory.map((r, idx) => {
+                          const pMeta = getProvenanceMeta(r.verificationBadge);
+                          return (
+                            <tr key={idx}>
+                              <td className="p-2.5 font-bold text-slate-900 dark:text-white">
+                                {r.roundName}
+                                <span className="block text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
+                                  {r.stage}
+                                </span>
+                              </td>
+                              <td className="p-2.5 font-mono text-slate-600 dark:text-slate-300">{r.fundingYear}</td>
+                              <td className="p-2.5 font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                ${Number(r.amountRaisedUsd || 0).toLocaleString()}
+                              </td>
+                              <td className="p-2.5 font-mono text-slate-700 dark:text-slate-300">
+                                {r.valuationUsd ? `$${Number(r.valuationUsd).toLocaleString()}` : 'Not Disclosed'}
+                              </td>
+                              <td className="p-2.5 text-slate-600 dark:text-slate-300">
+                                {r.leadInvestors && (
+                                  <div className="font-semibold text-slate-800 dark:text-slate-200">
+                                    {r.leadInvestors}
+                                  </div>
+                                )}
+                                {r.useOfFunds && <div className="text-[10px] text-slate-500">{r.useOfFunds}</div>}
+                              </td>
+                              <td className="p-2.5 text-right">
+                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${pMeta.cls}`}>
+                                  {pMeta.shortLabel}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-500">
+                    This is the company&apos;s inaugural institutional round on Avora Venture Desk.
+                  </div>
+                )}
+              </div>
+
+              {/* 5. Year-by-Year Financial & Milestone Timeline (2024 -> 2025 -> 2026) */}
+              {Array.isArray(selectedCampaign.yearlyTimeline) && selectedCampaign.yearlyTimeline.length > 0 && (
+                <div className="space-y-2.5">
+                  <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
+                    <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Year-by-Year Revenue, Funding, Growth &amp; Milestones Timeline</span>
+                  </h4>
+                  <div className="space-y-2.5">
+                    {selectedCampaign.yearlyTimeline.map((yt, idx) => {
+                      const yMeta = getProvenanceMeta(yt.verificationBadge);
+                      return (
+                        <div
+                          key={idx}
+                          className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white font-mono font-black text-xs">
+                                {yt.year}
+                              </span>
+                              <span className="font-bold text-slate-900 dark:text-white text-xs">
+                                {yt.headline}
+                              </span>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${yMeta.cls}`}>
+                              {yMeta.label}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-[11px] pt-1">
+                            <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                              <span className="text-[10px] text-slate-400 block">Annual Revenue / Turnover</span>
+                              <strong className="font-mono text-slate-900 dark:text-white">
+                                {yt.revenueUsd !== undefined ? `$${Number(yt.revenueUsd).toLocaleString()} USD` : '—'}
+                              </strong>
+                            </div>
+                            <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                              <span className="text-[10px] text-slate-400 block">Funding Raised in Year</span>
+                              <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                                {yt.fundingRaisedUsd !== undefined
+                                  ? `$${Number(yt.fundingRaisedUsd).toLocaleString()} USD`
+                                  : '—'}
+                              </strong>
+                            </div>
+                            <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                              <span className="text-[10px] text-slate-400 block">YoY Growth Rate</span>
+                              <strong className="font-mono text-indigo-600 dark:text-indigo-400">
+                                {yt.growthPct !== undefined ? `+${yt.growthPct}% YoY` : '—'}
+                              </strong>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-600 dark:text-slate-300 pt-1">
+                            {yt.milestones && (
+                              <div>
+                                <strong className="text-slate-900 dark:text-white">Major Milestones:</strong>{' '}
+                                {yt.milestones}
+                              </div>
+                            )}
+                            {yt.productLaunches && (
+                              <div>
+                                <strong className="text-slate-900 dark:text-white">Product Launches:</strong>{' '}
+                                {yt.productLaunches}
+                              </div>
+                            )}
+                            {yt.partnerships && (
+                              <div>
+                                <strong className="text-slate-900 dark:text-white">Key Partnerships:</strong>{' '}
+                                {yt.partnerships}
+                              </div>
+                            )}
+                            {yt.futurePlans && (
+                              <div>
+                                <strong className="text-slate-900 dark:text-white">Forward Plans:</strong>{' '}
+                                {yt.futurePlans}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 6. Use of Funds & Financial Highlights */}
               {(selectedCampaign.useOfFunds || selectedCampaign.financialHighlights) && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   {selectedCampaign.useOfFunds && Object.keys(selectedCampaign.useOfFunds).length > 0 && (
                     <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
                       <h4 className="font-bold text-slate-900 dark:text-white text-[11px] uppercase tracking-wider">
-                        Use of Proceeds
+                        Use of Proceeds (Current Round)
                       </h4>
                       <div className="space-y-1">
                         {Object.entries(selectedCampaign.useOfFunds).map(([k, v]) => (
@@ -1231,73 +1803,164 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               )}
 
-              {/* 5. Milestones & Founders */}
-              {Array.isArray(selectedCampaign.milestones) && selectedCampaign.milestones.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px]">
-                    Verified Roadmap Milestones
+              {/* 7. Supporting Documents Data Room (Titled Financial Reports, Pitch Decks, Business Plans) */}
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-black text-slate-900 dark:text-white flex items-center gap-1.5 text-[11px] uppercase tracking-wider">
+                    <FileText className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>Investor Data Room &amp; Supporting Documents</span>
                   </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {selectedCampaign.milestones.map((m, idx) => (
-                      <div
-                        key={idx}
-                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2"
-                      >
-                        <div>
-                          <div className="font-bold text-slate-900 dark:text-white text-[11px]">{m.title}</div>
-                          <div className="text-[10px] text-slate-400">{m.date}</div>
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                          {m.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  <span className="text-[10px] text-slate-400">
+                    Click any permitted document to view or download
+                  </span>
                 </div>
-              )}
-
-              {Array.isArray(selectedCampaign.founders) && selectedCampaign.founders.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px]">
-                    Leadership &amp; Founding Team
-                  </h4>
+                {Array.isArray(selectedCampaign.supportingDocuments) &&
+                selectedCampaign.supportingDocuments.length > 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {selectedCampaign.founders.map((f, idx) => (
-                      <div
-                        key={idx}
-                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1"
-                      >
-                        <div className="font-bold text-slate-900 dark:text-white text-xs">{f.name}</div>
-                        <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">{f.role}</div>
-                        {f.bio && <p className="text-[11px] text-slate-500 leading-snug">{f.bio}</p>}
-                      </div>
-                    ))}
+                    {selectedCampaign.supportingDocuments.map((doc, idx) => {
+                      const dMeta = getProvenanceMeta(doc.verificationBadge);
+                      return (
+                        <div
+                          key={idx}
+                          className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-2"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
+                                <FileText className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                <span>{doc.title}</span>
+                              </span>
+                              {doc.year && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                  {doc.year}
+                                </span>
+                              )}
+                            </div>
+                            {doc.summary && (
+                              <p className="text-[10px] text-slate-500 leading-snug">{doc.summary}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${dMeta.cls}`}>
+                              {dMeta.shortLabel}
+                            </span>
+                            <a
+                              href={resolveMediaUrl(doc.url)}
+                              target="_blank"
+                              rel="noreferrer"
+                              download={doc.title}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition-colors"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>View / Download</span>
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    Subscription agreement &amp; nominee allocation certificate are generated automatically in your dashboard upon commitment confirmation.
+                  </p>
+                )}
+              </div>
+
+              {/* 8. Dedicated Videos & Embedded YouTube Previews Section */}
+              {Array.isArray(selectedCampaign.videos) && selectedCampaign.videos.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Founder Messages, Product Demos &amp; Video Presentations</span>
+                    </h4>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('STARTUP_PROVIDED').cls}`}>
+                      Startup-Provided Media
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {selectedCampaign.videos.map((vid, idx) => {
+                      const embedUrl = getYouTubeEmbedUrl(vid.youtubeUrl);
+                      return (
+                        <div
+                          key={idx}
+                          className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="font-bold text-slate-900 dark:text-white text-xs block">
+                                {vid.title}
+                              </span>
+                              {vid.category && (
+                                <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase">
+                                  {vid.category.replace(/_/g, ' ')}
+                                </span>
+                              )}
+                            </div>
+                            <a
+                              href={vid.youtubeUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>Open YouTube</span>
+                            </a>
+                          </div>
+                          {embedUrl && (
+                            <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-900 border border-slate-800">
+                              <iframe
+                                src={embedUrl}
+                                title={vid.title}
+                                className="w-full h-full"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                allowFullScreen
+                              />
+                            </div>
+                          )}
+                          {vid.description && (
+                            <p className="text-[11px] text-slate-500 leading-snug">{vid.description}</p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {/* 6. Company Registration, Official Links & Supporting Documents */}
+              {/* 9. Official External Links (Website, YouTube, LinkedIn, X/Twitter, Instagram, Facebook, App Store/Play, GitHub, Press) */}
               {(() => {
                 const links = selectedCampaign.officialLinks || {};
                 const pillLinks = [
-                  links.websiteUrl ? { label: 'Official Website', url: links.websiteUrl } : null,
-                  links.linkedinUrl ? { label: 'LinkedIn Profile', url: links.linkedinUrl } : null,
-                  links.twitterUrl ? { label: 'X / Twitter', url: links.twitterUrl } : null,
-                  links.registryVerifyUrl ? { label: 'Corporate Registry Filing', url: links.registryVerifyUrl } : null,
-                  links.githubUrl ? { label: 'GitHub / Product', url: links.githubUrl } : null,
-                  (links.pitchDeckUrl || selectedCampaign.pitchDeckUrl)
-                    ? { label: 'Pitch Deck / Data Room', url: (links.pitchDeckUrl || selectedCampaign.pitchDeckUrl)! }
+                  (links.website || links.websiteUrl) ? { label: 'Website', url: (links.website || links.websiteUrl)! } : null,
+                  links.youtube ? { label: 'YouTube Channel', url: links.youtube } : null,
+                  (links.linkedin || links.linkedinUrl) ? { label: 'LinkedIn', url: (links.linkedin || links.linkedinUrl)! } : null,
+                  (links.twitter || links.twitterUrl) ? { label: 'X / Twitter', url: (links.twitter || links.twitterUrl)! } : null,
+                  links.instagram ? { label: 'Instagram', url: links.instagram } : null,
+                  links.facebook ? { label: 'Facebook', url: links.facebook } : null,
+                  links.appStore ? { label: 'App Store', url: links.appStore } : null,
+                  links.googlePlay ? { label: 'Google Play', url: links.googlePlay } : null,
+                  (links.github || links.githubUrl) ? { label: 'GitHub', url: (links.github || links.githubUrl)! } : null,
+                  links.pressMedia ? { label: 'Press & Media', url: links.pressMedia } : null,
+                  (links.registryUrl || links.registryVerifyUrl)
+                    ? { label: 'Corporate Registry', url: (links.registryUrl || links.registryVerifyUrl)! }
+                    : null,
+                  (links.pitchDeck || links.pitchDeckUrl || selectedCampaign.pitchDeckUrl)
+                    ? { label: 'Investor Presentation', url: (links.pitchDeck || links.pitchDeckUrl || selectedCampaign.pitchDeckUrl)! }
                     : null,
                   ...(Array.isArray(links.extraLinks) ? links.extraLinks : []),
                 ].filter((x): x is { label: string; url: string } => Boolean(x && x.url));
 
-                if (!selectedCampaign.registrationDetails && pillLinks.length === 0) return null;
-
                 return (
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
-                    <div className="font-black text-slate-900 dark:text-white flex items-center gap-1.5 text-[11px] uppercase tracking-wider">
-                      <Globe className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>Independent Company Verification, Registration &amp; Official Links</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-black text-slate-900 dark:text-white flex items-center gap-1.5 text-[11px] uppercase tracking-wider">
+                        <Globe className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>Official Public Profiles, External Links &amp; Corporate Registration</span>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('PUBLICLY_AVAILABLE').cls}`}>
+                        Publicly Available Information
+                      </span>
                     </div>
                     {selectedCampaign.registrationDetails && (
                       <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300 whitespace-pre-line">
@@ -1312,7 +1975,7 @@ export default function InvestmentsMarketplacePage() {
                         {pillLinks.map((lnk, i) => (
                           <a
                             key={i}
-                            href={lnk.url.startsWith('http') ? lnk.url : `https://${lnk.url}`}
+                            href={lnk.url.startsWith('http') || lnk.url.startsWith('/') ? lnk.url : `https://${lnk.url}`}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-600 transition-colors"
@@ -1327,72 +1990,70 @@ export default function InvestmentsMarketplacePage() {
                 );
               })()}
 
-              {/* 7. Due Diligence & Supporting Documents */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-500/30 space-y-1.5">
-                  <div className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>Avora Due Diligence Verification</span>
-                  </div>
-                  <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                    {selectedCampaign.dueDiligenceSummary ||
-                      'Corporate registry, cap table structure, KYC/KYB founder background verification, and nominee custody checks completed by Avora Compliance Desk.'}
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
-                  <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Official Supporting Documents</span>
-                  </h4>
-                  {Array.isArray(selectedCampaign.supportingDocuments) && selectedCampaign.supportingDocuments.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {selectedCampaign.supportingDocuments.map((doc, idx) => (
-                        <a
-                          key={idx}
-                          href={resolveMediaUrl(doc.url)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-600 transition-colors"
-                        >
-                          <FileText className="w-3.5 h-3.5 text-emerald-500" />
-                          <span>{doc.title}</span>
-                        </a>
-                      ))}
+              {/* 10. Information Verification Matrix (What Has Been Verified vs Startup-Provided) */}
+              {selectedCampaign.verificationClassification &&
+                Object.keys(selectedCampaign.verificationClassification).length > 0 && (
+                  <div className="p-4 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-500/30 space-y-2.5">
+                    <div className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>Due-Diligence &amp; Verification Provenance Breakdown</span>
                     </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-500 leading-relaxed">
-                      Subscription agreement &amp; nominee allocation certificate are generated automatically in your dashboard upon commitment confirmation.
-                    </p>
-                  )}
-                </div>
-              </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {Object.entries(selectedCampaign.verificationClassification).map(([key, item]) => {
+                        const vMeta = getProvenanceMeta(item.status);
+                        return (
+                          <div
+                            key={key}
+                            className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 space-y-1"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="font-bold text-slate-900 dark:text-white text-[11px]">
+                                {item.label}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${vMeta.cls}`}>
+                                {vMeta.shortLabel}
+                              </span>
+                            </div>
+                            {item.notes && (
+                              <p className="text-[10px] text-slate-500 leading-snug">{item.notes}</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
-              {/* 7. Key Investment Risks Disclosure */}
-              <div className="p-4 rounded-2xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-500/30 space-y-1.5">
+              {/* 11. Key Investment Risks Disclosure */}
+              <div className="p-4 rounded-2xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-500/30 space-y-2">
                 <div className="font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>Key Risk Disclosures (Please Read Carefully Before Investing)</span>
+                  <span>Mandatory Risk &amp; Non-Guaranteed Return Disclosure</span>
                 </div>
-                {selectedCampaign.riskFactors ? (
-                  <p className="text-[11px] text-rose-900 dark:text-rose-200 leading-relaxed whitespace-pre-line">
+                <p className="text-[11px] font-bold text-rose-900 dark:text-rose-200">
+                  Startup investments are NOT guaranteed or risk-free. Investors may lose some or all of their invested capital.
+                </p>
+                {selectedCampaign.riskFactors && (
+                  <p className="text-[11px] text-rose-900/90 dark:text-rose-200/90 leading-relaxed whitespace-pre-line">
                     {selectedCampaign.riskFactors}
                   </p>
-                ) : (
-                  <ul className="list-disc pl-4 space-y-1 text-[11px] text-rose-900/90 dark:text-rose-200/90 leading-relaxed">
-                    <li>
-                      <strong>Capital at Risk:</strong> Early-stage and growth-stage startup investments carry significant risk, including partial or total loss of invested capital. Returns are not guaranteed.
-                    </li>
-                    <li>
-                      <strong>Strict Lock-In &amp; Illiquidity:</strong> Funds remain locked during the {selectedCampaign.lockInMonths ?? 12}-month lock-in period and cannot be withdrawn early until maturity/exit proceeds are received.
-                    </li>
-                    <li>
-                      <strong>Variable Timeline &amp; Valuation:</strong> Private company valuations and exit dates are estimates and may change based on market conditions and follow-on financing rounds.
-                    </li>
-                  </ul>
                 )}
+                <ul className="list-disc pl-4 space-y-1 text-[11px] text-rose-900/90 dark:text-rose-200/90 leading-relaxed">
+                  <li>
+                    <strong>No Guaranteed Returns:</strong> Historical performance or forward projections provided by the startup do not guarantee future results. Only invest capital you can afford to lose.
+                  </li>
+                  <li>
+                    <strong>Lock-In &amp; Illiquidity ({selectedCampaign.lockInMonths ?? 12} Months):</strong>{' '}
+                    {selectedCampaign.earlyExitPermitted
+                      ? `Early withdrawal prior to the ${selectedCampaign.lockInMonths ?? 12}-month maturity date is subject to an automatic ${selectedCampaign.earlyExitFeePct ?? 15}% early-exit adjustment fee.`
+                      : `Funds are strictly locked for ${selectedCampaign.lockInMonths ?? 12} months and cannot be withdrawn prior to the eligible exit/maturity date.`}
+                  </li>
+                  <li>
+                    <strong>Independent Due Diligence:</strong> Investors are encouraged to review all data room documents and verification provenance badges before committing funds.
+                  </li>
+                </ul>
               </div>
-              {/* 8. Direct Investor Contact / Reach Out Desk */}
+              {/* 12. Direct Investor Contact / Reach Out Desk */}
               <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
@@ -1451,8 +2112,11 @@ export default function InvestmentsMarketplacePage() {
                   type="button"
                   onClick={() => {
                     setDetailsModalOpen(false);
-                    setInvestAmount(Math.max(1000, selectedCampaign.minInvestment));
+                    setInvestAmount(String(Math.max(1000, selectedCampaign.minInvestment)));
                     setInvestRiskAccepted(false);
+                    setInvestTermsAccepted(false);
+                    setInvestLockInAccepted(false);
+                    setInvestDueDiligenceAccepted(false);
                     setInvestMsg(null);
                     setInvestModalOpen(true);
                   }}
@@ -1489,7 +2153,8 @@ export default function InvestmentsMarketplacePage() {
                   Invest in {selectedCampaign.companyName}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Instrument: {selectedCampaign.instrument} • Minimum: ${selectedCampaign.minInvestment}
+                  Instrument: {selectedCampaign.instrument} • Minimum: ${selectedCampaign.minInvestment} • Lock-In:{' '}
+                  {selectedCampaign.lockInMonths ?? 12} Months
                 </p>
               </div>
             </div>
@@ -1558,19 +2223,44 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
-              {/* 1. Investment Allocation Fee (5% Added On Top) Breakdown */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+              {/* 1. Investment Terms, Lock-In & Allocation Fee Breakdown */}
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
                 <div className="flex justify-between font-bold text-slate-900 dark:text-white">
                   <span>Investment Allocated to Startup:</span>
-                  <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">${numericInvestAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                    ${numericInvestAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  </span>
                 </div>
                 <div className="flex justify-between text-slate-600 dark:text-slate-400 font-medium">
                   <span>+ {feeConfig.allocationFeePct}% Platform Allocation Fee:</span>
-                  <span className="font-mono text-amber-600 dark:text-amber-400 font-semibold">+${allocationFee.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
+                  <span className="font-mono text-amber-600 dark:text-amber-400 font-semibold">
+                    +${allocationFee.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  </span>
                 </div>
-                <div className="flex justify-between font-black text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-2.5 text-sm">
+                <div className="flex justify-between font-black text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-2 text-sm">
                   <span>Total Payable from Wallet:</span>
-                  <span className="font-mono text-emerald-600 dark:text-emerald-400">${totalRequired.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                    ${totalRequired.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px]">
+                  <div>
+                    <span className="text-slate-400 block">Lock-In / Commitment Period</span>
+                    <strong className="font-mono text-amber-600 dark:text-amber-400">
+                      {selectedCampaign.lockInMonths ?? 12} Months
+                      {(selectedCampaign.lockInMonths ?? 12) >= 12 && (selectedCampaign.lockInMonths ?? 12) % 12 === 0
+                        ? ` (${(selectedCampaign.lockInMonths ?? 12) / 12} Years)`
+                        : ''}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Early Withdrawal Rule</span>
+                    <strong className={selectedCampaign.earlyExitPermitted ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}>
+                      {selectedCampaign.earlyExitPermitted
+                        ? `Permitted (${selectedCampaign.earlyExitFeePct ?? 15}% Early-Exit Fee)`
+                        : 'Strict Lock-In (Not Permitted)'}
+                    </strong>
+                  </div>
                 </div>
               </div>
 
@@ -1582,56 +2272,96 @@ export default function InvestmentsMarketplacePage() {
                 </p>
               </div>
 
-              {/* 3. Mandatory Risk Disclosure & Investor Acknowledgement Checkbox */}
+              {/* 3. Mandatory Audited Investor Acknowledgements (Stored with User ID, Commitment ID, Timestamp & Terms Version) */}
               <div className="p-4 rounded-2xl bg-rose-50/75 dark:bg-rose-950/30 border border-rose-500/40 space-y-3 text-xs">
-                <div className="font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>Mandatory Investment Risk Disclosure</span>
-                </div>
-                <div className="max-h-32 overflow-y-auto pr-1 text-[11px] text-rose-900/90 dark:text-rose-200/90 leading-relaxed space-y-1.5">
-                  {selectedCampaign.riskFactors ? (
-                    <p className="whitespace-pre-line">{selectedCampaign.riskFactors}</p>
-                  ) : (
-                    <>
-                      <p>
-                        <strong>1. Capital at Risk:</strong> Private startup investments carry high risk of partial or total loss of capital. Future returns and target yields are not guaranteed.
-                      </p>
-                      <p>
-                        <strong>2. Illiquidity &amp; Lock-In Period:</strong> Funds committed to {selectedCampaign.companyName} are subject to a{' '}
-                        <strong>{selectedCampaign.lockInMonths ?? 12}-month lock-in period</strong> and cannot be withdrawn prior to round maturity/exit.
-                      </p>
-                      <p>
-                        <strong>3. Independent Verification:</strong> You should review the Company Dossier, registration details, official website, and supporting documents prior to investing.
-                      </p>
-                    </>
-                  )}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>Mandatory Investor Acknowledgement &amp; Risk Disclosure</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-rose-700 dark:text-rose-300">
+                    {selectedCampaign.termsVersion || 'AVR-VENTURE-TERMS-v2026.4'}
+                  </span>
                 </div>
 
-                <label className="flex items-start gap-2.5 pt-2 border-t border-rose-200 dark:border-rose-900/60 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={investRiskAccepted}
-                    onChange={(e) => setInvestRiskAccepted(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
-                  />
-                  <span className="text-[11px] font-bold text-slate-900 dark:text-white leading-snug">
-                    I have read and understood the risk disclosure, lock-in period ({selectedCampaign.lockInMonths ?? 12} months), and terms for{' '}
-                    {selectedCampaign.companyName}, and I accept all associated investment risks.
-                  </span>
-                </label>
+                <div className="space-y-2 pt-1">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={investTermsAccepted}
+                      onChange={(e) => setInvestTermsAccepted(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
+                    />
+                    <span className="text-[11px] text-slate-900 dark:text-white leading-snug">
+                      <strong>1. Investment Terms &amp; Fee Structure:</strong> I understand the {selectedCampaign.instrument} instrument terms, the {feeConfig.allocationFeePct}% entry allocation fee, and the {feeConfig.profitSharePct}% profit-share fee applied strictly on net realized profits at exit.
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={investLockInAccepted}
+                      onChange={(e) => setInvestLockInAccepted(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
+                    />
+                    <span className="text-[11px] text-slate-900 dark:text-white leading-snug">
+                      <strong>2. {selectedCampaign.lockInMonths ?? 12}-Month Lock-In &amp; Early-Exit Conditions:</strong> I understand my principal is committed for{' '}
+                      <strong>{selectedCampaign.lockInMonths ?? 12} months</strong> and{' '}
+                      {selectedCampaign.earlyExitPermitted
+                        ? `any early exit prior to maturity is subject to an automatic ${selectedCampaign.earlyExitFeePct ?? 15}% early-exit adjustment fee.`
+                        : 'early withdrawal is strictly prohibited prior to the eligible maturity/exit date.'}
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={investDueDiligenceAccepted}
+                      onChange={(e) => setInvestDueDiligenceAccepted(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
+                    />
+                    <span className="text-[11px] text-slate-900 dark:text-white leading-snug">
+                      <strong>3. Information Provenance &amp; Independent Due Diligence:</strong> I understand the distinction between <em>Avora-Verified Information</em> and <em>Startup-Provided / Unverified Projections</em>, and I have conducted my own due diligence on the data room documents.
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={investRiskAccepted}
+                      onChange={(e) => setInvestRiskAccepted(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
+                    />
+                    <span className="text-[11px] font-bold text-rose-900 dark:text-rose-200 leading-snug">
+                      <strong>4. Capital at Risk (Non-Guaranteed Returns):</strong> I acknowledge that startup investments are not guaranteed or risk-free, I may lose some or all of my investment, and I am investing only capital I can afford to lose.
+                    </span>
+                  </label>
+                </div>
+
+                <div className="pt-1.5 border-t border-rose-200/80 dark:border-rose-900/60 text-[10px] text-slate-500">
+                  Audit Notice: Your User ID, Investment ID, Timestamp, IP, and Terms Version (
+                  <span className="font-mono">{selectedCampaign.termsVersion || 'AVR-VENTURE-TERMS-v2026.4'}</span>) will be permanently recorded in the compliance ledger upon confirmation.
+                </div>
               </div>
 
               <button
                 type="submit"
-                disabled={investLoading || !investRiskAccepted}
+                disabled={investLoading || !allAcknowledgementsAccepted}
                 className={`w-full py-4 rounded-2xl font-bold text-xs shadow-lg flex items-center justify-center gap-2 transition-all ${
-                  investRiskAccepted && !investLoading
+                  allAcknowledgementsAccepted && !investLoading
                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/25 cursor-pointer'
                     : 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
                 }`}
               >
                 <Check className="w-4 h-4" />
-                <span>{investLoading ? 'Securing Allocation...' : `Confirm & Commit $${totalRequired.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`}</span>
+                <span>
+                  {investLoading
+                    ? 'Securing Allocation & Recording Audit...'
+                    : `Acknowledge & Commit $${totalRequired.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })} USD`}
+                </span>
               </button>
             </form>
           </div>
@@ -1768,25 +2498,22 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Funding Target (USD)</label>
                   <input
                     type="text"
                     inputMode="decimal"
-                    placeholder="0.00"
+                    placeholder="500000"
                     required
                     value={founderTarget}
                     onChange={(e) => {
                       let val = e.target.value.replace(/[^0-9.]/g, '');
                       const parts = val.split('.');
                       if (parts.length > 2) val = parts[0] + '.' + parts.slice(1).join('');
-                      if (founderTarget === '0' && val.length > 1 && !val.includes('.')) {
-                        val = val.replace(/^0+/, '');
-                      }
                       setFounderTarget(val);
                     }}
-                    className="w-full mt-1 px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none font-mono"
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none font-mono"
                   />
                 </div>
                 <div>
@@ -1794,29 +2521,183 @@ export default function InvestmentsMarketplacePage() {
                   <input
                     type="text"
                     inputMode="decimal"
-                    placeholder="0.00"
+                    placeholder="5000000"
                     required
                     value={founderValuation}
                     onChange={(e) => {
                       let val = e.target.value.replace(/[^0-9.]/g, '');
                       const parts = val.split('.');
                       if (parts.length > 2) val = parts[0] + '.' + parts.slice(1).join('');
-                      if (founderValuation === '0' && val.length > 1 && !val.includes('.')) {
-                        val = val.replace(/^0+/, '');
-                      }
                       setFounderValuation(val);
                     }}
-                    className="w-full mt-1 px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none font-mono"
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Min Investment (USD)</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="250"
+                    required
+                    value={founderMinInvestment}
+                    onChange={(e) => setFounderMinInvestment(e.target.value.replace(/[^0-9.]/g, ''))}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Current Stage</label>
+                  <select
+                    value={founderStage}
+                    onChange={(e) => setFounderStage(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                  >
+                    <option value="PRE_SEED">Pre-Seed</option>
+                    <option value="SEED">Seed Round</option>
+                    <option value="SERIES_A">Series A</option>
+                    <option value="GROWTH">Growth / Expansion</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Lock-In Period</label>
+                  <select
+                    value={founderLockInMonths}
+                    onChange={(e) => setFounderLockInMonths(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                  >
+                    <option value="12">12 Months (1 Year)</option>
+                    <option value="24">24 Months (2 Years)</option>
+                    <option value="36">36 Months (3 Years)</option>
+                    <option value="48">48 Months (4 Years)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Early-Exit Policy</label>
+                  <select
+                    value={founderEarlyExitPermitted ? 'PERMITTED' : 'LOCKED'}
+                    onChange={(e) => setFounderEarlyExitPermitted(e.target.value === 'PERMITTED')}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                  >
+                    <option value="LOCKED">Strict Lock-In</option>
+                    <option value="PERMITTED">Permitted w/ Fee</option>
+                  </select>
+                </div>
+              </div>
+
+              {founderEarlyExitPermitted && (
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Early-Exit Fee / Adjustment (%)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={founderEarlyExitFeePct}
+                    onChange={(e) => setFounderEarlyExitFeePct(e.target.value.replace(/[^0-9.]/g, ''))}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none font-mono"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Lead Founder Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Alex Morgan"
+                    value={founderName}
+                    onChange={(e) => setFounderName(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Founder Role</label>
+                  <input
+                    type="text"
+                    placeholder="CEO & Co-Founder"
+                    value={founderRole}
+                    onChange={(e) => setFounderRole(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Pitch & Problem Statement</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Business Model &amp; Revenue Streams</label>
+                <input
+                  type="text"
+                  placeholder="e.g. B2B SaaS subscription + 0.65% transaction settlement take-rate"
+                  value={founderBusinessModel}
+                  onChange={(e) => setFounderBusinessModel(e.target.value)}
+                  className="w-full mt-1 px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Previous Fundraising History (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Raised $350K Pre-Seed in 2025 from angel syndicate for MVP & licensing"
+                  value={founderPrevRoundSummary}
+                  onChange={(e) => setFounderPrevRoundSummary(e.target.value)}
+                  className="w-full mt-1 px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Official Website URL</label>
+                  <input
+                    type="text"
+                    placeholder="https://yourstartup.com"
+                    value={founderWebsiteUrl}
+                    onChange={(e) => setFounderWebsiteUrl(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">LinkedIn Profile URL</label>
+                  <input
+                    type="text"
+                    placeholder="https://linkedin.com/company/..."
+                    value={founderLinkedinUrl}
+                    onChange={(e) => setFounderLinkedinUrl(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">YouTube Pitch / Demo Video URL</label>
+                  <input
+                    type="text"
+                    placeholder="https://www.youtube.com/watch?v=..."
+                    value={founderYoutubeUrl}
+                    onChange={(e) => setFounderYoutubeUrl(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">2026 Investor Presentation / Deck URL</label>
+                  <input
+                    type="text"
+                    placeholder="https://..."
+                    value={founderPitchDeckUrl}
+                    onChange={(e) => setFounderPitchDeckUrl(e.target.value)}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Pitch, Milestones &amp; Use of Funds</label>
                 <textarea
                   required
                   rows={3}
-                  placeholder="Describe your market problem, customer traction, and use of funds..."
+                  placeholder="Describe your market problem, 2024-2026 traction/revenue milestones, and use of funds..."
                   value={founderPitch}
                   onChange={(e) => setFounderPitch(e.target.value)}
                   className="w-full mt-1 px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
@@ -1902,8 +2783,25 @@ export default function InvestmentsMarketplacePage() {
             {/* Commitments Table */}
             <div className="space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Your Startup Commitments
+                Your Startup Commitments, Lock-In Governance &amp; Acknowledgement Audit
               </h4>
+
+              {redeemFeedback && (
+                <div
+                  className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                    redeemFeedback.type === 'success'
+                      ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                      : 'bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-500/30'
+                  }`}
+                >
+                  {redeemFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{redeemFeedback.text}</span>
+                </div>
+              )}
 
               {investorData.commitments.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-400 rounded-2xl border border-dashed border-slate-300 dark:border-slate-800">
@@ -1971,7 +2869,70 @@ export default function InvestmentsMarketplacePage() {
                           Gross Paid: <strong className="font-mono">${c.grossAmount}</strong> (Entry Fee: <strong className="font-mono">${c.allocationFeeAmount}</strong>)
                         </span>
                         {matDate && (
-                          <span className="font-mono">Maturity: {new Date(matDate).toLocaleDateString()}</span>
+                          <span className="font-mono">Eligible Exit / Maturity: {new Date(matDate).toLocaleDateString()}</span>
+                        )}
+                      </div>
+
+                      {/* Audited Acknowledgement & Early-Exit / Redemption Governance Box */}
+                      <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[10px]">
+                        <div className="space-y-0.5">
+                          <div className="text-slate-500">
+                            Terms Acknowledged:{' '}
+                            <strong className="font-mono text-slate-800 dark:text-slate-200">
+                              {c.termsVersion || 'AVR-VENTURE-TERMS-v2026.4'}
+                            </strong>{' '}
+                            on{' '}
+                            {c.acknowledgedAt
+                              ? new Date(c.acknowledgedAt).toLocaleString()
+                              : c.createdAt
+                              ? new Date(c.createdAt).toLocaleString()
+                              : 'Recorded'}
+                          </div>
+                          <div className="text-slate-500">
+                            {c.status === 'EXITED' ? (
+                              <span className="text-purple-600 dark:text-purple-400 font-bold">
+                                Exited &amp; Settled (Proceeds: ${Number(c.realizedProceeds || 0).toLocaleString()} USD)
+                              </span>
+                            ) : c.isLockInEnded ? (
+                              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                Lock-In Complete — Eligible for Maturity Redemption ($
+                                {Number(c.estimatedNetExitPayout ?? netAmt).toLocaleString()} USD, 0% Penalty)
+                              </span>
+                            ) : c.earlyExitPermitted ? (
+                              <span className="text-amber-600 dark:text-amber-400 font-bold">
+                                Early Exit Permitted ({c.earlyExitFeePct ?? 15}% Fee = -$
+                                {Number(c.applicableEarlyExitFee || 0).toLocaleString()} • Net Payout: $
+                                {Number(c.estimatedNetExitPayout || 0).toLocaleString()} USD)
+                              </span>
+                            ) : (
+                              <span className="text-rose-600 dark:text-rose-400 font-bold">
+                                Strict {c.lockInMonths ?? 12}-Month Lock-In Active ({c.daysRemaining ?? 0} days remaining) — Early Withdrawal Locked
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {c.status !== 'EXITED' && (
+                          <button
+                            type="button"
+                            onClick={() => handleRedeemCommitment(c)}
+                            disabled={redeemingCommitmentId === c.id || (!c.isLockInEnded && !c.earlyExitPermitted)}
+                            className={`px-3 py-1.5 rounded-lg font-bold text-[10px] shrink-0 transition-all ${
+                              c.isLockInEnded
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
+                                : c.earlyExitPermitted
+                                ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                                : 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
+                            }`}
+                          >
+                            {redeemingCommitmentId === c.id
+                              ? 'Processing...'
+                              : c.isLockInEnded
+                              ? 'Redeem Matured Investment'
+                              : c.earlyExitPermitted
+                              ? `Request Early Exit (-${c.earlyExitFeePct ?? 15}% Fee)`
+                              : `Locked Until ${matDate ? new Date(matDate).toISOString().slice(0, 10) : 'Maturity'}`}
+                          </button>
                         )}
                       </div>
 

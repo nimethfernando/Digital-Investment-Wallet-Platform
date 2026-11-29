@@ -249,6 +249,17 @@ export default function AdminStartupsTab({
   const [editExtraUrl, setEditExtraUrl] = useState('');
   const [editDocs, setEditDocs] = useState<{ title: string; url: string; uploadedAt: string }[]>([]);
   const [editDocTitle, setEditDocTitle] = useState('');
+  const [editCommitmentMonths, setEditCommitmentMonths] = useState('12');
+  const [editEarlyExitPermitted, setEditEarlyExitPermitted] = useState(false);
+  const [editEarlyExitFeePct, setEditEarlyExitFeePct] = useState('15.0');
+  const [editEarlyExitConditions, setEditEarlyExitConditions] = useState('');
+  const [editExitConditions, setEditExitConditions] = useState('');
+  const [editDistributionStructure, setEditDistributionStructure] = useState('');
+  const [editVideos, setEditVideos] = useState<{ title: string; category: string; youtubeUrl: string; description?: string }[]>([]);
+  const [newVideoTitle, setNewVideoTitle] = useState('');
+  const [newVideoCategory, setNewVideoCategory] = useState('FOUNDER_MESSAGE');
+  const [newVideoUrl, setNewVideoUrl] = useState('');
+  const [newVideoDesc, setNewVideoDesc] = useState('');
   const [growthNotes, setGrowthNotes] = useState('');
   // Crowdfunding Provider Tracking Fields
   const [provName, setProvName] = useState('');
@@ -294,6 +305,8 @@ export default function AdminStartupsTab({
   const [totalProceeds, setTotalProceeds] = useState('');
   const [exitMultiplier, setExitMultiplier] = useState('2.0');
   const [exitNotes, setExitNotes] = useState('');
+  const [exitOverrideLockIn, setExitOverrideLockIn] = useState(false);
+  const [exitOverrideReason, setExitOverrideReason] = useState('');
   const [distributingExit, setDistributingExit] = useState(false);
 
   const handleCreateStartup = async (e: React.FormEvent) => {
@@ -426,6 +439,17 @@ export default function AdminStartupsTab({
     setEditExtraUrl('');
     setEditDocs(Array.isArray(listing.supportingDocuments) ? listing.supportingDocuments : []);
     setEditDocTitle('');
+    setEditCommitmentMonths(String(listing.commitmentPeriodMonths ?? listing.lockInMonths ?? '12'));
+    setEditEarlyExitPermitted(Boolean(listing.earlyExitPermitted));
+    setEditEarlyExitFeePct(String(listing.earlyExitFeePct ?? '15.0'));
+    setEditEarlyExitConditions(listing.earlyExitConditions || '');
+    setEditExitConditions(listing.exitConditions || '');
+    setEditDistributionStructure(listing.distributionStructure || '');
+    setEditVideos(Array.isArray(listing.videos) ? listing.videos : []);
+    setNewVideoTitle('');
+    setNewVideoCategory('FOUNDER_MESSAGE');
+    setNewVideoUrl('');
+    setNewVideoDesc('');
     setGrowthNotes('');
     setProvName(listing.providerName || '');
     setProvInvestedAmt(String(listing.providerInvestedAmount ?? '0'));
@@ -512,6 +536,13 @@ export default function AdminStartupsTab({
           pitchDeckUrl: editLinks.pitchDeckUrl || null,
           officialLinks: editLinks,
           supportingDocuments: editDocs,
+          commitmentPeriodMonths: parseInt(editCommitmentMonths || newLockInMonths || '12', 10),
+          earlyExitPermitted: editEarlyExitPermitted,
+          earlyExitFeePct: parseFloat(editEarlyExitFeePct || '15'),
+          earlyExitConditions: editEarlyExitConditions || null,
+          exitConditions: editExitConditions || null,
+          distributionStructure: editDistributionStructure || null,
+          videos: editVideos,
           growthNotes,
           providerName: provName,
           providerInvestedAmount: parseFloat(provInvestedAmt || '0') || 0,
@@ -548,6 +579,8 @@ export default function AdminStartupsTab({
     setExitMultiplier('2.0');
     setTotalProceeds(raised > 0 ? (raised * 2).toFixed(2) : '');
     setExitNotes(`Realized payout distribution for ${listing.companyName}`);
+    setExitOverrideLockIn(false);
+    setExitOverrideReason('');
     setExitModalOpen(true);
   };
 
@@ -572,6 +605,8 @@ export default function AdminStartupsTab({
           totalGrossProceeds: totalProceeds ? parseFloat(totalProceeds) : undefined,
           exitMultiplier: exitMultiplier ? parseFloat(exitMultiplier) : undefined,
           notes: exitNotes,
+          overrideLockIn: exitOverrideLockIn,
+          overrideReason: exitOverrideLockIn ? exitOverrideReason : undefined,
           admin2FaCode: effective2Fa || undefined,
         },
         { headers: effective2Fa ? { 'x-admin-2fa': effective2Fa } : {} }
@@ -2266,6 +2301,77 @@ export default function AdminStartupsTab({
                   </div>
                 </div>
 
+                {/* Commitment Period & Early-Exit Rules */}
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-amber-500/30 space-y-3">
+                  <div className="font-bold text-amber-300 text-xs">
+                    Commitment Governance, Early-Exit Policy &amp; Return Structure
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase font-mono">
+                        Commitment Period (Months)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={editCommitmentMonths}
+                        onChange={(e) => setEditCommitmentMonths(e.target.value)}
+                        className="w-full px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase font-mono">
+                        Early Withdrawal Rule
+                      </label>
+                      <select
+                        value={editEarlyExitPermitted ? 'PERMITTED' : 'LOCKED'}
+                        onChange={(e) => setEditEarlyExitPermitted(e.target.value === 'PERMITTED')}
+                        className="w-full px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                      >
+                        <option value="LOCKED">Strict Lock-In (Not Permitted)</option>
+                        <option value="PERMITTED">Permitted With Early-Exit Fee</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-400 uppercase font-mono">
+                        Early-Exit Fee / Penalty (%)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="90"
+                        value={editEarlyExitFeePct}
+                        onChange={(e) => setEditEarlyExitFeePct(e.target.value)}
+                        className="w-full px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="Exit Conditions (e.g. M&A buyout or scheduled maturity)"
+                      value={editExitConditions}
+                      onChange={(e) => setEditExitConditions(e.target.value)}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Early Withdrawal Terms (shown before investment)"
+                      value={editEarlyExitConditions}
+                      onChange={(e) => setEditEarlyExitConditions(e.target.value)}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Distribution / Return Structure"
+                      value={editDistributionStructure}
+                      onChange={(e) => setEditDistributionStructure(e.target.value)}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Round Stage</label>
@@ -2654,6 +2760,91 @@ export default function AdminStartupsTab({
                             type="button"
                             onClick={() => setEditDocs((prev) => prev.filter((_, i) => i !== idx))}
                             className="text-rose-400 hover:text-rose-300 text-[11px] font-bold cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* YouTube Videos & Embedded Video Previews Editor */}
+                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+                  <div>
+                    <div className="font-bold text-white">YouTube Video Presentations &amp; Founder Demos</div>
+                    <p className="text-[10px] text-slate-400">
+                      Paste YouTube URLs with titles (e.g. Founder Message, Product Demo, Investor Presentation) for embedded preview in the startup dossier.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Video Title (e.g. Founder Message)"
+                      value={newVideoTitle}
+                      onChange={(e) => setNewVideoTitle(e.target.value)}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <select
+                      value={newVideoCategory}
+                      onChange={(e) => setNewVideoCategory(e.target.value)}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    >
+                      <option value="FOUNDER_MESSAGE">Founder Message</option>
+                      <option value="PRODUCT_DEMO">Product Demo</option>
+                      <option value="INVESTOR_PRESENTATION">Investor Presentation</option>
+                      <option value="BUSINESS_UPDATE">Business Update</option>
+                    </select>
+                    <input
+                      type="url"
+                      placeholder="YouTube URL (https://www.youtube.com/watch?v=...)"
+                      value={newVideoUrl}
+                      onChange={(e) => setNewVideoUrl(e.target.value)}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      placeholder="Brief video description (optional)"
+                      value={newVideoDesc}
+                      onChange={(e) => setNewVideoDesc(e.target.value)}
+                      className="flex-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newVideoTitle.trim() || !newVideoUrl.trim()) return;
+                        setEditVideos((prev) => [
+                          ...prev,
+                          {
+                            title: newVideoTitle.trim(),
+                            category: newVideoCategory,
+                            youtubeUrl: newVideoUrl.trim(),
+                            description: newVideoDesc.trim() || undefined,
+                          },
+                        ]);
+                        setNewVideoTitle('');
+                        setNewVideoUrl('');
+                        setNewVideoDesc('');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+                    >
+                      + Add Video
+                    </button>
+                  </div>
+                  {editVideos.length > 0 && (
+                    <div className="space-y-1.5">
+                      {editVideos.map((v, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950 border border-slate-800">
+                          <div className="truncate">
+                            <span className="font-bold text-emerald-400">{v.title}</span>{' '}
+                            <span className="text-[10px] font-mono text-slate-400">({v.category}) • {v.youtubeUrl}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditVideos((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-rose-400 hover:text-rose-300 text-[11px] font-bold cursor-pointer shrink-0"
                           >
                             Remove
                           </button>
@@ -3466,6 +3657,46 @@ export default function AdminStartupsTab({
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white text-xs outline-none focus:border-emerald-500"
                 />
               </div>
+
+              {/* Backend Lock-In Protection & Audited Administrative Override Control */}
+              {distributionType !== 'DIVIDEND' && (
+                <div className="p-3.5 rounded-2xl bg-amber-950/30 border border-amber-500/40 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 shrink-0" />
+                      <span>Backend Lock-In Protection ({selectedListing.lockInMonths ?? 12}-Month Lock-In)</span>
+                    </div>
+                    <span className="font-mono text-[10px] text-amber-400">
+                      Maturity: {selectedListing.maturityDate ? new Date(selectedListing.maturityDate).toLocaleDateString() : 'Active'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-amber-200/90 leading-snug">
+                    The backend prevents accidental principal redemption while investor commitments are still within their lock-in period. To authorize an early M&amp;A buyout or administrative override prior to maturity, enable the override below and record a mandatory audit reason.
+                  </p>
+                  <label className="flex items-center gap-2 cursor-pointer select-none pt-1">
+                    <input
+                      type="checkbox"
+                      checked={exitOverrideLockIn}
+                      onChange={(e) => setExitOverrideLockIn(e.target.checked)}
+                      className="w-4 h-4 rounded accent-amber-500 cursor-pointer"
+                    />
+                    <span className="font-bold text-white text-[11px]">
+                      Authorize Administrative Lock-In Override (Logged in AdminAuditLog)
+                    </span>
+                  </label>
+                  {exitOverrideLockIn && (
+                    <input
+                      type="text"
+                      required
+                      minLength={10}
+                      placeholder="Mandatory Audit Reason (min 10 chars, e.g. Early Series B institutional acquisition settlement)"
+                      value={exitOverrideReason}
+                      onChange={(e) => setExitOverrideReason(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-950 border border-amber-500/50 rounded-xl text-white text-xs outline-none"
+                    />
+                  )}
+                </div>
+              )}
             </div>
 
             {modalError && (

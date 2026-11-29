@@ -19,6 +19,9 @@ router.post('/apply', featureControl_service_1.featureControlService.requireFeat
 router.post('/watchlist/toggle', (req, res, next) => investments_controller_1.investmentsController.toggleWatchlist(req, res, next));
 router.post('/inquiries', (req, res, next) => investments_controller_1.investmentsController.submitInquiry(req, res, next));
 router.get('/dashboard', (req, res, next) => investments_controller_1.investmentsController.getDashboard(req, res, next));
+router.get('/commitments/:id/exit-quote', (req, res, next) => investments_controller_1.investmentsController.getCommitmentExitQuote(req, res, next));
+router.post('/commitments/:id/redeem', (req, res, next) => investments_controller_1.investmentsController.redeemCommitment(req, res, next));
+router.patch('/listings/:id/profile', (req, res, next) => investments_controller_1.investmentsController.updateStartupProfile(req, res, next));
 // Protected: Dealflow Opportunity Post & Application Lifecycle
 router.post('/dealflow/opportunities', (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.createOpportunity(req, res, next));
 router.post('/dealflow/opportunities/:id/apply', (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.applyToOpportunity(req, res, next));
