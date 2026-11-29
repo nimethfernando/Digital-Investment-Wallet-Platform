@@ -24,7 +24,7 @@ class ManualAdminPaymentProvider {
                     paymentMethod: 'Bank Wire / SEPA / SWIFT',
                     depositAddressOrAccount: 'GE29NB0000000123456789',
                     networkOrBankDetails: 'Bank of Georgia / TBC Bank (SWIFT: BAGAGE22)',
-                    recipientName: 'Avora Bank Financial Group LLC',
+                    recipientName: 'Avora Bank',
                     referenceCode: params.orderId,
                     instructions: [
                         `Deposit ${params.amount} ${params.currency} to the specified IBAN.`,
@@ -35,16 +35,16 @@ class ManualAdminPaymentProvider {
                 };
             case 'CASH_OFFICE':
                 return {
-                    paymentMethod: 'Cash Deposit at Tbilisi Desk',
-                    depositAddressOrAccount: 'Chavchavadze Ave 37M, Tbilisi, Georgia',
+                    paymentMethod: 'Regional OTC Desk Settlement',
+                    depositAddressOrAccount: 'Georgia Operations Desk',
                     networkOrBankDetails: 'Desk Working Hours: Mon-Fri 10:00 - 18:00 GET',
-                    recipientName: 'Avora Bank Counter Services Desk',
+                    recipientName: 'Avora Bank OTC Settlement Desk',
                     referenceCode: params.orderId,
                     instructions: [
-                        'Visit our Tbilisi counter during operating hours.',
-                        `Present your Order Code "${params.orderId}" and valid government ID.`,
-                        'Hand over the cash amount to our authorized teller.',
-                        'Your platform wallet or investment package will be activated instantly upon teller confirmation.'
+                        'Coordinate with our verified OTC settlement desk during operating hours.',
+                        `Provide your Order Code "${params.orderId}" and valid government ID.`,
+                        'Complete settlement verification with our authorized desk officer.',
+                        'Your platform wallet or investment package will be credited upon desk confirmation.'
                     ]
                 };
             default:

@@ -107,31 +107,23 @@ export const Footer: React.FC = () => {
             </p>
 
             <div className="pt-2 space-y-2 text-xs text-slate-600 dark:text-slate-400">
-              <div className="flex items-start gap-2.5">
-                <MapPin className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span>Freedom Square & Chavchavadze Ave 37M, Tbilisi 0162, Georgia</span>
-              </div>
               <div className="flex items-center gap-2.5">
-                <Phone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <a href="tel:+995555433091" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
-                  +995 555433091
+                <Mail className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <a href="mailto:avorabank@gmail.com" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
+                  avorabank@gmail.com
                 </a>
               </div>
               <div className="flex items-center gap-2.5">
                 <Send className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <a href="https://t.me/avorallc" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
-                  Telegram: @avorallc
-                </a>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>settlement@avorabank.com | desk@avorabank.com</span>
+                <Link href="/contact" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
+                  Telegram: Official Avora Bank Telegram Channel
+                </Link>
               </div>
               <div className="flex items-start gap-2.5">
                 <Clock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
                   <span className="font-semibold text-slate-800 dark:text-slate-200">Client Support Desk: </span>
-                  <span>24/7 Global Operations &amp; Private Concierge</span>
+                  <span>24/7 Digital Operations &amp; Support</span>
                 </div>
               </div>
             </div>

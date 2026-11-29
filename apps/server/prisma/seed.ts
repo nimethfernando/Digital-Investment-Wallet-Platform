@@ -238,11 +238,11 @@ async function main() {
     { group: 'WITHDRAWAL', key: 'withdrawal_processing_days', value: '15', description: 'Settlement queue processing period (~15 days)' },
     { group: 'WITHDRAWAL', key: 'settlement_timezone', value: 'Asia/Tbilisi', description: 'Primary clearing jurisdiction timezone' },
 
-    // Contact & Physical Counter
-    { group: 'CONTACT', key: 'contact_email', value: 'contact@avorabank.com', description: 'General customer relations desk' },
-    { group: 'CONTACT', key: 'tbilisi_address', value: 'Chavchavadze Ave 37M, Vake District, Tbilisi 0162, Georgia', description: 'Physical OTC and cash counter address' },
-    { group: 'CONTACT', key: 'tbilisi_phone_primary', value: '+995 555433091', description: 'Direct treasury & OTC hotline' },
-    { group: 'CONTACT', key: 'tbilisi_phone_secondary', value: '@avorallc', description: 'VIP client Telegram concierge (https://t.me/avorallc)' },
+    // Contact & Official Support
+    { group: 'CONTACT', key: 'contact_email', value: 'avorabank@gmail.com', description: 'Official Avora Bank support email' },
+    { group: 'CONTACT', key: 'tbilisi_address', value: 'Georgia', description: 'General operating jurisdiction' },
+    { group: 'CONTACT', key: 'tbilisi_phone_primary', value: 'avorabank@gmail.com', description: 'Official support contact' },
+    { group: 'CONTACT', key: 'tbilisi_phone_secondary', value: 'Official Avora Bank Telegram', description: 'Official Avora Bank Telegram channel' },
     { group: 'CONTACT', key: 'counter_hours', value: '24/7 Digital OTC, SEPA Wire & USDT Liquidity Rails', description: 'Operating settlement hours' },
   ];
 
@@ -276,7 +276,7 @@ async function main() {
       role: Role.ADMIN,
       firstName: 'Chief',
       lastName: 'Administrator',
-      phone: '+995 555433091',
+      phone: null,
       status: UserStatus.ACTIVE,
       emailVerified: true,
       twoFactorEnabled: false,

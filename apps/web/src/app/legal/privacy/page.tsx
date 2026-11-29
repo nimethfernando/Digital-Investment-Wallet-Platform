@@ -21,16 +21,27 @@ export default function PrivacyPage() {
 
       <div className="text-sm text-slate-700 dark:text-slate-300 space-y-6 leading-relaxed">
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">1. Data Collection & Purpose</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">1. Data Collection &amp; Purpose</h2>
           <p>
-            Avora Bank collects personal identification details (name, email, phone, government ID documents) strictly for complying with virtual asset regulatory mandates, executing financial ledger entries, and securing account access.
+            Avora Bank collects personal identification details (such as name, email address, phone number, and government-issued ID documents) strictly for identity verification (KYC/AML), executing double-entry financial ledger transactions, and protecting account security.
           </p>
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">2. Confidentiality & Storage</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">2. Confidentiality &amp; Document Storage</h2>
           <p>
-            Customer identification documents and transaction receipts are stored in segregated, persistent volumes with restricted administrative access. We do not sell or monetize personal investor data.
+            Customer identification documents, transaction receipts, and investment acknowledgements are stored in access-controlled storage accessible only to authorized compliance personnel. We do not sell or monetize personal client data.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">3. Session &amp; Account Security</h2>
+          <p>
+            Authentication tokens, optional two-factor authentication (2FA), and audit logs are used to protect client sessions against unauthorized access. Clients may contact{' '}
+            <a href="mailto:avorabank@gmail.com" className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">
+              avorabank@gmail.com
+            </a>{' '}
+            for privacy or account data inquiries.
           </p>
         </section>
       </div>

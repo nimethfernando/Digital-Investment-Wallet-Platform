@@ -68,7 +68,7 @@ export default function HowItWorksPage() {
               Package Selection & Capital Allocation
             </h3>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Choose your package amount from {vars.package_min} to {vars.package_max} USD. You may acquire multiple packages concurrently. You can fund via wallet balance, USDT, bank wire, or in person at our Tbilisi counter.
+              Choose your package amount from {vars.package_min} to {vars.package_max} USD. You may acquire multiple packages concurrently. You can fund via wallet balance, USDT (BEP-20, TRC-20, ERC-20), or verified bank wire.
             </p>
           </div>
         </div>
@@ -80,10 +80,10 @@ export default function HowItWorksPage() {
           <div className="space-y-3 flex-1">
             <h3 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <CalendarCheck className="w-5 h-5 text-blue-500" />
-              Automated Monthly {vars.monthly_return} Return Distribution
+              Automated Monthly {vars.monthly_return} Target Distribution
             </h3>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Every month on the anniversary payout day, our automated scheduler calculates your {vars.monthly_return_decimal} proposed return and credits it directly to your available wallet balance via an immutable ledger journal entry.
+              Every month on the anniversary payout day, our automated scheduler calculates your {vars.monthly_return_decimal} target return and credits it directly to your available wallet balance via an immutable ledger journal entry.
             </p>
           </div>
         </div>
@@ -98,7 +98,7 @@ export default function HowItWorksPage() {
               {vars.withdrawal_window_day}-of-Month Withdrawal Window &amp; Settlement Desk
             </h3>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Withdrawal requests open on the {vars.withdrawal_window_day} of each calendar month. Investors can request withdrawals for accumulated returns or released principal (after the {vars.lock_in_months}-month lock-in). Settlements undergo administrative review ({vars.withdrawal_processing_days}-day queue) and are disbursed via bank wire, USDT wallet, or cash collection in Tbilisi.
+              Withdrawal requests open on the {vars.withdrawal_window_day} of each calendar month. Investors can request withdrawals for accumulated returns or released principal (after the {vars.lock_in_months}-month lock-in). Settlements undergo administrative review ({vars.withdrawal_processing_days}-day queue) and are disbursed via verified bank wire or USDT wallet transfer.
             </p>
           </div>
         </div>

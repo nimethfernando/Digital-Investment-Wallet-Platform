@@ -83,7 +83,7 @@ export default function AboutPage() {
           About Avora Bank
         </h1>
         <p className="text-slate-600 dark:text-slate-400 text-base leading-relaxed">
-          Bridging traditional treasury risk management and digital asset liquidity with immutable double-entry precision and dedicated physical counter services in Tbilisi, Georgia.
+          Bridging structured digital asset management, multi-currency liquidity, and venture investments with immutable double-entry ledger precision and transparent risk governance.
         </p>
       </div>
 
@@ -94,7 +94,7 @@ export default function AboutPage() {
           </div>
           <h3 className="text-xl font-bold text-slate-900 dark:text-white">Strict Ledger Discipline</h3>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            All customer balances and investment allocations are governed by an append-only double-entry engine. Every penny is accounted for with zero floating-point approximation.
+            All customer balances, fixed-term deposits, and venture investment allocations are governed by an append-only double-entry engine where every debit and credit is reconciled in real time.
           </p>
         </div>
 
@@ -102,9 +102,9 @@ export default function AboutPage() {
           <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
             <Globe className="w-5 h-5" />
           </div>
-          <h3 className="text-xl font-bold text-slate-900 dark:text-white">Cross-Border Eurasian Desk</h3>
+          <h3 className="text-xl font-bold text-slate-900 dark:text-white">Cross-Border Liquidity Corridors</h3>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            Operating from Tbilisi, Georgia—one of the world's most progressive virtual asset jurisdictions—we facilitate high-volume liquidity corridors across Europe, Asia, and the Caucasus.
+            Operating from Georgia, we facilitate digital multi-currency wallets, OTC exchange desks, P2P escrow trading, and international transfer corridors across Europe, Asia, and the Middle East.
           </p>
         </div>
 
@@ -112,9 +112,9 @@ export default function AboutPage() {
           <div className="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
             <Building2 className="w-5 h-5" />
           </div>
-          <h3 className="text-xl font-bold text-slate-900 dark:text-white">Physical Counter Settlement</h3>
+          <h3 className="text-xl font-bold text-slate-900 dark:text-white">Audited Compliance &amp; Support</h3>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            Unlike anonymous crypto websites, we welcome our clients to our physical counter in Tbilisi for in-person consultations, identity verification, and cash disbursements.
+            Every account benefits from structured KYC/AML verification, escrow-protected settlement workflows, and dedicated client support via our official channels.
           </p>
         </div>
       </div>

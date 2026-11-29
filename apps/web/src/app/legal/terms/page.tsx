@@ -23,28 +23,46 @@ export default function TermsPage() {
         <section className="space-y-2">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">1. Acceptance of Terms</h2>
           <p>
-            By registering, depositing, or utilizing any services provided by Avora Bank, including digital investment packages, currency exchange desk, or peer-to-peer transfers, you agree to be bound by these Terms of Service.
+            By registering, depositing, or utilizing any services provided by Avora Bank—including multi-currency digital wallets, fixed-term investment packages (FDs), startup venture investments, OTC currency exchange desks, global money transfers, or peer-to-peer (P2P) escrow trading—you agree to be bound by these Terms of Service.
           </p>
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">2. Eligibility & KYC Verification</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">2. Eligibility &amp; KYC Verification</h2>
           <p>
-            You must be at least 18 years of age and satisfy mandatory Know-Your-Customer (KYC) and Anti-Money Laundering (AML) document verifications before executing package purchases or withdrawal requests.
+            You must be at least 18 years of age and satisfy mandatory Know-Your-Customer (KYC) and Anti-Money Laundering (AML) verification requirements as configured on the platform before accessing restricted investment, P2P/OTC, or withdrawal settlement features.
           </p>
         </section>
 
         <section className="space-y-2">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">3. Double-Entry Accounting Record</h2>
           <p>
-            You acknowledge that all wallet balances are maintained in an immutable double-entry ledger. In the event of system errors or incorrect credits, the platform has the absolute right to record reversing entries.
+            All wallet balances, locked investment principals, and escrow reserves are maintained in an immutable double-entry ledger. In the event of system errors, duplicate transmissions, or unverified credits, Avora Bank reserves the right to record auditable reversing journal entries.
           </p>
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">4. Counter Desk Operations</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">4. Fixed Deposit Packages &amp; Startup Investments</h2>
           <p>
-            In-person cash transactions at our Tbilisi office require valid original government identification and prior order code confirmation through the platform portal.
+            Fixed Deposit (FD) packages and Startup Investment commitments are subject to their respective lock-in periods and maturity schedules disclosed prior to commitment. Monthly FD payouts are scheduled according to the package start date and product rules; principal redemption is locked until the eligible maturity date. Startup investments carry capital risk, returns are not guaranteed, and early exit is governed strictly by the specific terms disclosed on each startup listing.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">5. Deposits, Withdrawals &amp; P2P/OTC Escrow Rules</h2>
+          <p>
+            Deposits are credited after blockchain confirmation or administrative verification of payment proof. Withdrawal requests undergo compliance and anti-fraud review prior to settlement. All P2P and OTC transactions must be conducted strictly within the official Avora Bank escrow system; off-platform transactions are prohibited and carry zero platform liability.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">6. Official Contact &amp; Support</h2>
+          <p>
+            For official support or compliance inquiries, contact Avora Bank via email at{' '}
+            <a href="mailto:avorabank@gmail.com" className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">
+              avorabank@gmail.com
+            </a>{' '}
+            or through the Official Avora Bank Telegram channel.
           </p>
         </section>
       </div>

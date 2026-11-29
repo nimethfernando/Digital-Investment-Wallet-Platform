@@ -350,7 +350,7 @@ export const KycVerificationModal: React.FC<KycVerificationModalProps> = ({
                       If required by your jurisdiction or onboarding process, email a clear scan of your government ID (Passport, National ID, or Driver&apos;s License) and proof of address to:
                     </p>
                     <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 font-mono text-emerald-300 space-y-1">
-                      <div>Compliance Desk: desk@avorabank.com</div>
+                      <div>Compliance Desk: avorabank@gmail.com</div>
                       <div>Subject: KYC Verification — {user?.email}</div>
                       <div>Account ID: {user?.accountNumber || 'Your Avora Account'}</div>
                     </div>

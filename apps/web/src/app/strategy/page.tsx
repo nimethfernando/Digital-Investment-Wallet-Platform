@@ -42,12 +42,12 @@ export default function StrategyPage() {
       metrics: ['Delta-Neutral Hedged', '0% Directional Exposure', '24/7 Automated Execution'],
     },
     {
-      title: 'OTC Liquidity & Counter Desk Turnover',
+      title: 'OTC Liquidity & Settlement Desk Turnover',
       allocation: '30%',
       riskLevel: 'Low',
       description:
-        `Market-making commissions (${vars.otc_total_fee} total split: ${vars.otc_broker_fee} Broker + ${vars.otc_platform_fee} Platform) generated from our physical OTC cash desk in Tbilisi (Freedom Square) and direct institutional bank settlement rails (USD, EUR, GEL, INR). High capital velocity ensures returns are backed by immediate trading volume.`,
-      metrics: ['Instant Settlement', 'Physical Tbilisi Counter', 'High Daily Velocity'],
+        `Market-making commissions (${vars.otc_total_fee} total split: ${vars.otc_broker_fee} Broker + ${vars.otc_platform_fee} Platform) generated from our verified OTC liquidity desks and direct institutional bank settlement rails (USD, EUR, GEL, INR). High capital velocity supports active trading volume.`,
+      metrics: ['Instant Escrow Settlement', 'Verified OTC Settlement Desks', 'High Daily Velocity'],
     },
     {
       title: 'Institutional Secured Debt Facilities',
@@ -143,21 +143,21 @@ export default function StrategyPage() {
           <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
             <div className="text-sm font-bold text-emerald-400">Term Stability</div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              The {vars.lock_in_months}-month lock-in guarantees that arbitrage bots and market-making desks have consistent balance sheet depth to capture spreads without premature unwinding.
+              The {vars.lock_in_months}-month lock-in ensures that arbitrage strategies and market-making desks maintain consistent balance sheet depth to capture spreads without premature unwinding.
             </p>
           </div>
 
           <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
-            <div className="text-sm font-bold text-emerald-400">Predictable Yields</div>
+            <div className="text-sm font-bold text-emerald-400">Structured Target Yields</div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              {vars.monthly_return} monthly returns are generated from active desk volume and credited directly into your Avora ledger wallet on the {vars.payout_day} day of each calendar month.
+              {vars.monthly_return} target monthly returns are generated from active desk volume and credited directly into your Avora ledger wallet on the {vars.payout_day} day of each calendar month.
             </p>
           </div>
 
           <div className="p-5 rounded-2xl bg-white/5 border border-white/10 space-y-2">
             <div className="text-sm font-bold text-emerald-400">{vars.withdrawal_processing_days}-Day Settlement Window</div>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Opening withdrawal requests on the {vars.withdrawal_window_day} of each month provides our treasury desk a controlled {vars.withdrawal_processing_days}-day window to settle bank wires or prepare Tbilisi cash.
+              Opening withdrawal requests on the {vars.withdrawal_window_day} of each month provides our treasury desk a controlled {vars.withdrawal_processing_days}-day window to settle bank wires or execute USDT disbursements.
             </p>
           </div>
         </div>
@@ -181,9 +181,9 @@ export default function StrategyPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
           <div className="space-y-3">
-            <h4 className="font-bold text-slate-900 dark:text-white">Georgia & National Bank Compliance</h4>
+            <h4 className="font-bold text-slate-900 dark:text-white">Operational Standards & Identity Verification</h4>
             <p>
-              Our physical counter operations in Tbilisi, Georgia adhere to the regulatory directives promulgated by the National Bank of Georgia (NBG) for Virtual Asset Service Providers (VASPs). Strict on-site identification is performed for all over-the-counter cash payouts.
+              Operating from Georgia, our platform adheres to strict Virtual Asset Service Provider (VASP) compliance guidelines and mandatory Know Your Customer (KYC) verification procedures for all accounts, deposits, and settlement disbursements.
             </p>
           </div>
 

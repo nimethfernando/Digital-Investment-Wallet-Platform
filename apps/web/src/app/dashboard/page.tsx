@@ -663,7 +663,7 @@ function DashboardContent() {
       } else {
         const defaults: SavedPayee[] = [
           { id: '1', name: 'Global Treasury Desk', identifier: 'treasury@avorabank.com', accountNumber: 'AVR-1000-0001' },
-          { id: '2', name: 'Tbilisi Counter Cash Desk', identifier: 'tbilisi-desk@avorabank.com', accountNumber: 'AVR-2000-0002' },
+          { id: '2', name: 'Georgia Regional OTC Desk', identifier: 'tbilisi-desk@avorabank.com', accountNumber: 'AVR-2000-0002' },
         ];
         setSavedPayees(defaults);
         localStorage.setItem('avora_saved_payees', JSON.stringify(defaults));
@@ -1853,7 +1853,7 @@ function DashboardContent() {
                       ? 'Your KYC documents are currently under review by Compliance. Restricted financial features will unlock once approved.'
                       : viewedUser.kycNotes
                       ? `Compliance Note: ${viewedUser.kycNotes}`
-                      : 'Registered accounts have limited access until identity verification (KYC) is approved by Administration. Upload documents or submit via desk@avorabank.com.'}
+                      : 'Registered accounts have limited access until identity verification (KYC) is approved by Administration. Upload documents or submit via avorabank@gmail.com.'}
                   </p>
                 </div>
               </div>
@@ -2452,7 +2452,7 @@ function DashboardContent() {
               {packages.length === 0 && startupInvestments.length === 0 && !tokenStatus?.earlyAccess?.registeredInterest ? (
                 <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-dashed border-slate-300 dark:border-slate-800 text-center space-y-4">
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    You currently have no capital deployed. Deploy funds into guaranteed monthly fixed deposits, venture equity, or token allocations:
+                    You currently have no capital deployed. Deploy funds into fixed-term monthly deposit packages, venture equity, or token allocations:
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
                     <Link
@@ -4022,7 +4022,7 @@ function DashboardContent() {
                 <div className="space-y-1">
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-bold">
                     <Calendar className="w-3.5 h-3.5" />
-                    <span>Guaranteed Monthly Yield Distribution</span>
+                    <span>Scheduled Monthly Target Yield Distribution</span>
                   </div>
                   <h3 className="text-lg font-black tracking-tight">
                     Next Distribution: {new Date(earningsSummary.nextScheduledYieldDate).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}

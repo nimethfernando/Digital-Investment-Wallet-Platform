@@ -43,12 +43,12 @@
   },
   "exchange": {
     "title": "Avora OTC Desk & Currency Exchange",
-    "subtitle": "Direct platform exchange of USDT for USD, EUR, INR, and GEL with custom spreads, instant bank wires, and physical Tbilisi counter collection operating until 21:00 GCC time.",
+    "subtitle": "Direct platform exchange of USDT for USD, EUR, INR, and GEL with custom spreads, instant bank wires, and verified OTC desk settlement.",
     "youPay": "You Send",
     "youReceive": "You Receive",
     "exchangeRate": "Locked Rate",
     "spreadFee": "Platform Conversion Spread",
-    "pickupOption": "Cash Pickup at Tbilisi Counter (Open until 21:00 GCC time)",
+    "pickupOption": "Regional OTC Desk Settlement",
     "bankOption": "Direct Bank Wire (SWIFT / SEPA / IMPS)",
     "btnSwap": "Lock Quote & Exchange"
   },
@@ -67,9 +67,9 @@
   "footer": {
     "description": "Avora Bank provides institutional-grade digital asset packages, global remittance corridors, OTC exchange services, and P2P trading with immutable double-entry ledger accounting.",
     "rights": "All rights reserved. Avora Bank Digital Wealth & Settlement Desk.",
-    "address": "Freedom Square & Chavchavadze Ave 37M, Tbilisi 0162, Georgia",
-    "phones": "+995 555433091",
-    "telegram": "@avorallc",
+    "address": "Georgia",
+    "phones": "avorabank@gmail.com",
+    "telegram": "Official Avora Bank Telegram",
     "hours": "Global Settlement Desk: 24/7 Digital OTC, SEPA Wire & USDT Liquidity Rails",
     "complianceNote": "Operations strictly adhere to applicable virtual asset service provider guidelines and standard KYC/AML verification protocols."
   }

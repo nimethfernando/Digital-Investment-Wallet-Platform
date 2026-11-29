@@ -94,15 +94,13 @@ function TrackTransferContent() {
           >
             Send Money
           </Link>
-          <a
-            href="https://t.me/avorallc"
-            target="_blank"
-            rel="noopener noreferrer"
+          <Link
+            href="/contact"
             className="px-3 py-1.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-sky-400 hover:bg-sky-500/25 text-xs font-bold transition-all flex items-center gap-1.5"
           >
             <Send className="w-3 h-3" />
-            <span>Telegram Support</span>
-          </a>
+            <span>Official Support</span>
+          </Link>
         </div>
       </header>
 

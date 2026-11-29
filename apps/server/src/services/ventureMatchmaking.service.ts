@@ -248,10 +248,10 @@ export class VentureMatchmakingService {
           UPDATE diw_venture_opportunities
           SET status = 'PUBLISHED',
               approvedBy = COALESCE(approvedBy, 'SYSTEM_DESK'),
-              approvedByEmail = COALESCE(approvedByEmail, 'desk@avorabank.com'),
+              approvedByEmail = COALESCE(approvedByEmail, 'avorabank@gmail.com'),
               approvedAt = COALESCE(approvedAt, createdAt),
               publishedBy = COALESCE(publishedBy, 'SYSTEM_DESK'),
-              publishedByEmail = COALESCE(publishedByEmail, 'desk@avorabank.com'),
+              publishedByEmail = COALESCE(publishedByEmail, 'avorabank@gmail.com'),
               publishedAt = COALESCE(publishedAt, createdAt)
           WHERE status = 'ACTIVE'
         `);

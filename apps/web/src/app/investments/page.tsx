@@ -2064,7 +2064,7 @@ export default function InvestmentsMarketplacePage() {
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                    {selectedCampaign.contactInfo?.contactEmail || 'investments@avorabank.com'}
+                    {selectedCampaign.contactInfo?.contactEmail || 'avorabank@gmail.com'}
                     {selectedCampaign.contactInfo?.contactPhone ? ` • ${selectedCampaign.contactInfo.contactPhone}` : ''}
                     {selectedCampaign.contactInfo?.contactNote ? ` — ${selectedCampaign.contactInfo.contactNote}` : ''}
                   </p>
@@ -3007,7 +3007,7 @@ export default function InvestmentsMarketplacePage() {
       {/* ========================================================================= */}
       {contactModalOpen && selectedCampaign && (() => {
         const contact = selectedCampaign.contactInfo || {};
-        const contactEmail = contact.contactEmail?.trim() || 'investments@avorabank.com';
+        const contactEmail = contact.contactEmail?.trim() || 'avorabank@gmail.com';
         const contactName = contact.contactName?.trim() || `${selectedCampaign.companyName} Investor Relations`;
         const contactRole = contact.contactRole?.trim() || 'Institutional Deal Desk';
         const contactPhone = contact.contactPhone?.trim();

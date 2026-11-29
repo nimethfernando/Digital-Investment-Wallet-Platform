@@ -609,7 +609,7 @@ class AuthService {
           </div>
 
           <p style="color: #64748b; font-size: 11px; line-height: 1.5; margin-top: 24px; border-top: 1px solid #1e293b; padding-top: 16px;">
-            This security link is valid for 1 hour. If you did not request a password reset, please disregard this email or notify our security team at desk@avorabank.com.
+            This security link is valid for 1 hour. If you did not request a password reset, please disregard this email or notify our security team at avorabank@gmail.com.
           </p>
         </div>
       `,

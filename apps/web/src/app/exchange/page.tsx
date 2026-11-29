@@ -2334,24 +2334,22 @@ export default function ExchangeDeskPage() {
             </p>
             <div className="flex flex-col gap-1.5 text-xs text-slate-400">
               <div>
-                Direct Desk Line:{' '}
+                Official Support Email:{' '}
                 <a
-                  href="tel:+995555433091"
+                  href="mailto:avorabank@gmail.com"
                   className="font-mono text-emerald-400 font-bold hover:underline"
                 >
-                  +995 555433091
+                  avorabank@gmail.com
                 </a>
               </div>
               <div>
-                Telegram Concierge:{' '}
-                <a
-                  href="https://t.me/avorallc"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                Telegram:{' '}
+                <Link
+                  href="/contact"
                   className="font-mono text-sky-400 font-bold hover:underline"
                 >
-                  @avorallc
-                </a>
+                  Official Avora Bank Telegram Channel
+                </Link>
               </div>
             </div>
           </div>

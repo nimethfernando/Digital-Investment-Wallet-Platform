@@ -52,14 +52,21 @@ export default function RiskDisclosurePage() {
         </section>
 
         <section className="space-y-2">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white">4. Withdrawal Window & Administrative Processing</h2>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">4. Startup &amp; Venture Investment Risks</h2>
           <p>
-            Withdrawal requests are accepted exclusively on the 1st day of each month. Submitted requests are subjected to a standard 15-day compliance verification, anti-fraud review, and bank settlement cycle before external disbursement via wire or Tbilisi counter pickup.
+            Startup and venture investments offered on the platform involve early-stage and growth-stage private businesses and carry significant risk of illiquidity, dilution, and partial or total loss of invested capital. Returns are not guaranteed. Information provided by startups is clearly distinguished from Avora-verified information, and investors should conduct independent due diligence and commit only capital they can afford to lose.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">5. Withdrawal Window &amp; Administrative Processing</h2>
+          <p>
+            Withdrawal requests are processed according to the platform&apos;s configured withdrawal schedule and settlement rules. Submitted requests undergo compliance verification, anti-fraud review, and banking or blockchain settlement processing before external disbursement via approved bank wire or crypto networks.
           </p>
         </section>
 
         <section className="space-y-2 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-900 dark:text-rose-200">
-          <h2 className="text-lg font-bold text-rose-700 dark:text-rose-300">5. Strict Prohibition of Outside-System Transactions &amp; Zero Recovery Liability</h2>
+          <h2 className="text-lg font-bold text-rose-700 dark:text-rose-300">6. Strict Prohibition of Outside-System Transactions &amp; Zero Recovery Liability</h2>
           <p>
             All OTC desk quotes, P2P trades, escrow settlements, and payments must occur exclusively inside the official Avora Bank platform and recorded escrow rooms.{' '}
             <strong>

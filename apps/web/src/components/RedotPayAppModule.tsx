@@ -70,7 +70,7 @@ const ALL_FIAT_CURRENCIES_META: Array<{ code: string; sub: string; sym: string }
   { code: 'USD', sub: 'US Dollar (Federal Reserve Clearing)', sym: '$' },
   { code: 'EUR', sub: 'Euro (SEPA Target2 Clearing)', sym: '€' },
   { code: 'GBP', sub: 'British Pound (Faster Payments / CHAPS)', sym: '£' },
-  { code: 'GEL', sub: 'Georgian Lari (Tbilisi OTC Counter)', sym: '₾' },
+  { code: 'GEL', sub: 'Georgian Lari (National Bank Clearing)', sym: '₾' },
   { code: 'INR', sub: 'Indian Rupee (UPI / IMPS Rails)', sym: '₹' },
   { code: 'AED', sub: 'UAE Dirham (Central Bank UAEFTS)', sym: 'د.إ' },
   { code: 'LKR', sub: 'Sri Lankan Rupee (CEFTS / Colombo Desk)', sym: 'Rs' },
@@ -1667,25 +1667,23 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
             )}
           </div>
 
-          {/* Card D: Official Telegram Concierge & Community */}
+          {/* Card D: Official Support & Telegram Channel */}
           <div className="p-6 rounded-3xl bg-gradient-to-r from-sky-50 via-slate-50 to-blue-50/50 dark:from-blue-950/40 dark:to-slate-900 border border-sky-200/70 dark:border-blue-900/40 shadow-xl shadow-slate-200/40 dark:shadow-xl relative overflow-hidden flex items-center justify-between">
             <div className="space-y-1.5 z-10">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-sky-500 dark:bg-sky-400 animate-pulse" />
-                <span className="text-[11px] font-bold text-sky-700 dark:text-sky-400 uppercase tracking-wider">Avora Telegram VIP</span>
+                <span className="text-[11px] font-bold text-sky-700 dark:text-sky-400 uppercase tracking-wider">Official Support Desk</span>
               </div>
-              <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">Direct Concierge (@avorallc)</h4>
+              <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">avorabank@gmail.com</h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xs">
-                Connect with desk specialists, verified P2P traders, and 24/7 OTC clearing managers.
+                Connect with official Avora Bank support or reach us via our Official Avora Bank Telegram channel.
               </p>
             </div>
             <a
-              href="https://t.me/avorallc"
-              target="_blank"
-              rel="noopener noreferrer"
+              href="mailto:avorabank@gmail.com"
               className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow-md shadow-sky-500/20 shrink-0 z-10 transition-all cursor-pointer active:scale-95"
             >
-              Join TG ↗
+              Contact Desk ↗
             </a>
           </div>
 

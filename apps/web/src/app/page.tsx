@@ -79,7 +79,7 @@ export default function HomePage() {
   const virtualCardsEnabled = settings.enable_virtual_cards === 'true';
 
   // Split FAQ State
-  const [faqCategory, setFaqCategory] = useState<'all' | 'yield' | 'cards' | 'otc' | 'security'>('all');
+  const [faqCategory, setFaqCategory] = useState<'all' | 'account' | 'deposits' | 'yield' | 'startups' | 'cards' | 'otc' | 'security'>('all');
   const [openFaq, setOpenFaq] = useState<string | null>('01');
 
   // Newsletter subscription state
@@ -141,87 +141,103 @@ export default function HomePage() {
   const faqs = [
     {
       id: '01',
-      category: 'yield' as const,
-      badge: 'Fixed Yield Packages',
-      q: 'What is the package investment structure at Avora Bank?',
-      a: `Investment packages range from USD ${pkgMinNum.toLocaleString()} to USD ${pkgMaxNum.toLocaleString()} per package. Every package generates a unique immutable Package ID in our ledger, allowing you to track purchase dates, ${platformVars.lock_in_months}-month lock-in status, and target ${platformVars.monthly_return} monthly return independently.`,
-      highlights: ['Multi-package portfolio capability', `Independent ${platformVars.lock_in_months}-month vault lock-in`, `${platformVars.monthly_return} monthly return credited on ${platformVars.payout_day} of month`],
+      category: 'account' as const,
+      badge: 'Account Registration & KYC',
+      q: 'How do I register an Avora Bank account and complete KYC identity verification?',
+      a: 'Register with a valid email address and strong credentials to receive your unique Avora Account Number. To activate financial features—including deposits, withdrawals, Fixed Deposit (FD) packages, startup allocations, and P2P/OTC trading—upload a valid government-issued identity document (Passport, National ID, or Driver\'s License) through the KYC Verification modal in your dashboard or submit via avorabank@gmail.com.',
+      highlights: ['Unique Avora Account Number upon registration', 'Government ID verification required for financial operations', 'Fast compliance review via dashboard upload or avorabank@gmail.com'],
     },
     {
       id: '02',
-      category: 'yield' as const,
-      badge: 'Monthly Returns',
-      q: 'How are monthly returns credited and calculated?',
-      a: `A target yield of ${platformVars.monthly_return_decimal} per month is calculated on active packages and credited automatically into your Avora internal wallet balance on the ${platformVars.payout_day} of each calendar month via our atomic double-entry ledger. All distributions are immediately compounding or withdrawable.`,
-      highlights: [`Automated ${platformVars.payout_day}-of-month ledger crediting`, 'Audited before-and-after balance logs', 'Zero manual claim actions required'],
+      category: 'deposits' as const,
+      badge: 'Crypto & Fiat Deposits',
+      q: 'How do deposits, crypto network transfers, and payment confirmations work?',
+      a: 'You can fund your Avora Bank wallet via crypto (USDT on BEP-20 / BNB Smart Chain, TRC-20, or ERC-20) or verified bank wire. For crypto deposits, send the exact amount to the designated custody address shown in your deposit modal and submit your transaction hash (TxID). On-chain BSC transfers can be verified automatically by our blockchain scanner, while manual wire or crypto references are reconciled by the Treasury Desk and credited via an atomic double-entry ledger journal.',
+      highlights: ['Multi-network USDT support (BEP-20, TRC-20, ERC-20)', 'On-chain transaction hash (TxID) verification', 'Instant double-entry ledger balance reconciliation'],
     },
     {
       id: '03',
+      category: 'deposits' as const,
+      badge: 'Withdrawals & Settlement',
+      q: 'How do withdrawal requests and settlement processing windows work?',
+      a: `Withdrawal requests for available balances, monthly target yields, or matured principal open on the ${platformVars.withdrawal_window_day} of each calendar month. Every withdrawal request enters a ${platformVars.withdrawal_processing_days}-day administrative compliance and settlement queue before funds are disbursed via verified bank wire (SWIFT/SEPA) or direct USDT wallet transfer.`,
+      highlights: [`${platformVars.withdrawal_window_day}-of-month withdrawal window`, `${platformVars.withdrawal_processing_days}-day compliance & treasury settlement queue`, 'Disbursement via verified bank wire or USDT address'],
+    },
+    {
+      id: '04',
       category: 'yield' as const,
-      badge: 'Settlement Windows',
-      q: 'How does the two-stage withdrawal settlement work?',
-      a: `Withdrawal requests for monthly yields or matured principal open on the ${platformVars.withdrawal_window_day} of each calendar month. Requests enter a ${platformVars.withdrawal_processing_days}-day administrative settlement queue where compliance checks are conducted, after which disbursements are executed via SWIFT/SEPA wire or direct USDT wallet transfer.`,
-      highlights: ['Orderly treasury liquidity management', 'Settlement via verified bank wire or USDT', 'Automatic anti-fraud & compliance clearance'],
+      badge: 'Fixed Deposit (FD) Packages',
+      q: 'What is the Fixed Deposit (FD) package structure and lock-in period?',
+      a: `Fixed Deposit packages range from USD ${pkgMinNum.toLocaleString()} to USD ${pkgMaxNum.toLocaleString()} per package with configurable terms (such as ${platformVars.lock_in_months}-month, 12-month, 36-month, or 60-month lock-in periods). Each deployment creates an immutable Package ID with a scheduled monthly payout calendar. Principal remains locked until the contractual maturity date.`,
+      highlights: ['Multi-package portfolio capability', `Contractual lock-in periods (${platformVars.lock_in_months}+ months)`, 'Transparent monthly payout schedule per contract'],
+    },
+    {
+      id: '05',
+      category: 'yield' as const,
+      badge: 'Monthly Payouts',
+      q: 'How are monthly FD package returns calculated and distributed?',
+      a: `A proposed target yield of ${platformVars.monthly_return_decimal} per month is calculated on active packages and credited to your Avora internal wallet balance on each scheduled monthly anniversary date once the date arrives. Future scheduled periods remain in SCHEDULED status until their payout date is reached. Target returns are subject to platform terms and market conditions.`,
+      highlights: ['Credited on scheduled monthly anniversary dates', 'Audited before-and-after ledger balance logs', 'Future periods clearly marked as SCHEDULED until due'],
+    },
+    {
+      id: '06',
+      category: 'startups' as const,
+      badge: 'Startup Investments & Lock-In',
+      q: 'How do Startup Investments, lock-in periods, and early-exit rules work?',
+      a: 'Each startup campaign features a 360° investment profile detailing the business model, founders, funding round, previous fundraising history, year-by-year milestones, titled financial/due-diligence documents, and specific lock-in terms. Investments are locked for the stated commitment period. The backend enforces lock-in maturity dates and blocks premature withdrawals; if a campaign explicitly permits early exit, any applicable early-exit fee or adjustment is calculated automatically according to the campaign terms.',
+      highlights: ['Complete 360° startup profile & document data room', 'Strict backend enforcement of lock-in maturity dates', 'Automatic early-exit fee calculation where permitted'],
+    },
+    {
+      id: '07',
+      category: 'startups' as const,
+      badge: 'Investment Risks & Provenance',
+      q: 'Are startup or package returns guaranteed, and how is startup data verified?',
+      a: 'No. Startup and digital asset investments carry significant risk, returns are not guaranteed, and investors may lose some or all of their invested capital. Avora Bank clearly distinguishes information provenance across every listing: Startup-Provided Information, Avora-Verified Information, Third-Party / Independent Information, Publicly Available Information, and Not Independently Verified. Before investing, users must review and accept the mandatory risk & lock-in acknowledgement.',
+      highlights: ['Returns are never guaranteed; capital is at risk', '5-tier information verification provenance badges', 'Mandatory audited pre-investment risk acknowledgement'],
     },
     ...(virtualCardsEnabled
       ? [
           {
-            id: '04',
+            id: '08',
             category: 'cards' as const,
             badge: 'Virtual Cards',
-            q: 'When will Avora Bank Virtual Visa / Mastercard issuance launch?',
-            a: 'Every Avora Bank account includes an integrated Virtual Card module with spending limits, freeze toggles, and global merchant acceptance.',
+            q: 'How does the Avora Bank Virtual Card module work?',
+            a: 'When enabled, the Virtual Card module provides configurable spending limits, instant freeze/unfreeze controls, and multi-currency balance integration.',
             highlights: ['Instant card generation & activation', 'Real-time multi-currency settlement (USD/EUR)', 'Freeze/unfreeze switch & spend limits'],
-          },
-          {
-            id: '05',
-            category: 'cards' as const,
-            badge: 'Mobile Wallets',
-            q: 'Can I connect my Avora virtual card to Apple Pay & Google Wallet?',
-            a: 'Yes. The cards support standard EMV tokenization protocols for frictionless 1-tap addition to Apple Pay and Google Wallet, enabling tap-to-pay at POS terminals, contactless transit systems, and online checkout with biometric Face ID authentication.',
-            highlights: ['Instant tokenization via Apple Wallet & Google Pay', 'Contactless NFC POS compatibility worldwide', 'Biometric protection & token masking'],
           },
         ]
       : []),
     {
-      id: '06',
-      category: 'otc' as const,
-      badge: 'OTC Liquidity Rails',
-      q: 'How does digital OTC settlement operate globally?',
-      a: 'Avora Bank provides 24/7 institutional digital OTC settlement for large volume transactions. Trades settle directly to your verified bank wire (SEPA/SWIFT) or TRC-20/ERC-20 USDT wallet with tight benchmark spreads, zero slippage, and cryptographic double-entry ledger security.',
-      highlights: ['Direct SEPA, SWIFT & USDT settlement rails', `Transparent ${platformVars.otc_total_fee} total fee (${platformVars.otc_broker_fee} Broker + ${platformVars.otc_platform_fee} Platform)`, 'Dedicated partner desks in Dubai & Colombo'],
-    },
-    {
-      id: '07',
-      category: 'otc' as const,
-      badge: 'Global Remittance',
-      q: 'What are the fees and delivery times for cross-border remittance?',
-      a: `Our global remittance service connects to ${platformVars.countries_count} destination countries across ${platformVars.corridors_count} primary corridors. Transfers feature guaranteed exchange rates with transparent ${platformVars.fx_margin} margin adjustments and a ${platformVars.transfer_fee} flat transfer fee. Most corridors settle within ${platformVars.delivery_days} business days directly into the recipient's local bank account.`,
-      highlights: [`${platformVars.countries_count} searchable countries worldwide`, 'Real-time transparent fee & quote breakdown', 'Fast delivery directly to local recipient accounts'],
-    },
-    {
-      id: '08',
-      category: 'otc' as const,
-      badge: 'P2P Escrow',
-      q: 'How does the P2P Escrow Trading Board protect buyers and sellers?',
-      a: 'Our P2P marketplace features automated ledger escrow locking. When a trade is initiated, the seller\'s USDT is securely locked inside the Avora Vault until the seller verifies fiat payment receipt across regional payment rails (such as UPI, UAE Bank Transfer, BenefitPay, etc.). Disputes are mediated 24/7 by compliance officers.',
-      highlights: ['Vault escrow lock on trade creation', 'Zero counterparty risk for buyers', 'Global payment rails supported'],
-    },
-    {
       id: '09',
-      category: 'security' as const,
-      badge: 'Double-Entry Ledger',
-      q: 'What makes your double-entry ledger secure and API-independent?',
-      a: 'Our self-hosted double-entry ledger records every single financial transaction with unique Transaction ID, User ID, Package ID, before/after balances, and cryptographic idempotency. Total debits always equal total credits with zero reliance on 3rd-party banking APIs or external custodial dependencies.',
-      highlights: ['Mathematically verifiable balance integrity', 'Zero 3rd-party banking API dependencies', 'Immutable audit trails & transaction hashes'],
+      category: 'otc' as const,
+      badge: 'P2P Escrow & OTC Desks',
+      q: 'How do the P2P Escrow Trading Board and OTC Liquidity Desks protect users?',
+      a: `Our P2P marketplace uses automated ledger escrow locking: when a trade begins, the seller's digital assets are locked in the Avora Vault until payment is confirmed. Regional OTC desks operate with a bonded security deposit and transparent ${platformVars.otc_total_fee} fee structure (${platformVars.otc_broker_fee} Broker + ${platformVars.otc_platform_fee} Platform). Never conduct off-platform transactions; off-platform trades are strictly prohibited.`,
+      highlights: ['Automated vault escrow lock on trade creation', 'Bonded OTC desk operators & compliance mediation', 'Strict zero-tolerance policy against off-platform trades'],
     },
     {
       id: '10',
+      category: 'otc' as const,
+      badge: 'Global Remittance',
+      q: 'What are the fees and delivery times for cross-border remittance?',
+      a: `Our global remittance service connects to ${platformVars.countries_count} destination countries across ${platformVars.corridors_count} primary corridors. Transfers feature transparent ${platformVars.fx_margin} margin adjustments and a ${platformVars.transfer_fee} flat transfer fee, settling within ${platformVars.delivery_days} business days directly into the recipient's bank account.`,
+      highlights: [`${platformVars.countries_count} searchable countries worldwide`, 'Real-time transparent fee & quote breakdown', 'Direct settlement to recipient accounts'],
+    },
+    {
+      id: '11',
       category: 'security' as const,
-      badge: 'Capital Protection',
-      q: 'How does Avora Bank guarantee principal safety during market volatility?',
-      a: `Avora Bank isolates investment package principals from speculative trading activities. Capital is backed by structured OTC commission revenue (${platformVars.otc_total_fee} fee splits), high capital velocity liquidity pools, and conservative treasury reserves, ensuring your principal remains insulated from crypto market volatility.`,
-      highlights: [`Isolated package vaults with ${platformVars.lock_in_months}-month terms`, 'Non-speculative revenue from high-turnover OTC spreads', 'Full reserve backing with multi-sig protection'],
+      badge: 'Ledger & Session Security',
+      q: 'How are my account, sessions, and ledger balances protected?',
+      a: 'Avora Bank uses a self-hosted immutable double-entry ledger where every transaction records a unique Transaction ID, before/after balances, and cryptographic idempotency. Accounts are protected by encrypted sessions, Two-Factor Authentication (2FA), automated idle session timeouts, and comprehensive administrative audit logs.',
+      highlights: ['Mathematically verifiable double-entry ledger', 'Two-Factor Authentication (2FA) & session security', 'Full audit trails on all account and balance actions'],
+    },
+    {
+      id: '12',
+      category: 'security' as const,
+      badge: 'Official Support Channels',
+      q: 'How can I contact official Avora Bank support?',
+      a: 'For account assistance, KYC compliance, deposit/withdrawal reconciliation, or investment inquiries, contact our official support team exclusively via email at avorabank@gmail.com or through the Official Avora Bank Telegram contact/channel and the in-app Client Support ticket desk.',
+      highlights: ['Official Email: avorabank@gmail.com', 'Official Avora Bank Telegram contact/channel', '24/7 in-app Client Support & Inquiry ticket desk'],
     },
   ];
 
@@ -432,6 +448,122 @@ export default function HomePage() {
                 <span>Learn About Avora</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* Public Client Help & FAQ Accordion */}
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+            <div className="lg:col-span-5 space-y-5">
+              <div className="space-y-2.5">
+                <span className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                  Client Help Center &amp; FAQs
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+                  Frequently Asked Questions
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Everything you need to know about account registration, KYC verification, crypto &amp; fiat deposits, Fixed Deposit (FD) packages, Startup Investments, lock-in rules, and platform security.
+                </p>
+              </div>
+
+              <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                <p className="text-xs font-bold text-slate-900 dark:text-white">Official Avora Bank Contact Channels</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <a
+                    href="mailto:avorabank@gmail.com"
+                    className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200"
+                  >
+                    <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>avorabank@gmail.com</span>
+                  </a>
+                  <Link
+                    href="/contact"
+                    className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200"
+                  >
+                    <Send className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>Official Telegram</span>
+                  </Link>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { key: 'all', label: 'All Questions', count: faqs.length },
+                  { key: 'account', label: 'Account & KYC', count: faqs.filter(f => f.category === 'account').length },
+                  { key: 'deposits', label: 'Deposits & Withdrawals', count: faqs.filter(f => f.category === 'deposits').length },
+                  { key: 'yield', label: 'FD Packages', count: faqs.filter(f => f.category === 'yield').length },
+                  { key: 'startups', label: 'Startup Investments', count: faqs.filter(f => f.category === 'startups').length },
+                  { key: 'otc', label: 'P2P & OTC', count: faqs.filter(f => f.category === 'otc').length },
+                  { key: 'security', label: 'Security & Support', count: faqs.filter(f => f.category === 'security').length },
+                ].map((cat) => (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    onClick={() => {
+                      setFaqCategory(cat.key as any);
+                      const matching = cat.key === 'all' ? faqs[0] : faqs.find(f => f.category === cat.key);
+                      if (matching) setOpenFaq(matching.id);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      faqCategory === cat.key
+                        ? 'bg-emerald-500 text-slate-950 shadow-sm font-black'
+                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    <span>{cat.label}</span>
+                    <span className="text-[10px] opacity-75">({cat.count})</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-7 space-y-3">
+              {filteredFaqs.map((faq) => {
+                const isOpen = openFaq === faq.id;
+                return (
+                  <div
+                    key={faq.id}
+                    className={`rounded-2xl border transition-all overflow-hidden ${
+                      isOpen
+                        ? 'border-emerald-500/50 bg-white dark:bg-slate-900 shadow-md'
+                        : 'border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/60'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaq(isOpen ? null : faq.id)}
+                      className="w-full text-left p-4 sm:p-5 flex items-start justify-between gap-4 cursor-pointer"
+                    >
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-mono tracking-wider uppercase font-bold text-emerald-600 dark:text-emerald-400">
+                          {faq.badge}
+                        </span>
+                        <h4 className="font-bold text-sm text-slate-900 dark:text-white leading-snug">
+                          {faq.q}
+                        </h4>
+                      </div>
+                      <ChevronDown className={`w-4 h-4 shrink-0 mt-1 text-slate-400 transition-transform ${isOpen ? 'rotate-180 text-emerald-500' : ''}`} />
+                    </button>
+                    {isOpen && (
+                      <div className="px-4 sm:px-5 pb-5 pt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-100 dark:border-slate-800 space-y-3">
+                        <p className="pt-2">{faq.a}</p>
+                        {faq.highlights && faq.highlights.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                            {faq.highlights.map((h, i) => (
+                              <div key={i} className="flex items-center gap-1.5 text-[11px] text-slate-700 dark:text-slate-300 font-medium">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                <span>{h}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -1517,22 +1649,20 @@ export default function HomePage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <a
-                  href="https://t.me/avorallc"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href="mailto:avorabank@gmail.com"
+                  className="p-3 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-500 shadow-sm"
+                >
+                  <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>avorabank@gmail.com</span>
+                </a>
+
+                <Link
+                  href="/contact"
                   className="p-3 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-500 shadow-sm"
                 >
                   <Send className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>Telegram @avorallc</span>
-                </a>
-
-                <a
-                  href="tel:+995555433091"
-                  className="p-3 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-500 shadow-sm"
-                >
-                  <Phone className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>+995 555433091</span>
-                </a>
+                  <span>Official Avora Telegram</span>
+                </Link>
               </div>
             </div>
 
@@ -1544,10 +1674,13 @@ export default function HomePage() {
               <div className="flex flex-wrap gap-2">
                 {[
                   { key: 'all', label: 'All Questions', count: faqs.length },
-                  { key: 'yield', label: 'Yield & FD Packages', count: faqs.filter(f => f.category === 'yield').length },
-                  ...(virtualCardsEnabled ? [{ key: 'cards', label: 'Virtual Visa Cards', count: faqs.filter(f => f.category === 'cards').length }] : []),
-                  { key: 'otc', label: 'OTC & Remittance', count: faqs.filter(f => f.category === 'otc').length },
-                  { key: 'security', label: 'Ledger Security', count: faqs.filter(f => f.category === 'security').length },
+                  { key: 'account', label: 'Account & KYC', count: faqs.filter(f => f.category === 'account').length },
+                  { key: 'deposits', label: 'Deposits & Withdrawals', count: faqs.filter(f => f.category === 'deposits').length },
+                  { key: 'yield', label: 'FD Packages & Payouts', count: faqs.filter(f => f.category === 'yield').length },
+                  { key: 'startups', label: 'Startup Investments', count: faqs.filter(f => f.category === 'startups').length },
+                  ...(virtualCardsEnabled ? [{ key: 'cards', label: 'Virtual Cards', count: faqs.filter(f => f.category === 'cards').length }] : []),
+                  { key: 'otc', label: 'P2P & OTC Desks', count: faqs.filter(f => f.category === 'otc').length },
+                  { key: 'security', label: 'Security & Support', count: faqs.filter(f => f.category === 'security').length },
                 ].map((cat) => (
                   <button
                     key={cat.key}
@@ -1712,7 +1845,7 @@ export default function HomePage() {
               Ready to Join Avora Bank?
             </h3>
             <p className="text-slate-300 text-sm leading-relaxed">
-              Open your private client account, access your unique Avora Account Number, and deploy capital with guaranteed double-entry protection.
+              Open your private client account, access your unique Avora Account Number, and deploy capital with immutable double-entry ledger protection.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
               <Link

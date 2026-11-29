@@ -56,13 +56,13 @@ export default function ContactPage() {
       <div className="text-center max-w-3xl mx-auto space-y-4">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/70 border border-blue-200 dark:border-blue-900 text-blue-700 dark:text-blue-300 text-xs font-semibold">
           <Building2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-          <span>Global Settlement Desk &amp; Concierge</span>
+          <span>Client Support &amp; Settlement Desk</span>
         </div>
         <h1 className="text-3xl sm:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-          Contact Our Operations Team
+          Contact Avora Bank Support
         </h1>
         <p className="text-slate-600 dark:text-slate-400 text-base leading-relaxed">
-          Submit an inquiry for digital investment packages, institutional liquidity rails, or connect directly with our settlement desk via Telegram or direct phone.
+          Submit an inquiry for fixed deposit packages, startup investments, deposits, withdrawals, or P2P/OTC services, or reach our official support channels via email or Telegram.
         </p>
       </div>
 
@@ -70,25 +70,17 @@ export default function ContactPage() {
         <div className="lg:col-span-5 space-y-8">
           <div className="p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-6">
             <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-              Global Operations Desk
+              Official Contact Channels
             </h3>
 
             <div className="space-y-4 text-sm text-slate-600 dark:text-slate-300">
               <div className="flex items-start gap-3">
-                <MapPin className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                <Mail className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-slate-900 dark:text-white">Registered Address</p>
-                  <p className="text-xs text-slate-500 mt-0.5">Chavchavadze Ave 37M, Tbilisi 0162, Georgia</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <Phone className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold text-slate-900 dark:text-white">Direct Phone Number</p>
+                  <p className="font-semibold text-slate-900 dark:text-white">Official Support Email</p>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    <a href="tel:+995555433091" className="hover:text-emerald-600 dark:hover:text-emerald-400 font-semibold transition-colors">
-                      +995 555433091
+                    <a href="mailto:avorabank@gmail.com" className="hover:text-emerald-600 dark:hover:text-emerald-400 font-semibold transition-colors">
+                      avorabank@gmail.com
                     </a>
                   </p>
                 </div>
@@ -97,28 +89,18 @@ export default function ContactPage() {
               <div className="flex items-start gap-3">
                 <Send className="w-5 h-5 text-sky-500 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-slate-900 dark:text-white">Official Telegram Concierge</p>
+                  <p className="font-semibold text-slate-900 dark:text-white">Official Telegram Contact</p>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    <a href="https://t.me/avorallc" target="_blank" rel="noopener noreferrer" className="hover:text-sky-500 font-semibold transition-colors">
-                      @avorallc (https://t.me/avorallc)
-                    </a>
+                    Official Avora Bank Telegram Channel / Support Desk
                   </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <Mail className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold text-slate-900 dark:text-white">Electronic Mail</p>
-                  <p className="text-xs text-slate-500 mt-0.5">desk@avorabank.com | settlement@avorabank.com</p>
                 </div>
               </div>
 
               <div className="flex items-start gap-3">
                 <Clock className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-slate-900 dark:text-white">Global Settlement Desk Hours</p>
-                  <p className="text-xs text-slate-500 mt-0.5">24/7 Digital OTC, SEPA Wire &amp; USDT Liquidity Rails</p>
+                  <p className="font-semibold text-slate-900 dark:text-white">Operations &amp; Support Hours</p>
+                  <p className="text-xs text-slate-500 mt-0.5">24/7 Digital Client Support, Escrow Monitoring &amp; Settlement Desk</p>
                 </div>
               </div>
             </div>
@@ -194,13 +176,13 @@ export default function ContactPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Phone / WhatsApp
+                  Contact Phone (Optional)
                 </label>
                 <input
                   type="tel"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  placeholder="+995 555433091"
+                  placeholder="Optional phone number"
                   className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-base outline-none focus:border-blue-600"
                 />
               </div>

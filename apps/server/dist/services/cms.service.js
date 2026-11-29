@@ -158,19 +158,19 @@ const DEFAULT_INSTITUTIONAL_POSTS = [
     {
         slug: 'location-based-otc-liquidity-desks-p2p-security-deposits',
         title: 'Location-Based OTC Desks & Security Deposit Escrow: Building Trust in Local Crypto-Fiat Settlement',
-        summary: 'How Avora Bank combines a physical cash counter in Tbilisi with a global network of {{otc_deposit}}-bonded OTC desk operators and {{p2p_deposit}}-bonded P2P market makers.',
+        summary: 'How Avora Bank connects regional OTC liquidity corridors with a global network of {{otc_deposit}}-bonded OTC desk operators and {{p2p_deposit}}-bonded P2P market makers.',
         category: 'OTC & P2P Liquidity',
         readTime: '6 min read',
         publishedAt: new Date('2026-10-11T09:00:00.000Z'),
         authorName: 'Giorgi Beridze',
-        authorRole: 'Head of Tbilisi OTC Operations',
+        authorRole: 'Head of OTC Operations',
         coverImage: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?auto=format&fit=crop&w=1200&q=80',
         isFeatured: false,
-        tags: 'OTC Desk, Tbilisi Counter, P2P Marketplace, Escrow Security',
+        tags: 'OTC Desk, Global Corridors, P2P Marketplace, Escrow Security',
         keyTakeaways: JSON.stringify([
             'Eligible operators stake a {{otc_deposit}} security deposit to operate regional OTC desks in cities like Colombo, Dubai, and Tbilisi.',
             '{{otc_total_fee}} transparent total commission split: {{otc_broker_fee}} earned by the local OTC operator and {{otc_platform_fee}} allocated to Avora Bank.',
-            'Physical cash pickup and settlement available daily until 21:00 GCC time at our Freedom Square / Chavchavadze counter in Tbilisi.',
+            'Settlement available daily until 21:00 GCC time through our verified OTC settlement desks.',
         ]),
         content: [
             'High-net-worth individuals and corporate treasuries frequently require reliable local settlement between USDT and regional fiat currencies without the counterparty risk of unregulated peer-to-peer chat groups.',
@@ -512,14 +512,30 @@ class CmsService {
             return vars[key] !== undefined ? vars[key] : match;
         });
     }
+    sanitizeLegacyBrandingText(input) {
+        if (!input)
+            return input;
+        return input
+            .replace(/Avora Bank Financial Group LLC/gi, 'Avora Bank')
+            .replace(/Avora LLC/gi, 'Avora Bank')
+            .replace(/https?:\/\/t\.me\/avorallc/gi, '/contact')
+            .replace(/@avorallc/gi, 'Official Avora Bank Telegram')
+            .replace(/\+995\s*555433091/g, 'avorabank@gmail.com')
+            .replace(/Freedom Square\s*&\s*Chavchavadze Ave 37M,\s*Tbilisi 0162,\s*Georgia/gi, 'Georgia')
+            .replace(/Chavchavadze Ave 37M,\s*Vake District,\s*Tbilisi 0162,\s*Georgia/gi, 'Georgia')
+            .replace(/Chavchavadze Ave 37M,\s*Tbilisi(?: 0162)?,\s*Georgia/gi, 'Georgia')
+            .replace(/at our Freedom Square \/ Chavchavadze counter in Tbilisi/gi, 'through our verified OTC settlement desks')
+            .replace(/settlement@avorabank\.com\s*\|\s*desk@avorabank\.com/gi, 'avorabank@gmail.com')
+            .replace(/(?:desk|settlement|contact|investments)@avorabank\.com/gi, 'avorabank@gmail.com');
+    }
     resolveBlogPostFields(post, vars) {
         return {
             ...post,
-            title: this.interpolateText(post.title, vars),
-            summary: this.interpolateText(post.summary, vars),
-            content: this.interpolateText(post.content, vars),
-            keyTakeaways: post.keyTakeaways ? this.interpolateText(post.keyTakeaways, vars) : post.keyTakeaways,
-            tags: post.tags ? this.interpolateText(post.tags, vars) : post.tags,
+            title: this.sanitizeLegacyBrandingText(this.interpolateText(post.title, vars)),
+            summary: this.sanitizeLegacyBrandingText(this.interpolateText(post.summary, vars)),
+            content: this.sanitizeLegacyBrandingText(this.interpolateText(post.content, vars)),
+            keyTakeaways: post.keyTakeaways ? this.sanitizeLegacyBrandingText(this.interpolateText(post.keyTakeaways, vars)) : post.keyTakeaways,
+            tags: post.tags ? this.sanitizeLegacyBrandingText(this.interpolateText(post.tags, vars)) : post.tags,
         };
     }
     async migrateSeededArticlesToDynamicTokens(force = false) {
@@ -912,7 +928,7 @@ class CmsService {
 
           <p style="color: #64748b; font-size: 11px; line-height: 1.5; margin-top: 24px; border-top: 1px solid #1e293b; padding-top: 16px;">
             Avora Bank • Institutional Operations &amp; Global OTC Liquidity Rails.<br>
-            Hotline: +995 555433091 | Telegram: @avorallc
+            Official Support Email: avorabank@gmail.com | Official Avora Bank Telegram
           </p>
         </div>
       `,

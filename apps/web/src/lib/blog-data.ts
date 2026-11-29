@@ -95,18 +95,18 @@ export const BLOG_POSTS_DATA: BlogPostItem[] = [
     slug: 'location-based-otc-liquidity-desks-p2p-security-deposits',
     title: 'Location-Based OTC Desks & Security Deposit Escrow: Building Trust in Local Crypto-Fiat Settlement',
     excerpt:
-      'How Avora Bank combines a physical cash counter in Tbilisi with a global network of $1,000-bonded OTC desk operators and $50-bonded P2P market makers.',
+      'How Avora Bank connects regional OTC liquidity corridors with a global network of $1,000-bonded OTC desk operators and $50-bonded P2P market makers.',
     category: 'OTC & P2P Liquidity',
     readTime: '6 min read',
     publishedAt: '2026-10-11',
     authorName: 'Giorgi Beridze',
-    authorRole: 'Head of Tbilisi OTC Operations',
+    authorRole: 'Head of OTC Operations',
     coverImage: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?auto=format&fit=crop&w=1200&q=80',
-    tags: ['OTC Desk', 'Tbilisi Counter', 'P2P Marketplace', 'Escrow Security'],
+    tags: ['OTC Desk', 'Global Corridors', 'P2P Marketplace', 'Escrow Security'],
     keyTakeaways: [
       'Eligible operators stake a $1,000 security deposit to operate regional OTC desks in cities like Colombo, Dubai, and Tbilisi.',
       '1.5% transparent total commission split: 1.0% earned by the local OTC operator and 0.5% allocated to Avora Bank.',
-      'Physical cash pickup and settlement available daily until 21:00 GCC time at our Freedom Square / Chavchavadze counter in Tbilisi.',
+      'Settlement available daily until 21:00 GCC time through our verified OTC settlement desks.',
     ],
     content: [
       'High-net-worth individuals and corporate treasuries frequently require reliable local settlement between USDT and regional fiat currencies without the counterparty risk of unregulated peer-to-peer chat groups.',

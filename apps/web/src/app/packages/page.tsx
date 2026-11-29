@@ -178,7 +178,7 @@ export default function PackagesPage() {
           Avora Fixed Deposit Packages
         </h1>
         <p className="text-slate-600 dark:text-slate-400 text-base leading-relaxed">
-          Predictable capital deployment with flexible terms and guaranteed double-entry ledger settlement on the {vars.payout_day} of every month.
+          Structured capital deployment with configurable terms and automated double-entry ledger settlement on the {vars.payout_day} of every month.
         </p>
       </div>
 

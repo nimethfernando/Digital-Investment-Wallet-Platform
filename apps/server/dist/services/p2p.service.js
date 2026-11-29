@@ -1022,8 +1022,8 @@ class P2PService {
                 availableAmount: new decimal_js_1.default('35000.00'),
                 minLimit: new decimal_js_1.default('15.00'),
                 maxLimit: new decimal_js_1.default('100000.00'),
-                paymentMethods: JSON.stringify(['Tbilisi Cash Pickup', 'Bank of Georgia', 'TBC Bank']),
-                paymentTerms: 'Tbilisi Freedom Square counter cash pickup available 10:00 - 21:00 GET or BoG transfer.',
+                paymentMethods: JSON.stringify(['Bank of Georgia', 'TBC Bank']),
+                paymentTerms: 'Instant GEL transfer via Bank of Georgia (BoG) or TBC Bank.',
             },
             {
                 offerCode: 'OFF-GEL-SELL-01',
@@ -1036,8 +1036,8 @@ class P2PService {
                 availableAmount: new decimal_js_1.default('35000.00'),
                 minLimit: new decimal_js_1.default('15.00'),
                 maxLimit: new decimal_js_1.default('100000.00'),
-                paymentMethods: JSON.stringify(['Tbilisi Cash Pickup', 'Bank of Georgia', 'TBC Bank']),
-                paymentTerms: 'Instant GEL transfer via BoG/TBC or Freedom Square cash payout.',
+                paymentMethods: JSON.stringify(['Bank of Georgia', 'TBC Bank']),
+                paymentTerms: 'Instant GEL transfer via Bank of Georgia (BoG) or TBC Bank.',
             },
             {
                 offerCode: 'OFF-EUR-01',
