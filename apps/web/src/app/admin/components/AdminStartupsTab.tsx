@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { api, resolveMediaUrl } from '../../../lib/api';
 import PaginationControls from '../../../components/PaginationControls';
+import { STARTUP_CATEGORIES } from '../../../lib/startupCategories';
 import AdminDealflowMatchmakingDesk from './AdminDealflowMatchmakingDesk';
 
 interface StartupsTabProps {
@@ -87,6 +88,9 @@ export default function AdminStartupsTab({
   const [subTab, setSubTab] = useState<'CAMPAIGNS' | 'DEALFLOW_DESK'>('CAMPAIGNS');
   const [listingViewMode, setListingViewMode] = useState<'ACTIVE' | 'DELETED'>('ACTIVE');
   const [listingStatusFilter, setListingStatusFilter] = useState<string>('ALL');
+  const [listingCategoryFilter, setListingCategoryFilter] = useState<string>('ALL');
+  const [listingsPage, setListingsPage] = useState<number>(1);
+  const [listingsPageSize, setListingsPageSize] = useState<number>(12);
   const [updatingListingId, setUpdatingListingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedListingFilterId, setSelectedListingFilterId] = useState<string>('ALL');
@@ -800,14 +804,13 @@ export default function AdminStartupsTab({
 
   const handleQuickListingLifecycle = async (
     listing: any,
-    payload: { status?: string; visibility?: string; rejectedReason?: string }
+    payload: { status?: string; visibility?: string; rejectedReason?: string; changeRequestNotes?: string }
   ) => {
     setUpdatingListingId(listing.id);
     try {
-      const res = await api.patch(
-        `/admin/investments/listings/${listing.id}/valuation`,
+      const res = await api.put(
+        `/admin/investments/listings/${listing.id}`,
         {
-          valuation: parseFloat(listing.valuation || '1000000'),
           ...payload,
           admin2FaCode: effective2Fa || undefined,
         },
@@ -845,9 +848,27 @@ export default function AdminStartupsTab({
         return false;
       }
     }
+    if (listingCategoryFilter !== 'ALL') {
+      const catLow = listingCategoryFilter.toLowerCase();
+      const cats: string[] = Array.isArray(l.categories) && l.categories.length > 0 ? l.categories : [l.industry || ''];
+      const matchesCat = cats.some((c) => c.toLowerCase().includes(catLow)) || String(l.industry || '').toLowerCase().includes(catLow);
+      if (!matchesCat) return false;
+    }
     const q = search.toLowerCase().trim();
-    return !q || l.companyName?.toLowerCase().includes(q) || l.industry?.toLowerCase().includes(q);
+    const catsJoined = Array.isArray(l.categories) ? l.categories.join(' ') : '';
+    return (
+      !q ||
+      l.companyName?.toLowerCase().includes(q) ||
+      l.industry?.toLowerCase().includes(q) ||
+      catsJoined.toLowerCase().includes(q)
+    );
   });
+  const totalListingsPages = Math.max(1, Math.ceil(filteredListings.length / listingsPageSize));
+  const safeListingsPage = Math.min(listingsPage, totalListingsPages);
+  const pagedListings = filteredListings.slice(
+    (safeListingsPage - 1) * listingsPageSize,
+    safeListingsPage * listingsPageSize
+  );
 
   return (
     <div className="space-y-6">
@@ -1127,6 +1148,11 @@ export default function AdminStartupsTab({
               mode: 'ACTIVE' as const,
             },
             {
+              key: 'CHANGES_REQUESTED',
+              label: `Changes Requested (${listings.filter((l) => l.status === 'CHANGES_REQUESTED').length})`,
+              mode: 'ACTIVE' as const,
+            },
+            {
               key: 'APPROVED',
               label: `Approved • Unpublished (${listings.filter((l) => l.status === 'APPROVED').length})`,
               mode: 'ACTIVE' as const,
@@ -1176,14 +1202,32 @@ export default function AdminStartupsTab({
           ))}
         </div>
 
-        <Link
-          href="/investments"
-          target="_blank"
-          className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 font-bold flex items-center gap-1.5 transition-all"
-        >
-          <span>View Live Client Startup Portfolio (/investments)</span>
-          <ExternalLink className="w-3.5 h-3.5" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={listingCategoryFilter}
+            onChange={(e) => {
+              setListingCategoryFilter(e.target.value);
+              setListingsPage(1);
+            }}
+            className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 font-bold outline-none cursor-pointer"
+          >
+            <option value="ALL">All Startup Categories</option>
+            {STARTUP_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+
+          <Link
+            href="/investments"
+            target="_blank"
+            className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/40 font-bold flex items-center gap-1.5 transition-all"
+          >
+            <span>View Live Client Startup Portfolio (/investments)</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Link>
+        </div>
       </div>
 
       {/* Listings Table */}
@@ -1239,7 +1283,7 @@ export default function AdminStartupsTab({
             </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredListings.map((l) => {
+          {pagedListings.map((l) => {
             const raised = parseFloat(l.verifiedFundsRaised || '0');
             const target = parseFloat(l.fundingTarget || '1');
             const pct = Math.min(100, Math.round((raised / target) * 100));
@@ -1518,6 +1562,28 @@ export default function AdminStartupsTab({
                       </button>
                     )}
 
+                    {l.status !== 'CHANGES_REQUESTED' && l.status !== 'PUBLISHED' && (
+                      <button
+                        type="button"
+                        disabled={updatingListingId === l.id}
+                        onClick={() => {
+                          const notes = window.prompt(
+                            'Specify the updates or supporting documents required from the startup founder:',
+                            l.changeRequestNotes || 'Please upload updated financials, pitch deck, and company registration details.'
+                          );
+                          if (notes === null) return;
+                          handleQuickListingLifecycle(l, {
+                            status: 'CHANGES_REQUESTED',
+                            changeRequestNotes: notes,
+                          });
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-orange-500/15 hover:bg-orange-600 text-orange-300 hover:text-white border border-orange-500/40 text-xs font-bold transition-all cursor-pointer"
+                        title="Request changes from the founder and notify them via email + portal notification"
+                      >
+                        Request Changes
+                      </button>
+                    )}
+
                     {l.status === 'PUBLISHED' && (
                       <button
                         type="button"
@@ -1589,6 +1655,21 @@ export default function AdminStartupsTab({
             );
           })}
           </div>
+          {filteredListings.length > 0 && (
+            <PaginationControls
+              currentPage={safeListingsPage}
+              totalItems={filteredListings.length}
+              pageSize={listingsPageSize}
+              onPageChange={setListingsPage}
+              onPageSizeChange={(s) => {
+                setListingsPageSize(s);
+                setListingsPage(1);
+              }}
+              pageSizeOptions={[12, 24, 48]}
+              itemLabel="startups"
+              theme="dark"
+            />
+          )}
         </div>
       )}
 

@@ -26,6 +26,18 @@ const getBaseUrl = (): string => {
 
 export const getApiBaseUrl = getBaseUrl;
 
+/**
+ * Non-obvious, centrally managed Secure Administrative Entry Path & API Namespace.
+ * Legacy /admin and /administrator routes intentionally return generic 404 Not Found.
+ */
+export const ADMIN_PORTAL_PATH = (
+  process.env.NEXT_PUBLIC_ADMIN_PORTAL_PATH || '/ops-vault-9x4k'
+).replace(/\/+$/, '');
+
+export const ADMIN_API_PREFIX = (
+  process.env.NEXT_PUBLIC_ADMIN_API_PATH || '/ops-console'
+).replace(/\/+$/, '');
+
 export const resolveMediaUrl = (url?: string | null): string => {
   if (!url) return '';
   const isBrowser = typeof window !== 'undefined';
@@ -121,6 +133,15 @@ export const extractErrorMessage = (err: any, fallback = 'Operation failed'): st
 };
 
 api.interceptors.request.use((config) => {
+  // Route internal administrative calls through the hardened non-obvious Admin API namespace
+  if (typeof config.url === 'string') {
+    if (config.url === '/admin' || config.url.startsWith('/admin/') || config.url.startsWith('/admin?')) {
+      config.url = `${ADMIN_API_PREFIX}${config.url.slice('/admin'.length)}`;
+      if (config.headers) {
+        (config.headers as any)['X-Admin-Console'] = '1';
+      }
+    }
+  }
   if (config.data instanceof FormData && config.headers) {
     if (typeof (config.headers as any).delete === 'function') {
       (config.headers as any).delete('Content-Type');

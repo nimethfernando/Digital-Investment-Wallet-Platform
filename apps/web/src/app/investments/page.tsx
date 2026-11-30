@@ -39,6 +39,7 @@ import { SearchableCountrySelect } from '../../components/SearchableCountrySelec
 import { InvestmentInfoTip } from '../../components/InvestmentInfoTip';
 import PaginationControls, { usePagination } from '../../components/PaginationControls';
 import VentureDealflowSection from '../../components/VentureDealflowSection';
+import { STARTUP_CATEGORIES } from '../../lib/startupCategories';
 
 const stripMarkdownText = (raw?: string): string => {
   if (!raw) return '';
@@ -158,6 +159,7 @@ interface StartupItem {
   countryCode: string;
   city: string;
   industry: string;
+  categories?: string[];
   stage: string;
   instrument: string;
   valuation: number;
@@ -289,12 +291,17 @@ export default function InvestmentsMarketplacePage() {
   // Top-Level Navigation Tab: 'PORTFOLIO' (Curated Campaigns) vs 'DEALFLOW' (Capital & Dealflow Matchmaking Desk)
   const [activeInvestmentTab, setActiveInvestmentTab] = useState<'PORTFOLIO' | 'DEALFLOW'>('PORTFOLIO');
 
-  // Directory State
+  // Directory State (Server-Side Filtered & Paginated)
   const [campaigns, setCampaigns] = useState<StartupItem[]>([]);
+  const [campaignsTotal, setCampaignsTotal] = useState<number>(0);
+  const [campaignsPage, setCampaignsPage] = useState<number>(1);
+  const [campaignsPageSize, setCampaignsPageSize] = useState<number>(12);
   const [loading, setLoading] = useState<boolean>(true);
   const [industryFilter, setIndustryFilter] = useState<string>('ALL');
   const [countryFilter, setCountryFilter] = useState<string>('ALL');
   const [instrumentFilter, setInstrumentFilter] = useState<string>('ALL');
+  const [fundingTypeFilter, setFundingTypeFilter] = useState<string>('ALL');
+  const [sortBy, setSortBy] = useState<string>('most_funded');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Selected Campaign for Detail Modal / Investment / Contact
@@ -371,14 +378,15 @@ export default function InvestmentsMarketplacePage() {
   const [founderCountry, setFounderCountry] = useState<string>('United States');
   const [founderCountryCode, setFounderCountryCode] = useState<string>('US');
   const [founderCity, setFounderCity] = useState<string>('San Francisco');
-  const [founderIndustry, setFounderIndustry] = useState<string>('AI & DeepTech');
+  const [founderCategories, setFounderCategories] = useState<string[]>(['FinTech']);
+  const [founderFundingType, setFounderFundingType] = useState<'EQUITY_INVESTMENT' | 'DEBT_LOAN' | 'HYBRID_OTHER'>('EQUITY_INVESTMENT');
   const [founderStage, setFounderStage] = useState<string>('SEED');
   const [founderTarget, setFounderTarget] = useState<string>('500000');
   const [founderValuation, setFounderValuation] = useState<string>('5000000');
   const [founderMinInvestment, setFounderMinInvestment] = useState<string>('250');
   const [founderLockInMonths, setFounderLockInMonths] = useState<string>('24');
   const [founderEarlyExitPermitted, setFounderEarlyExitPermitted] = useState<boolean>(false);
-  const [founderEarlyExitFeePct, setFounderEarlyExitFeePct] = useState<string>('15');
+  const [founderEarlyExitFeePct, setFounderEarlyExitFeePct] = useState<string>('5');
   const [founderBusinessModel, setFounderBusinessModel] = useState<string>('');
   const [founderName, setFounderName] = useState<string>('');
   const [founderRole, setFounderRole] = useState<string>('CEO & Co-Founder');
@@ -406,56 +414,54 @@ export default function InvestmentsMarketplacePage() {
   });
 
   const [watchlistIds, setWatchlistIds] = useState<Set<string>>(new Set());
-  const [availableCategories, setAvailableCategories] = useState<string[]>([
-    'AI & DeepTech',
-    'CleanTech',
-    'Fintech',
-    'Supply Chain',
-    'Token',
-  ]);
+  const [availableCategories, setAvailableCategories] = useState<string[]>([...STARTUP_CATEGORIES]);
   const [availableInstruments, setAvailableInstruments] = useState<string[]>([
     'SAFE',
     'EQUITY',
+    'DEBT',
     'CONVERTIBLE_NOTE',
     'REVENUE_SHARE',
   ]);
 
-  // Load Campaigns
-  const fetchCampaigns = async (overrideSearch?: string) => {
+  // Load Campaigns (Server-Side Paginated & Category Filtered)
+  const fetchCampaigns = async (overrideSearch?: string, overridePage?: number) => {
     setLoading(true);
     try {
+      const targetPage = overridePage ?? campaignsPage;
       const res = await api.get('/investments/campaigns', {
         params: {
-          industry: industryFilter,
-          countryCode: countryFilter,
-          instrument: instrumentFilter,
-          search: overrideSearch !== undefined ? overrideSearch : searchQuery,
+          category: industryFilter !== 'ALL' ? industryFilter : undefined,
+          countryCode: countryFilter !== 'ALL' ? countryFilter : undefined,
+          instrument: instrumentFilter !== 'ALL' ? instrumentFilter : undefined,
+          fundingType: fundingTypeFilter !== 'ALL' ? fundingTypeFilter : undefined,
+          sortBy,
+          search: (overrideSearch !== undefined ? overrideSearch : searchQuery) || undefined,
+          page: targetPage,
+          limit: campaignsPageSize,
         },
       });
       if (res.data?.success) {
         const list = Array.isArray(res.data.data) ? res.data.data : [];
         setCampaigns(list);
+        setCampaignsTotal(Number(res.data?.meta?.total ?? res.data?.total ?? list.length));
 
-        // Dynamically collect all published categories from server + loaded campaigns
+        // Dynamically collect canonical + published categories
         const serverCats: string[] = Array.isArray(res.data.categories) ? res.data.categories : [];
-        const loadedCats: string[] = list
-          .map((c: StartupItem) => String(c.industry || '').trim())
-          .filter(Boolean);
         const mergedCatsMap = new Map<string, string>();
-        for (const cat of [...serverCats, ...loadedCats]) {
+        for (const cat of [...STARTUP_CATEGORIES, ...serverCats]) {
           const clean = String(cat || '').trim();
           if (clean && !mergedCatsMap.has(clean.toLowerCase())) {
             mergedCatsMap.set(clean.toLowerCase(), clean);
           }
         }
         if (mergedCatsMap.size > 0) {
-          setAvailableCategories(Array.from(mergedCatsMap.values()).sort((a, b) => a.localeCompare(b)));
+          setAvailableCategories(Array.from(mergedCatsMap.values()));
         }
 
         const serverInsts: string[] = Array.isArray(res.data.instruments) ? res.data.instruments : [];
         if (serverInsts.length > 0) {
           setAvailableInstruments(
-            Array.from(new Set([...serverInsts, 'SAFE', 'EQUITY', 'CONVERTIBLE_NOTE', 'REVENUE_SHARE']))
+            Array.from(new Set([...serverInsts, 'SAFE', 'EQUITY', 'DEBT', 'CONVERTIBLE_NOTE', 'REVENUE_SHARE']))
           );
         }
       }
@@ -468,7 +474,7 @@ export default function InvestmentsMarketplacePage() {
 
   useEffect(() => {
     fetchCampaigns();
-  }, [industryFilter, countryFilter, instrumentFilter]);
+  }, [industryFilter, countryFilter, instrumentFilter, fundingTypeFilter, sortBy, campaignsPage, campaignsPageSize]);
 
   useEffect(() => {
     api.get('/cms/settings')
@@ -640,6 +646,13 @@ export default function InvestmentsMarketplacePage() {
       router.push('/login?redirect=/investments');
       return;
     }
+    if (!founderCategories || founderCategories.length === 0) {
+      setApplyMsg({
+        type: 'error',
+        text: 'Please select at least one startup category / industry sector.',
+      });
+      return;
+    }
 
     setApplyLoading(true);
     setApplyMsg(null);
@@ -652,7 +665,9 @@ export default function InvestmentsMarketplacePage() {
         country: founderCountry,
         countryCode: founderCountryCode,
         city: founderCity,
-        industry: founderIndustry,
+        industry: founderCategories[0],
+        categories: founderCategories,
+        fundingType: founderFundingType,
         stage: founderStage || 'SEED',
         instrument: founderInstrument,
         valuation: parseFloat(founderValuation) || 0,
@@ -661,7 +676,7 @@ export default function InvestmentsMarketplacePage() {
         lockInMonths: lockM,
         commitmentPeriodMonths: lockM,
         earlyExitPermitted: founderEarlyExitPermitted,
-        earlyExitFeePct: parseFloat(founderEarlyExitFeePct) || 15,
+        earlyExitFeePct: parseFloat(founderEarlyExitFeePct) || 5,
         businessModel: founderBusinessModel || undefined,
         pitchOverview: founderPitch,
         pitchDeckUrl: founderPitchDeckUrl || undefined,
@@ -726,10 +741,9 @@ export default function InvestmentsMarketplacePage() {
     }
   };
 
-  const campaignsPagination = usePagination(campaigns, 50);
   const myCommitmentsPagination = usePagination(
     Array.isArray(investorData?.commitments) ? investorData.commitments : [],
-    50
+    20
   );
 
   return (
@@ -882,31 +896,31 @@ export default function InvestmentsMarketplacePage() {
       ) : (
         <>
           {/* Filter and Search Bar */}
-          <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md flex flex-wrap items-center justify-between gap-4">
+          <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md space-y-4">
         
         {/* Dynamic Category / Industry Navigation Pills */}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="font-bold text-slate-400 mr-1 flex items-center gap-1">
-            <Filter className="w-3.5 h-3.5" /> Category:
+            <Filter className="w-3.5 h-3.5" /> Startup Categories:
           </span>
           {['ALL', ...availableCategories].map((ind) => (
             <button
               key={ind}
               type="button"
-              onClick={() => setIndustryFilter(ind)}
+              onClick={() => { setIndustryFilter(ind); setCampaignsPage(1); }}
               className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
                 industryFilter === ind
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
               }`}
             >
-              {ind === 'ALL' ? 'ALL' : ind}
+              {ind === 'ALL' ? 'All Startups' : ind}
             </button>
           ))}
         </div>
 
-        {/* Search, Category Dropdown, Country & Instrument Selectors */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Search, Funding Type, Country, Instrument & Sort Selectors */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -914,45 +928,49 @@ export default function InvestmentsMarketplacePage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') fetchCampaigns(searchQuery);
+                if (e.key === 'Enter') {
+                  setCampaignsPage(1);
+                  fetchCampaigns(searchQuery, 1);
+                }
               }}
-              placeholder="Search startup..."
+              placeholder="Search startup or sector..."
               className="pl-8 pr-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none focus:border-emerald-500 w-44 sm:w-52"
             />
           </div>
           <button
             type="button"
-            onClick={() => fetchCampaigns(searchQuery)}
+            onClick={() => {
+              setCampaignsPage(1);
+              fetchCampaigns(searchQuery, 1);
+            }}
             className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-900 dark:bg-emerald-600 text-white hover:opacity-90 cursor-pointer"
           >
             Search
           </button>
 
           <select
-            value={industryFilter}
-            onChange={(e) => setIndustryFilter(e.target.value)}
-            aria-label="Filter by category"
+            value={fundingTypeFilter}
+            onChange={(e) => { setFundingTypeFilter(e.target.value); setCampaignsPage(1); }}
+            aria-label="Filter by funding type"
             className="px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none cursor-pointer"
           >
-            <option value="ALL">All Categories</option>
-            {availableCategories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
+            <option value="ALL">All Funding Types</option>
+            <option value="EQUITY_INVESTMENT">Equity Investment</option>
+            <option value="DEBT_LOAN">Loan / Debt</option>
+            <option value="HYBRID_OTHER">Hybrid / Revenue Share</option>
           </select>
 
           <SearchableCountrySelect
             showAllOption
             allOptionLabel="All Countries"
             value={countryFilter}
-            onChange={(c) => setCountryFilter(c.code)}
+            onChange={(c) => { setCountryFilter(c.code); setCampaignsPage(1); }}
             size="sm"
           />
 
           <select
             value={instrumentFilter}
-            onChange={(e) => setInstrumentFilter(e.target.value)}
+            onChange={(e) => { setInstrumentFilter(e.target.value); setCampaignsPage(1); }}
             className="px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none cursor-pointer"
           >
             <option value="ALL">All Instruments</option>
@@ -961,6 +979,17 @@ export default function InvestmentsMarketplacePage() {
                 {inst.replace(/_/g, ' ')}
               </option>
             ))}
+          </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => { setSortBy(e.target.value); setCampaignsPage(1); }}
+            className="px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none cursor-pointer"
+          >
+            <option value="most_funded">Sort: Most Funded</option>
+            <option value="newest">Sort: Newest Listed</option>
+            <option value="target_desc">Sort: Largest Round</option>
+            <option value="min_asc">Sort: Lowest Minimum Ticket</option>
           </select>
         </div>
       </div>
@@ -980,8 +1009,11 @@ export default function InvestmentsMarketplacePage() {
               setIndustryFilter('ALL');
               setCountryFilter('ALL');
               setInstrumentFilter('ALL');
+              setFundingTypeFilter('ALL');
+              setSortBy('most_funded');
               setSearchQuery('');
-              fetchCampaigns('');
+              setCampaignsPage(1);
+              fetchCampaigns('', 1);
             }}
             className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
           >
@@ -990,17 +1022,24 @@ export default function InvestmentsMarketplacePage() {
         </div>
       ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-8">
-        {campaignsPagination.pagedItems.map((c) => (
+        {campaigns.map((c) => (
           <div
             key={c.id}
             className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md hover:shadow-xl transition-all flex flex-col justify-between space-y-6 relative overflow-hidden"
           >
             <div className="space-y-4">
               {/* Header Badges */}
-              <div className="flex items-center justify-between gap-2">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                  {c.industry}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(c.categories && c.categories.length > 0 ? c.categories : [c.industry]).map((cat) => (
+                    <span
+                      key={cat}
+                      className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20"
+                    >
+                      {cat}
+                    </span>
+                  ))}
+                </div>
 
                 <div className="flex items-center gap-2">
                   <div className="flex items-center gap-1.5 text-xs text-emerald-600 font-bold bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
@@ -1218,12 +1257,16 @@ export default function InvestmentsMarketplacePage() {
       </div>
       )}
       <PaginationControls
-        currentPage={campaignsPagination.page}
-        totalItems={campaigns.length}
-        pageSize={campaignsPagination.pageSize}
-        onPageChange={campaignsPagination.setPage}
-        onPageSizeChange={campaignsPagination.setPageSize}
-        itemLabel="offerings"
+        currentPage={campaignsPage}
+        totalItems={campaignsTotal}
+        pageSize={campaignsPageSize}
+        onPageChange={setCampaignsPage}
+        onPageSizeChange={(newSize) => {
+          setCampaignsPageSize(newSize);
+          setCampaignsPage(1);
+        }}
+        pageSizeOptions={[12, 24, 48]}
+        itemLabel="startups"
         theme="auto"
       />
         </>
@@ -2459,29 +2502,59 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
+              {/* Required Multi-Select Startup Categories */}
+              <div className="space-y-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Startup Categories / Industries * (Select Multiple)
+                  </label>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                    {founderCategories.length} selected
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {STARTUP_CATEGORIES.map((cat) => {
+                    const active = founderCategories.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() =>
+                          setFounderCategories((prev) =>
+                            prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
+                          active
+                            ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3" />}
+                        <span>{cat}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Industry</label>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Funding Type *</label>
                   <select
-                    value={founderIndustry}
-                    onChange={(e) => setFounderIndustry(e.target.value)}
-                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                    value={founderFundingType}
+                    onChange={(e) => {
+                      const ft = e.target.value as 'EQUITY_INVESTMENT' | 'DEBT_LOAN' | 'HYBRID_OTHER';
+                      setFounderFundingType(ft);
+                      if (ft === 'DEBT_LOAN') setFounderInstrument('DEBT');
+                      else if (ft === 'HYBRID_OTHER') setFounderInstrument('REVENUE_SHARE');
+                      else if (founderInstrument === 'DEBT') setFounderInstrument('SAFE');
+                    }}
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none font-bold"
                   >
-                    {Array.from(
-                      new Set([
-                        ...availableCategories,
-                        'Token',
-                        'AI & DeepTech',
-                        'Fintech & Payments',
-                        'CleanTech & Mobility',
-                        'Supply Chain & Logistics',
-                        'Digital Assets & Web3',
-                      ])
-                    ).map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
+                    <option value="EQUITY_INVESTMENT">Equity Investment</option>
+                    <option value="DEBT_LOAN">Loan / Debt Facility</option>
+                    <option value="HYBRID_OTHER">Hybrid / Revenue Share</option>
                   </select>
                 </div>
                 <div>
@@ -2493,7 +2566,9 @@ export default function InvestmentsMarketplacePage() {
                   >
                     <option value="SAFE">SAFE Note</option>
                     <option value="EQUITY">Preferred Equity</option>
+                    <option value="DEBT">Debt / Business Loan</option>
                     <option value="CONVERTIBLE_NOTE">Convertible Note</option>
+                    <option value="REVENUE_SHARE">Revenue Share / Hybrid</option>
                   </select>
                 </div>
               </div>

@@ -30,7 +30,8 @@ import {
   Lock,
   Rocket,
 } from 'lucide-react';
-import PaginationControls, { usePagination } from './PaginationControls';
+import PaginationControls from './PaginationControls';
+import { STARTUP_CATEGORIES, FUNDING_STAGES, formatDealTypeLabel } from '../lib/startupCategories';
 
 export interface DealOpportunity {
   id: string;
@@ -39,7 +40,7 @@ export interface DealOpportunity {
   title: string;
   description: string;
   intent: 'OFFERING_CAPITAL' | 'SEEKING_CAPITAL';
-  dealType: 'EQUITY_INVESTMENT' | 'DEBT_LOAN';
+  dealType: 'EQUITY_INVESTMENT' | 'DEBT_LOAN' | 'HYBRID_OTHER';
   targetAmount: number;
   minAmount?: number | null;
   maxAmount?: number | null;
@@ -48,6 +49,7 @@ export interface DealOpportunity {
   expectedInterestRate?: number | null;
   tenureMonths?: number | null;
   industry: string;
+  categories?: string[];
   stage?: string | null;
   locationCountry?: string | null;
   status:
@@ -55,6 +57,7 @@ export interface DealOpportunity {
     | 'SUBMITTED'
     | 'PENDING_REVIEW'
     | 'UNDER_REVIEW'
+    | 'CHANGES_REQUESTED'
     | 'APPROVED'
     | 'PUBLISHED'
     | 'ACTIVE'
@@ -63,8 +66,13 @@ export interface DealOpportunity {
     | 'REJECTED'
     | 'EXPIRED'
     | 'CLOSED';
+  changeRequestNotes?: string | null;
+  rejectedReason?: string | null;
   visibility?: 'CLIENT_DEALFLOW' | 'MATCHED_ONLY';
   isMatchedForViewer?: boolean;
+  viewerMatchScore?: number | null;
+  viewerMatchedCategories?: string[];
+  viewerMatchReasons?: string[];
   displayDestination?: {
     isLive: boolean;
     scope: string;
@@ -118,13 +126,20 @@ export interface DealApplication {
 export default function VentureDealflowSection() {
   const { user } = useAuth();
 
-  // Directory State
+  // Directory State (Server-Side Filtered & Paginated)
   const [opportunities, setOpportunities] = useState<DealOpportunity[]>([]);
+  const [totalOpportunities, setTotalOpportunities] = useState<number>(0);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(12);
   const [loading, setLoading] = useState<boolean>(true);
   const [intentFilter, setIntentFilter] = useState<string>('ALL'); // ALL, OFFERING_CAPITAL, SEEKING_CAPITAL
-  const [dealTypeFilter, setDealTypeFilter] = useState<string>('ALL'); // ALL, EQUITY_INVESTMENT, DEBT_LOAN
-  const [industryFilter, setIndustryFilter] = useState<string>('ALL');
+  const [dealTypeFilter, setDealTypeFilter] = useState<string>('ALL'); // ALL, EQUITY_INVESTMENT, DEBT_LOAN, HYBRID_OTHER
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [sortBy, setSortBy] = useState<string>('newest');
+  const [matchMyProfile, setMatchMyProfile] = useState<boolean>(false);
+  const [hasViewerProfiles, setHasViewerProfiles] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
 
   // Modals State
   const [postModalOpen, setPostModalOpen] = useState<boolean>(false);
@@ -143,7 +158,7 @@ export default function VentureDealflowSection() {
     title: '',
     description: '',
     intent: 'OFFERING_CAPITAL' as 'OFFERING_CAPITAL' | 'SEEKING_CAPITAL',
-    dealType: 'EQUITY_INVESTMENT' as 'EQUITY_INVESTMENT' | 'DEBT_LOAN',
+    dealType: 'EQUITY_INVESTMENT' as 'EQUITY_INVESTMENT' | 'DEBT_LOAN' | 'HYBRID_OTHER',
     targetAmount: '100000',
     minAmount: '10000',
     maxAmount: '100000',
@@ -151,8 +166,8 @@ export default function VentureDealflowSection() {
     preferredTerms: '',
     expectedInterestRate: '8.0',
     tenureMonths: '12',
-    industry: 'Fintech & Payments',
-    stage: 'Seed Stage',
+    categories: ['FinTech'] as string[],
+    stage: 'Seed',
     locationCountry: 'United States',
     contactEmail: '',
     contactPhone: '',
@@ -175,20 +190,36 @@ export default function VentureDealflowSection() {
   const [applyError, setApplyError] = useState<string | null>(null);
   const [applySuccess, setApplySuccess] = useState<string | null>(null);
 
-  // Load Opportunities
-  const loadOpportunities = async () => {
+  // Debounce search input
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setCurrentPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  // Load Opportunities (Server-Side Filtered & Paginated)
+  const loadOpportunities = async (overridePage?: number) => {
     setLoading(true);
     try {
+      const targetPage = overridePage ?? currentPage;
       const res = await api.get('/investments/dealflow/opportunities', {
         params: {
           intent: intentFilter,
           dealType: dealTypeFilter,
-          industry: industryFilter,
-          search: searchQuery,
+          categories: selectedCategories.length > 0 ? selectedCategories.join(',') : undefined,
+          search: debouncedSearch || undefined,
+          sortBy,
+          matchMyProfile: matchMyProfile ? 'true' : undefined,
+          page: targetPage,
+          limit: pageSize,
         },
       });
       if (res.data?.success) {
         setOpportunities(res.data.data || []);
+        setTotalOpportunities(Number(res.data?.meta?.total ?? res.data?.total ?? (res.data.data || []).length));
+        setHasViewerProfiles(Boolean(res.data?.hasViewerProfiles));
       }
     } catch (e) {
       // ignore
@@ -219,13 +250,29 @@ export default function VentureDealflowSection() {
 
   useEffect(() => {
     loadOpportunities();
-  }, [intentFilter, dealTypeFilter, industryFilter]);
+  }, [intentFilter, dealTypeFilter, selectedCategories, sortBy, matchMyProfile, debouncedSearch, currentPage, pageSize]);
 
   useEffect(() => {
     if (user) {
       loadMySubmissions();
     }
   }, [user]);
+
+  const toggleFilterCategory = (cat: string) => {
+    setCurrentPage(1);
+    setSelectedCategories((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+    );
+  };
+
+  const togglePostFormCategory = (cat: string) => {
+    setPostForm((prev) => ({
+      ...prev,
+      categories: prev.categories.includes(cat)
+        ? prev.categories.filter((c) => c !== cat)
+        : [...prev.categories, cat],
+    }));
+  };
 
   // Derived set of applied opportunity IDs
   const appliedOppMap = useMemo(() => {
@@ -236,24 +283,14 @@ export default function VentureDealflowSection() {
     return map;
   }, [myApplications]);
 
-  // Industry options
-  const industryOptions = [
-    'ALL',
-    'Fintech & Payments',
-    'AI & DeepTech',
-    'CleanTech & Energy',
-    'Healthcare & BioTech',
-    'E-Commerce & Retail',
-    'Logistics & Supply Chain',
-    'Real Estate & PropTech',
-    'Manufacturing & Industrial',
-    'Other',
-  ];
-
   // Submit Create Post
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    if (!postForm.categories || postForm.categories.length === 0) {
+      setPostError('Please select at least one startup category / industry sector.');
+      return;
+    }
     setPostingLoading(true);
     setPostError(null);
     setPostSuccess(null);
@@ -270,11 +307,12 @@ export default function VentureDealflowSection() {
         currency: postForm.currency,
         preferredTerms: postForm.preferredTerms,
         expectedInterestRate:
-          postForm.dealType === 'DEBT_LOAN' && postForm.expectedInterestRate
+          (postForm.dealType === 'DEBT_LOAN' || postForm.dealType === 'HYBRID_OTHER') && postForm.expectedInterestRate
             ? parseFloat(postForm.expectedInterestRate)
             : undefined,
         tenureMonths: postForm.tenureMonths ? parseInt(postForm.tenureMonths, 10) : undefined,
-        industry: postForm.industry,
+        industry: postForm.categories[0],
+        categories: postForm.categories,
         stage: postForm.stage,
         locationCountry: postForm.locationCountry,
         contactEmail: postForm.contactEmail || user.email,
@@ -300,15 +338,15 @@ export default function VentureDealflowSection() {
           preferredTerms: '',
           expectedInterestRate: '8.0',
           tenureMonths: '12',
-          industry: 'Fintech & Payments',
-          stage: 'Seed Stage',
+          categories: ['FinTech'],
+          stage: 'Seed',
           locationCountry: 'United States',
           contactEmail: '',
           contactPhone: '',
           documentUrl: '',
           externalUrl: '',
         });
-        await loadOpportunities();
+        await loadOpportunities(1);
         await loadMySubmissions();
         setTimeout(() => {
           setPostModalOpen(false);
@@ -355,8 +393,6 @@ export default function VentureDealflowSection() {
       setApplyingLoading(false);
     }
   };
-
-  const paginatedOpps = usePagination(opportunities, 24);
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
@@ -454,7 +490,7 @@ export default function VentureDealflowSection() {
           <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold">
             <button
               type="button"
-              onClick={() => setIntentFilter('ALL')}
+              onClick={() => { setIntentFilter('ALL'); setCurrentPage(1); }}
               className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
                 intentFilter === 'ALL'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
@@ -465,7 +501,7 @@ export default function VentureDealflowSection() {
             </button>
             <button
               type="button"
-              onClick={() => setIntentFilter('OFFERING_CAPITAL')}
+              onClick={() => { setIntentFilter('OFFERING_CAPITAL'); setCurrentPage(1); }}
               className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
                 intentFilter === 'OFFERING_CAPITAL'
                   ? 'bg-emerald-600 text-white shadow-sm'
@@ -477,7 +513,7 @@ export default function VentureDealflowSection() {
             </button>
             <button
               type="button"
-              onClick={() => setIntentFilter('SEEKING_CAPITAL')}
+              onClick={() => { setIntentFilter('SEEKING_CAPITAL'); setCurrentPage(1); }}
               className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
                 intentFilter === 'SEEKING_CAPITAL'
                   ? 'bg-indigo-600 text-white shadow-sm'
@@ -485,15 +521,15 @@ export default function VentureDealflowSection() {
               }`}
             >
               <Building2 className="w-3.5 h-3.5" />
-              <span>I Want to List My Startup (Seeking Capital)</span>
+              <span>Startups Seeking Capital</span>
             </button>
           </div>
 
-          {/* Deal Structure: Equity vs Loan */}
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold">
+          {/* Deal Structure: Equity vs Loan vs Hybrid */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold">
             <button
               type="button"
-              onClick={() => setDealTypeFilter('ALL')}
+              onClick={() => { setDealTypeFilter('ALL'); setCurrentPage(1); }}
               className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
                 dealTypeFilter === 'ALL'
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
@@ -504,63 +540,135 @@ export default function VentureDealflowSection() {
             </button>
             <button
               type="button"
-              onClick={() => setDealTypeFilter('EQUITY_INVESTMENT')}
+              onClick={() => { setDealTypeFilter('EQUITY_INVESTMENT'); setCurrentPage(1); }}
               className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
                 dealTypeFilter === 'EQUITY_INVESTMENT'
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              Equity / Venture
+              Equity
             </button>
             <button
               type="button"
-              onClick={() => setDealTypeFilter('DEBT_LOAN')}
+              onClick={() => { setDealTypeFilter('DEBT_LOAN'); setCurrentPage(1); }}
               className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
                 dealTypeFilter === 'DEBT_LOAN'
                   ? 'bg-amber-600 text-white shadow-sm'
                   : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              Loans &amp; Debt
+              Loan / Debt
+            </button>
+            <button
+              type="button"
+              onClick={() => { setDealTypeFilter('HYBRID_OTHER'); setCurrentPage(1); }}
+              className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
+                dealTypeFilter === 'HYBRID_OTHER'
+                  ? 'bg-purple-600 text-white shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              Hybrid / Other
             </button>
           </div>
 
-          {/* Search Input */}
-          <div className="relative min-w-[220px] flex-1 sm:flex-initial">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') loadOpportunities();
-              }}
-              placeholder="Search keyword, terms, or sector..."
-              className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500"
-            />
+          {/* Search, Sort & Profile Match Toggle */}
+          <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') loadOpportunities(1);
+                }}
+                placeholder="Search keyword, category, or terms..."
+                className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <select
+              value={sortBy}
+              onChange={(e) => { setSortBy(e.target.value); setCurrentPage(1); }}
+              className="px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-bold text-slate-700 dark:text-slate-200 outline-none"
+            >
+              <option value="newest">Sort: Newest</option>
+              <option value="relevance">Sort: Best Match</option>
+              <option value="target_desc">Sort: Highest Capital</option>
+              <option value="target_asc">Sort: Lowest Capital</option>
+              <option value="applicants_desc">Sort: Most Active</option>
+            </select>
+
+            {user && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMatchMyProfile((v) => !v);
+                  setCurrentPage(1);
+                }}
+                title={
+                  hasViewerProfiles
+                    ? 'Filter opportunities matching your submitted funding categories & preferences'
+                    : 'Submit an Investor/Lender mandate or Startup profile to unlock personalized category matching'
+                }
+                className={`px-3 py-2.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                  matchMyProfile
+                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                    : 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-950/60'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Matches My Profile</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Industry Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 text-xs pt-1 border-t border-slate-100 dark:border-slate-800">
+        {/* Multi-Select Startup Category Navigation Chips */}
+        <div className="flex flex-wrap items-center gap-1.5 text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
           <span className="font-bold text-slate-400 mr-1 flex items-center gap-1">
-            <Filter className="w-3.5 h-3.5" /> Sector:
+            <Filter className="w-3.5 h-3.5" /> Categories:
           </span>
-          {industryOptions.map((ind) => (
+          <button
+            type="button"
+            onClick={() => { setSelectedCategories([]); setCurrentPage(1); }}
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              selectedCategories.length === 0
+                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-bold'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+            }`}
+          >
+            All Categories
+          </button>
+          {STARTUP_CATEGORIES.map((cat) => {
+            const isSelected = selectedCategories.includes(cat);
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => toggleFilterCategory(cat)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1 ${
+                  isSelected
+                    ? 'bg-indigo-600 text-white font-bold shadow-sm'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {isSelected && <Check className="w-3 h-3" />}
+                <span>{cat}</span>
+              </button>
+            );
+          })}
+          {selectedCategories.length > 0 && (
             <button
-              key={ind}
               type="button"
-              onClick={() => setIndustryFilter(ind)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                industryFilter === ind
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-bold'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-              }`}
+              onClick={() => { setSelectedCategories([]); setCurrentPage(1); }}
+              className="px-2 py-1 text-[11px] font-bold text-rose-500 hover:underline cursor-pointer"
             >
-              {ind === 'ALL' ? 'All Sectors' : ind}
+              Clear ({selectedCategories.length})
             </button>
-          ))}
+          )}
         </div>
       </div>
 
@@ -592,10 +700,11 @@ export default function VentureDealflowSection() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {((paginatedOpps as any).pagedItems || (paginatedOpps as any).pageItems || []).map((opp: any) => {
+          {opportunities.map((opp) => {
             const hasApplied = appliedOppMap.has(opp.id);
             const myApp = appliedOppMap.get(opp.id);
             const isCreator = user && opp.userId === user.id;
+            const oppCategories = opp.categories && opp.categories.length > 0 ? opp.categories : [opp.industry];
 
             return (
               <div
@@ -613,12 +722,16 @@ export default function VentureDealflowSection() {
                       }`}
                     >
                       {opp.intent === 'OFFERING_CAPITAL'
-                        ? opp.dealType === 'EQUITY_INVESTMENT'
-                          ? 'Investor Capital'
-                          : 'Lender Capital'
-                        : opp.dealType === 'EQUITY_INVESTMENT'
-                        ? 'Startup Pitch'
-                        : 'Loan Requirement'}
+                        ? opp.dealType === 'DEBT_LOAN'
+                          ? 'Lender Capital'
+                          : opp.dealType === 'HYBRID_OTHER'
+                          ? 'Flexible Capital'
+                          : 'Investor Capital'
+                        : opp.dealType === 'DEBT_LOAN'
+                        ? 'Loan Requirement'
+                        : opp.dealType === 'HYBRID_OTHER'
+                        ? 'Hybrid Funding'
+                        : 'Startup Pitch'}
                     </span>
 
                     <div className="flex items-center gap-1.5">
@@ -632,13 +745,30 @@ export default function VentureDealflowSection() {
                         className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                           opp.dealType === 'EQUITY_INVESTMENT'
                             ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                            : opp.dealType === 'HYBRID_OTHER'
+                            ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20'
                             : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                         }`}
                       >
-                        {opp.dealType === 'EQUITY_INVESTMENT' ? 'Equity Investment' : 'Debt / Business Loan'}
+                        {formatDealTypeLabel(opp.dealType)}
                       </span>
                     </div>
                   </div>
+
+                  {/* Personalized Match Indicator */}
+                  {opp.viewerMatchScore && opp.viewerMatchScore >= 45 && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300/60 dark:border-emerald-700/60 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>{opp.viewerMatchScore}% Profile Match</span>
+                      </span>
+                      {opp.viewerMatchedCategories && opp.viewerMatchedCategories.length > 0 && (
+                        <span className="text-[10px] font-semibold truncate max-w-[160px]">
+                          {opp.viewerMatchedCategories.join(', ')}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {/* Title & Description */}
                   <div>
@@ -668,9 +798,9 @@ export default function VentureDealflowSection() {
                       </div>
                     )}
 
-                    {opp.dealType === 'DEBT_LOAN' && opp.tenureMonths && (
+                    {opp.tenureMonths && (
                       <div className="flex justify-between items-center text-slate-500">
-                        <span>Tenure:</span>
+                        <span>Horizon / Tenure:</span>
                         <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
                           {opp.tenureMonths} Months
                         </span>
@@ -685,11 +815,16 @@ export default function VentureDealflowSection() {
                     )}
                   </div>
 
-                  {/* Metadata Chips: Sector, Stage, Country */}
+                  {/* Metadata Chips: Multi-Select Categories, Stage, Country */}
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-semibold">
-                      {opp.industry}
-                    </span>
+                    {oppCategories.map((cat) => (
+                      <span
+                        key={cat}
+                        className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 font-bold"
+                      >
+                        {cat}
+                      </span>
+                    ))}
                     {opp.stage && (
                       <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-semibold">
                         {opp.stage}
@@ -768,9 +903,20 @@ export default function VentureDealflowSection() {
         </div>
       )}
 
-      {/* Pagination */}
-      {paginatedOpps.totalPages > 1 && (
-        <PaginationControls pagination={paginatedOpps} />
+      {/* Server-Side Pagination */}
+      {totalOpportunities > 0 && (
+        <PaginationControls
+          currentPage={currentPage}
+          totalItems={totalOpportunities}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(newSize) => {
+            setPageSize(newSize);
+            setCurrentPage(1);
+          }}
+          pageSizeOptions={[12, 24, 48]}
+          itemLabel="opportunities"
+        />
       )}
 
       {/* ========================================================================= */}
@@ -844,8 +990,9 @@ export default function VentureDealflowSection() {
                     }
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white font-bold outline-none"
                   >
-                    <option value="EQUITY_INVESTMENT">Equity / Startup Investment</option>
-                    <option value="DEBT_LOAN">Debt / Business Loan</option>
+                    <option value="EQUITY_INVESTMENT">Equity Investment</option>
+                    <option value="DEBT_LOAN">Loan / Debt</option>
+                    <option value="HYBRID_OTHER">Hybrid / Revenue Share / Other</option>
                   </select>
                 </div>
               </div>
@@ -948,47 +1095,71 @@ export default function VentureDealflowSection() {
                 </div>
               )}
 
-              {/* Sector, Stage, Country */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Multi-Select Startup Categories (Required) */}
+              <div className="space-y-2 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    {postForm.intent === 'OFFERING_CAPITAL'
+                      ? 'Preferred Startup Categories / Sectors to Fund * (Select Multiple)'
+                      : 'Startup Categories / Industries * (Select All That Apply)'}
+                  </label>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                    {postForm.categories.length} selected
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {STARTUP_CATEGORIES.map((cat) => {
+                    const active = postForm.categories.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => togglePostFormCategory(cat)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all cursor-pointer flex items-center gap-1 ${
+                          active
+                            ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3" />}
+                        <span>{cat}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {postForm.categories.length === 0 && (
+                  <p className="text-[11px] text-rose-500 font-semibold">
+                    Select at least one category so startups and investors/lenders can match accurately.
+                  </p>
+                )}
+              </div>
+
+              {/* Stage & Country */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Sector / Industry
+                    Funding / Business Stage
                   </label>
                   <select
-                    value={postForm.industry}
-                    onChange={(e) => setPostForm({ ...postForm, industry: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white outline-none"
+                    value={postForm.stage}
+                    onChange={(e) => setPostForm({ ...postForm, stage: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white font-semibold outline-none"
                   >
-                    {industryOptions
-                      .filter((i) => i !== 'ALL')
-                      .map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
+                    {FUNDING_STAGES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Stage
+                    Geography / Market Preference
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Seed, Pre-Revenue, Series A, SME"
-                    value={postForm.stage}
-                    onChange={(e) => setPostForm({ ...postForm, stage: e.target.value })}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Location
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. United States, Global, India"
+                    placeholder="e.g. Global, United States, India, UAE, UK"
                     value={postForm.locationCountry}
                     onChange={(e) => setPostForm({ ...postForm, locationCountry: e.target.value })}
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white outline-none"
@@ -1455,6 +1626,10 @@ export default function VentureDealflowSection() {
                                   ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
                                   : opp.status === 'APPROVED'
                                   ? 'bg-sky-50 dark:bg-sky-950 text-sky-600 dark:text-sky-300 border-sky-500/30'
+                                  : opp.status === 'CHANGES_REQUESTED'
+                                  ? 'bg-orange-50 dark:bg-orange-950 text-orange-700 dark:text-orange-300 border-orange-500/40'
+                                  : opp.status === 'REJECTED'
+                                  ? 'bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border-rose-500/40'
                                   : opp.status === 'PENDING_REVIEW' || opp.status === 'UNDER_REVIEW' || opp.status === 'SUBMITTED'
                                   ? 'bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-300 border-amber-500/30'
                                   : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
@@ -1464,10 +1639,34 @@ export default function VentureDealflowSection() {
                                 ? 'APPROVED (AWAITING PUBLISH)'
                                 : opp.status === 'PUBLISHED' || opp.status === 'ACTIVE'
                                 ? 'PUBLISHED (LIVE)'
+                                : opp.status === 'CHANGES_REQUESTED'
+                                ? 'CHANGES REQUESTED'
                                 : opp.status}
                             </span>
                           </div>
                         </div>
+
+                        {opp.categories && opp.categories.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {opp.categories.map((c) => (
+                              <span key={c} className="px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
+                                {c}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {opp.status === 'CHANGES_REQUESTED' && opp.changeRequestNotes && (
+                          <div className="p-2.5 rounded-xl bg-orange-50 dark:bg-orange-950/50 border border-orange-400/50 text-[11px] text-orange-800 dark:text-orange-200">
+                            <strong>Admin Change Request:</strong> {opp.changeRequestNotes}
+                          </div>
+                        )}
+
+                        {opp.status === 'REJECTED' && opp.rejectedReason && (
+                          <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-400/50 text-[11px] text-rose-800 dark:text-rose-200">
+                            <strong>Rejection Note:</strong> {opp.rejectedReason}
+                          </div>
+                        )}
 
                         {opp.displayDestination?.label && (
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/70 dark:border-slate-800">

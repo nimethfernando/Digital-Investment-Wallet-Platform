@@ -257,11 +257,11 @@ async function runFinalPlatformAudit() {
     // 4. P2P COUNTRY AVAILABILITY CHECK
     // -------------------------------------------------------------------------
     console.log('\n[4/5] Verifying P2P Country-Based Availability Rules...');
-    const p2pConfig = await p2pService.getCountryAvailabilityConfig();
-    const indiaEntry = (p2pConfig.countries || []).find(
+    const p2pCorridors = await p2pService.getCorridorConfigs();
+    const indiaEntry = p2pCorridors.find(
       (c: any) => String(c.countryCode || '').toUpperCase() === 'IN' || String(c.currency || '').toUpperCase() === 'INR'
     );
-    const nonIndiaDisabled = (p2pConfig.countries || []).filter(
+    const nonIndiaDisabled = p2pCorridors.filter(
       (c: any) => String(c.countryCode || '').toUpperCase() !== 'IN' && !c.enabled
     );
     if (!indiaEntry || !indiaEntry.enabled) {

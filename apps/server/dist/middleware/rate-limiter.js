@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.generalApiLimiter = exports.p2pActionLimiter = exports.p2pRateLimiter = exports.withdrawalRateLimiter = exports.publicLookupRateLimiter = exports.verificationRateLimiter = exports.registerRateLimiter = exports.authRateLimiter = void 0;
+exports.adminSensitiveActionLimiter = exports.adminApiLimiter = exports.generalApiLimiter = exports.p2pActionLimiter = exports.p2pRateLimiter = exports.withdrawalRateLimiter = exports.publicLookupRateLimiter = exports.verificationRateLimiter = exports.registerRateLimiter = exports.authRateLimiter = void 0;
 const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
 /**
  * Strict Rate Limiter for Login / Password Reset / 2FA endpoints
@@ -107,5 +107,31 @@ exports.generalApiLimiter = (0, express_rate_limit_1.default)({
     message: {
         success: false,
         message: 'Too many requests. Please try again shortly.',
+    },
+});
+/**
+ * Dedicated Admin Console API Rate Limiter (protects against scraping & credential stuffing)
+ */
+exports.adminApiLimiter = (0, express_rate_limit_1.default)({
+    windowMs: 60 * 1000, // 1 minute
+    max: 180,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: 'Admin API rate limit reached. Please pause briefly and retry.',
+    },
+});
+/**
+ * Strict Rate Limiter for Highly Privileged Admin Actions (Kill-Switches, Fee Changes, Custody, Balance Adjustments)
+ */
+exports.adminSensitiveActionLimiter = (0, express_rate_limit_1.default)({
+    windowMs: 10 * 60 * 1000, // 10 minutes
+    max: 40,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: 'Too many privileged administrative actions in a short window. Please verify and retry shortly.',
     },
 });

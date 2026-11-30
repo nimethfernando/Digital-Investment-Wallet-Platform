@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma';
 import { ledgerService } from './ledger.service';
 import { rateService } from './rate.service';
 import { notificationService } from '../adapters/notification/notification.provider';
+import { adminActivityStreamService } from './adminActivityStream.service';
 import { bscDepositMonitorService, BSC_USDT_CONTRACT, BSC_CHAIN_ID, DEFAULT_REQUIRED_CONFIRMATIONS, DEFAULT_SESSION_TTL_MINUTES } from './bscDepositMonitor.service';
 import { featureControlService } from './featureControl.service';
 
@@ -530,6 +531,33 @@ export class DepositService {
       },
     });
 
+    const isCryptoPurchase = !['USD', 'INR', 'EUR', 'GBP', 'AED'].includes(walletCurrency);
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: depositCode,
+        userId,
+        userEmail: user.email,
+        userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+        category: isCryptoPurchase ? 'CRYPTO_BUY' : 'DEPOSIT',
+        action: isCryptoPurchase ? 'BUY' : 'DEPOSIT',
+        asset: walletCurrency,
+        amount: targetCreditAmount.toFixed(creditDecimals),
+        counterAsset: checkoutCurrency,
+        counterAmount: grossPayableAmount.toFixed(2),
+        fiatValueUsd: netWalletCredit.toFixed(2),
+        feeAmount: totalCommission.toFixed(2),
+        feeCurrency: checkoutCurrency,
+        status: 'PENDING',
+        paymentStatus: 'AWAITING_PAYMENT',
+        lifecycleStage: '1/4 Card/Razorpay Order Created',
+        txHash: razorpayOrderId,
+        paymentMethod: 'RAZORPAY_CARD',
+        edgeCaseFlag: 'PENDING',
+        summary: `Card/Razorpay ${isCryptoPurchase ? 'Crypto Buy' : 'Deposit'} initialized (${depositCode}): ${targetCreditAmount.toFixed(creditDecimals)} ${walletCurrency} for ${grossPayableAmount.toFixed(2)} ${checkoutCurrency}`,
+        metadata: { razorpayOrderId, feeMode, commissionPercent: Number(totalCommPct.toFixed(2)) },
+      })
+      .catch(() => {});
+
     return {
       mode,
       keyId: razorpayCfg.hasLiveKeys ? razorpayCfg.keyId : null,
@@ -622,6 +650,24 @@ export class DepositService {
         .digest('hex');
 
       if (expectedSignature !== params.razorpay_signature) {
+        adminActivityStreamService
+          .recordEvent({
+            referenceCode: deposit.depositCode,
+            userId: deposit.userId,
+            userEmail: deposit.user?.email,
+            category: 'DEPOSIT',
+            action: 'DEPOSIT',
+            asset: deposit.currency,
+            amount: deposit.amount.toString(),
+            status: 'FAILED',
+            paymentStatus: 'SIGNATURE_FAILED',
+            lifecycleStage: 'Payment Verification Failed (Invalid Signature)',
+            txHash: paymentIdClean,
+            paymentMethod: 'RAZORPAY_CARD',
+            edgeCaseFlag: 'FAILED',
+            summary: `Razorpay signature verification failed on ${deposit.depositCode} (Payment ID: ${paymentIdClean})`,
+          })
+          .catch(() => {});
         throw new Error('Razorpay payment signature verification failed');
       }
 
@@ -635,6 +681,30 @@ export class DepositService {
         notes: `${deposit.adminNotes || 'Razorpay Verified'} | Payment ID: ${paymentIdClean}`,
         txHash: paymentIdClean,
       });
+
+      const isCryptoRazor = !['USD', 'INR', 'EUR', 'GBP', 'AED'].includes(deposit.currency.toUpperCase());
+      adminActivityStreamService
+        .recordEvent({
+          referenceCode: deposit.depositCode,
+          userId: deposit.userId,
+          userEmail: deposit.user?.email,
+          category: isCryptoRazor ? 'CRYPTO_BUY' : 'DEPOSIT',
+          action: isCryptoRazor ? 'BUY' : 'DEPOSIT',
+          asset: deposit.currency,
+          amount: deposit.amount.toString(),
+          fiatValueUsd: approval.costBasisUsd,
+          status: 'COMPLETED',
+          paymentStatus: 'CONFIRMED',
+          lifecycleStage: '4/4 Payment Verified & Wallet Credited',
+          balanceAfter: approval.balanceAfter,
+          balanceDelta: `+${deposit.amount.toString()} ${deposit.currency}`,
+          txHash: paymentIdClean,
+          paymentMethod: 'RAZORPAY_CARD',
+          edgeCaseFlag: 'NONE',
+          summary: `Razorpay payment verified & credited (${deposit.depositCode}): +${deposit.amount.toString()} ${deposit.currency} (Balance: ${approval.balanceAfter})`,
+          metadata: { paymentId: paymentIdClean, unitBuyPriceUsd: approval.unitBuyPriceUsd },
+        })
+        .catch(() => {});
 
       notificationService.sendEmail({
         to: deposit.user.email,
@@ -696,6 +766,26 @@ export class DepositService {
         `Liquidity Action Required: Verify payment and ensure ${new Decimal(deposit.amount.toString()).toFixed(depDpPending)} ${deposit.currency} reserve liquidity is maintained. Review in Admin → Deposits.`,
       { depositCode: deposit.depositCode, userId: deposit.userId, paymentId: paymentIdClean, amount: deposit.amount.toString(), currency: deposit.currency, unitPrice: unitPriceLabelPending }
     ).catch(() => {});
+
+    const isCryptoAssisted = !['USD', 'INR', 'EUR', 'GBP', 'AED'].includes(deposit.currency.toUpperCase());
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: deposit.depositCode,
+        userId: deposit.userId,
+        userEmail: deposit.user?.email,
+        category: isCryptoAssisted ? 'CRYPTO_BUY' : 'DEPOSIT',
+        action: isCryptoAssisted ? 'BUY' : 'DEPOSIT',
+        asset: deposit.currency,
+        amount: deposit.amount.toString(),
+        status: 'PROCESSING',
+        paymentStatus: 'UNDER_REVIEW',
+        lifecycleStage: '2/4 Payment Reference Logged — Pending Treasury Verification',
+        txHash: paymentIdClean,
+        paymentMethod: 'RAZORPAY_CARD',
+        edgeCaseFlag: 'NONE',
+        summary: `Razorpay payment ref ${paymentIdClean} submitted for ${deposit.depositCode} (${deposit.amount.toString()} ${deposit.currency}) — awaiting review`,
+      })
+      .catch(() => {});
 
     return {
       verified: true,
@@ -804,6 +894,28 @@ export class DepositService {
         txHash: paymentId || orderId,
       });
 
+      const isCryptoWh = !['USD', 'INR', 'EUR', 'GBP', 'AED'].includes(deposit.currency.toUpperCase());
+      adminActivityStreamService
+        .recordEvent({
+          referenceCode: deposit.depositCode,
+          userId: deposit.userId,
+          category: isCryptoWh ? 'CRYPTO_BUY' : 'DEPOSIT',
+          action: isCryptoWh ? 'BUY' : 'DEPOSIT',
+          asset: deposit.currency,
+          amount: deposit.amount.toString(),
+          fiatValueUsd: approval.costBasisUsd,
+          status: 'COMPLETED',
+          paymentStatus: 'CONFIRMED',
+          lifecycleStage: `4/4 Razorpay Webhook (${eventType}) Credited`,
+          balanceAfter: approval.balanceAfter,
+          balanceDelta: `+${deposit.amount.toString()} ${deposit.currency}`,
+          txHash: paymentId || orderId,
+          paymentMethod: 'RAZORPAY_CARD',
+          edgeCaseFlag: 'NONE',
+          summary: `Razorpay webhook (${eventType}) settled ${deposit.depositCode}: +${deposit.amount.toString()} ${deposit.currency}`,
+        })
+        .catch(() => {});
+
       return {
         received: true,
         ignored: false,
@@ -897,7 +1009,30 @@ export class DepositService {
     }
 
     if (normalizedHash) {
-      await ledgerService.assertUniqueTxReference(normalizedHash);
+      try {
+        await ledgerService.assertUniqueTxReference(normalizedHash);
+      } catch (dupErr: any) {
+        adminActivityStreamService
+          .recordEvent({
+            referenceCode: depositCode,
+            userId,
+            userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+            userEmail: user.email,
+            category: 'DEPOSIT',
+            action: 'DEPOSIT',
+            asset: currency.toUpperCase(),
+            amount: amountNum.toString(),
+            status: 'DUPLICATE',
+            paymentStatus: 'REJECTED_DUPLICATE',
+            lifecycleStage: 'Blocked — Duplicate TX Reference / UTR',
+            txHash: normalizedHash,
+            paymentMethod: isUpiMethod ? 'UPI' : data.depositMethod,
+            edgeCaseFlag: 'DUPLICATE',
+            summary: `Duplicate deposit reference ${normalizedHash} blocked for ${user.email} (${amountNum} ${currency.toUpperCase()})`,
+          })
+          .catch(() => {});
+        throw dupErr;
+      }
     }
 
     let cleanProofUrl = data.proofUrl?.trim() || null;
@@ -985,6 +1120,33 @@ export class DepositService {
         `Liquidity Action Required: Ensure ${new Decimal(amountNum).toFixed(depDecimals)} ${upperDepCur} reserve liquidity is maintained for future sell requests. Review in Admin → Deposits.`,
       { depositCode, userId, email: user.email, amount: amountNum, currency: upperDepCur, unitBuyPriceUsd: depUnitBuyPriceUsd.toFixed(2), costBasisUsd: depCostBasisUsd.toFixed(2), depositMethod: data.depositMethod, txHashOrRef: normalizedHash || data.txHashOrRef || null }
     ).catch(() => {});
+
+    const isCryptoDep = !['USD', 'INR', 'EUR', 'GBP', 'AED'].includes(upperDepCur);
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: depositCode,
+        userId,
+        userEmail: user.email,
+        userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+        category: isCryptoDep ? 'CRYPTO_BUY' : 'DEPOSIT',
+        action: isCryptoDep ? 'BUY' : 'DEPOSIT',
+        asset: upperDepCur,
+        amount: new Decimal(amountNum).toFixed(depDecimals),
+        fiatValueUsd: depCostBasisUsd.toFixed(2),
+        feeAmount: isUpiMethod ? '0.00' : undefined,
+        feeCurrency: upperDepCur,
+        status: 'PENDING',
+        paymentStatus: isUpiMethod || data.depositMethod === 'BANK_WIRE' ? 'UNDER_REVIEW' : 'AWAITING_PAYMENT',
+        lifecycleStage: isUpiMethod
+          ? '1/3 UPI Proof Submitted — Awaiting Admin Approval'
+          : '1/3 Deposit Submitted — Awaiting Verification',
+        txHash: normalizedHash || data.txHashOrRef || null,
+        paymentMethod: isUpiMethod ? 'UPI' : data.depositMethod,
+        edgeCaseFlag: 'PENDING',
+        summary: `${isUpiMethod ? 'UPI' : data.depositMethod} ${isCryptoDep ? 'Crypto Buy' : 'Deposit'} (${depositCode}): ${new Decimal(amountNum).toFixed(depDecimals)} ${upperDepCur} ($${depCostBasisUsd.toFixed(2)} USD)`,
+        metadata: { depositId: deposit.id, proofUrl: cleanProofUrl, unitBuyPriceUsd: depUnitBuyPriceUsd.toFixed(2) },
+      })
+      .catch(() => {});
 
     return deposit;
   }
@@ -1114,6 +1276,31 @@ export class DepositService {
       { depositCode: deposit.depositCode, userId: deposit.userId, email: deposit.user.email, amount: deposit.amount.toString(), currency: deposit.currency, unitBuyPriceUsd: result.unitBuyPriceUsd, costBasisUsd: result.costBasisUsd }
     ).catch(() => {});
 
+    const isCryptoApp = !['USD', 'INR', 'EUR', 'GBP', 'AED'].includes(deposit.currency.toUpperCase());
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: deposit.depositCode,
+        userId: deposit.userId,
+        userEmail: deposit.user?.email,
+        userName: `${deposit.user?.firstName || ''} ${deposit.user?.lastName || ''}`.trim() || deposit.user?.email,
+        category: isCryptoApp ? 'CRYPTO_BUY' : 'DEPOSIT',
+        action: isCryptoApp ? 'BUY' : 'DEPOSIT',
+        asset: deposit.currency,
+        amount: new Decimal(deposit.amount.toString()).toFixed(depDpApproved),
+        fiatValueUsd: result.costBasisUsd,
+        status: 'COMPLETED',
+        paymentStatus: 'CONFIRMED',
+        lifecycleStage: '3/3 Admin Approved & Wallet Credited',
+        balanceAfter: result.balanceAfter,
+        balanceDelta: `+${new Decimal(deposit.amount.toString()).toFixed(depDpApproved)} ${deposit.currency}`,
+        txHash: finalTx || null,
+        paymentMethod: deposit.depositMethod,
+        edgeCaseFlag: 'NONE',
+        summary: `Deposit approved & credited (${deposit.depositCode}): +${new Decimal(deposit.amount.toString()).toFixed(depDpApproved)} ${deposit.currency} via ${deposit.depositMethod} (New Balance: ${result.balanceAfter})`,
+        metadata: { adminUserId, unitBuyPriceUsd: result.unitBuyPriceUsd, explorerUrl },
+      })
+      .catch(() => {});
+
     return result;
   }
 
@@ -1149,6 +1336,27 @@ export class DepositService {
           reviewedAt: new Date(),
         },
       });
+
+      adminActivityStreamService
+        .recordEvent({
+          referenceCode: deposit.depositCode,
+          userId: deposit.userId,
+          userEmail: deposit.user?.email,
+          userName: `${deposit.user?.firstName || ''} ${deposit.user?.lastName || ''}`.trim() || deposit.user?.email,
+          category: 'DEPOSIT',
+          action: 'DEPOSIT',
+          asset: deposit.currency,
+          amount: deposit.amount.toString(),
+          status: 'REJECTED',
+          paymentStatus: 'REJECTED',
+          lifecycleStage: 'Deposit Rejected by Admin',
+          txHash: deposit.txHashOrRef || null,
+          paymentMethod: deposit.depositMethod,
+          edgeCaseFlag: 'REJECTED',
+          summary: `Deposit ${deposit.depositCode} rejected: ${reason}`,
+          metadata: { adminUserId, reason },
+        })
+        .catch(() => {});
 
       const pkgCodeMatch = freshDeposit.adminNotes?.match(/PKG-[A-Z0-9-]+/);
       if (pkgCodeMatch) {

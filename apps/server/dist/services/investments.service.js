@@ -9,6 +9,8 @@ const prisma_1 = require("../lib/prisma");
 const ledger_service_1 = require("./ledger.service");
 const client_1 = require("@prisma/client");
 const notification_provider_1 = require("../adapters/notification/notification.provider");
+const startupCategories_1 = require("../constants/startupCategories");
+const adminActivityStream_service_1 = require("./adminActivityStream.service");
 decimal_js_1.default.set({ precision: 28, rounding: decimal_js_1.default.ROUND_HALF_UP });
 class InvestmentsService {
     schemaEnsured = false;
@@ -59,6 +61,8 @@ class InvestmentsService {
                 ['diw_startup_listings', 'videos', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `videos` TEXT NULL'],
                 ['diw_startup_listings', 'verificationClassification', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `verificationClassification` TEXT NULL'],
                 ['diw_startup_listings', 'termsVersion', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `termsVersion` VARCHAR(64) NOT NULL DEFAULT \'AVR-VENTURE-TERMS-v2026.4\''],
+                ['diw_startup_listings', 'categories', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `categories` TEXT NULL'],
+                ['diw_startup_listings', 'changeRequestNotes', 'ALTER TABLE `diw_startup_listings` ADD COLUMN `changeRequestNotes` TEXT NULL'],
                 ['diw_investment_commitments', 'lockInEnd', 'ALTER TABLE `diw_investment_commitments` ADD COLUMN `lockInEnd` DATETIME(3) NULL'],
                 ['diw_investment_commitments', 'maturedAt', 'ALTER TABLE `diw_investment_commitments` ADD COLUMN `maturedAt` DATETIME(3) NULL'],
                 ['diw_investment_commitments', 'sourceType', 'ALTER TABLE `diw_investment_commitments` ADD COLUMN `sourceType` VARCHAR(40) NOT NULL DEFAULT \'REAL_WALLET\''],
@@ -268,6 +272,16 @@ class InvestmentsService {
                 slug: slug || null,
             };
         }
+        if (normStatus === 'CHANGES_REQUESTED') {
+            return {
+                isLive: false,
+                scope: 'ADMIN_AND_FOUNDER_ONLY',
+                label: 'Changes Requested — Awaiting Startup Updates',
+                clientUrl: null,
+                description: 'Hidden from external investors while Admin has requested additional details or revisions from the founder.',
+                slug: slug || null,
+            };
+        }
         if (normStatus === 'DRAFT' || normStatus === 'SUBMITTED' || normStatus === 'PENDING_REVIEW' || normStatus === 'UNDER_REVIEW') {
             return {
                 isLive: false,
@@ -304,9 +318,9 @@ class InvestmentsService {
         };
     }
     /**
-     * List startup funding campaigns for the StartEngine-style directory
+     * List startup funding campaigns with multi-category filtering, funding type, sorting, and server-side pagination
      */
-    async listCampaigns(filters) {
+    async listCampaignsPaginated(filters) {
         await this.ensureVentureSchema();
         // Auto-expire any PUBLISHED campaign whose deadline has passed
         try {
@@ -324,9 +338,6 @@ class InvestmentsService {
         const where = filters?.includeClosedHistory
             ? { status: { in: ['PUBLISHED', 'CLOSED', 'EXPIRED'] } }
             : { status: 'PUBLISHED' };
-        if (filters?.industry && filters.industry !== 'ALL') {
-            where.industry = { contains: filters.industry };
-        }
         if (filters?.countryCode && filters.countryCode !== 'ALL') {
             where.countryCode = filters.countryCode.toUpperCase();
         }
@@ -336,12 +347,17 @@ class InvestmentsService {
         if (filters?.instrument && filters.instrument !== 'ALL') {
             where.instrument = filters.instrument;
         }
-        if (filters?.search && filters.search.trim()) {
-            where.OR = [
-                { companyName: { contains: filters.search.trim() } },
-                { tagline: { contains: filters.search.trim() } },
-                { pitchOverview: { contains: filters.search.trim() } },
-            ];
+        else if (filters?.fundingType && filters.fundingType !== 'ALL') {
+            const ft = String(filters.fundingType).toUpperCase();
+            if (ft === 'DEBT_LOAN') {
+                where.instrument = { in: ['DEBT', 'LOAN', 'CONVERTIBLE_NOTE'] };
+            }
+            else if (ft === 'HYBRID_OTHER') {
+                where.instrument = { in: ['REVENUE_SHARE', 'HYBRID', 'CONVERTIBLE_NOTE'] };
+            }
+            else if (ft === 'EQUITY_INVESTMENT') {
+                where.instrument = { in: ['EQUITY', 'SAFE'] };
+            }
         }
         const campaigns = await prisma_1.prisma.startupListing.findMany({
             where,
@@ -350,6 +366,7 @@ class InvestmentsService {
         // Enforce visibility metadata (CLIENT_DEALFLOW vs MATCHED_ONLY) & fetch extended startup profile columns
         const metaRows = (await prisma_1.prisma
             .$queryRawUnsafe(`SELECT id, visibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, rejectedReason,
+                changeRequestNotes, categories,
                 commitmentPeriodMonths, earlyExitPermitted, earlyExitFeePct, earlyExitConditions, exitConditions, distributionStructure,
                 previousFundingHistory, yearlyTimeline, videos, verificationClassification, termsVersion
          FROM diw_startup_listings`)
@@ -365,7 +382,12 @@ class InvestmentsService {
                 .catch(() => []);
             viewerCommittedListingIds = new Set(commits.map((c) => String(c.listingId)));
         }
-        return campaigns
+        const reqCats = (0, startupCategories_1.parseCategoryList)(filters?.categories ||
+            (filters?.category && filters.category !== 'ALL' ? filters.category : undefined) ||
+            (filters?.industry && filters.industry !== 'ALL' ? filters.industry : undefined));
+        const reqCatSet = new Set(reqCats.map((c) => c.toLowerCase()));
+        const q = (filters?.search || '').trim().toLowerCase();
+        let formatted = campaigns
             .filter((c) => {
             const meta = metaById.get(String(c.id));
             const vis = String(meta?.visibility || 'CLIENT_DEALFLOW').toUpperCase();
@@ -382,32 +404,93 @@ class InvestmentsService {
             const meta = metaById.get(String(c.id)) || {};
             return this.formatCampaign({ ...c, ...meta });
         });
+        if (reqCatSet.size > 0) {
+            formatted = formatted.filter((c) => {
+                const cats = (c.categories || []).map((x) => x.toLowerCase());
+                const ind = String(c.industry || '').toLowerCase();
+                return (cats.some((x) => reqCatSet.has(x) || Array.from(reqCatSet).some((rc) => x.includes(rc) || rc.includes(x))) ||
+                    Array.from(reqCatSet).some((rc) => ind.includes(rc) || rc.includes(ind)));
+            });
+        }
+        if (q) {
+            formatted = formatted.filter((c) => {
+                const hay = `${c.companyName} ${c.tagline} ${c.industry} ${(c.categories || []).join(' ')} ${c.country} ${c.pitchOverview || ''}`.toLowerCase();
+                return hay.includes(q);
+            });
+        }
+        const sortBy = String(filters?.sortBy || 'most_funded').toLowerCase();
+        formatted.sort((a, b) => {
+            if (sortBy === 'newest') {
+                return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+            }
+            if (sortBy === 'target_desc') {
+                return Number(b.fundingTarget || 0) - Number(a.fundingTarget || 0);
+            }
+            if (sortBy === 'min_asc') {
+                return Number(a.minInvestment || 0) - Number(b.minInvestment || 0);
+            }
+            return Number(b.verifiedFundsRaised || 0) - Number(a.verifiedFundsRaised || 0);
+        });
+        const total = formatted.length;
+        const rawLimit = Number(filters?.limit);
+        const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 12;
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+        const rawPage = Number(filters?.page);
+        const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(Math.floor(rawPage), totalPages) : 1;
+        const offset = (page - 1) * limit;
+        return {
+            items: formatted.slice(offset, offset + limit),
+            total,
+            page,
+            limit,
+            totalPages,
+        };
     }
     /**
-     * List all distinct categories (industries) and instruments across published listings
+     * Backwards-compatible list helper returning the campaigns array directly
+     */
+    async listCampaigns(filters) {
+        const res = await this.listCampaignsPaginated({ limit: 100, ...filters });
+        return res.items;
+    }
+    /**
+     * List all distinct categories (industries) and instruments across published listings + canonical startup categories
      */
     async listPublishedFilterOptions() {
         await this.ensureVentureSchema();
-        const rows = await prisma_1.prisma.startupListing.findMany({
-            where: { status: 'PUBLISHED' },
-            select: { industry: true, instrument: true },
-            orderBy: { createdAt: 'desc' },
-        });
+        const [rows, catRows] = await Promise.all([
+            prisma_1.prisma.startupListing.findMany({
+                where: { status: 'PUBLISHED' },
+                select: { industry: true, instrument: true },
+                orderBy: { createdAt: 'desc' },
+            }),
+            prisma_1.prisma
+                .$queryRawUnsafe(`SELECT categories FROM diw_startup_listings WHERE status = 'PUBLISHED'`)
+                .catch(() => []),
+        ]);
         const catMap = new Map();
-        const instSet = new Set();
+        for (const c of startupCategories_1.STARTUP_CATEGORIES) {
+            catMap.set(c.toLowerCase(), c);
+        }
+        const instSet = new Set(['EQUITY', 'SAFE', 'DEBT', 'REVENUE_SHARE']);
         for (const r of rows) {
             const ind = String(r.industry || '').trim();
-            if (ind) {
-                const key = ind.toLowerCase();
-                if (!catMap.has(key))
-                    catMap.set(key, ind);
+            if (ind && !catMap.has(ind.toLowerCase())) {
+                catMap.set(ind.toLowerCase(), ind);
             }
             const inst = String(r.instrument || '').trim().toUpperCase();
             if (inst)
                 instSet.add(inst);
         }
+        for (const cr of catRows || []) {
+            for (const c of (0, startupCategories_1.parseCategoryList)(cr.categories)) {
+                if (!catMap.has(c.toLowerCase())) {
+                    catMap.set(c.toLowerCase(), c);
+                }
+            }
+        }
         return {
-            categories: Array.from(catMap.values()).sort((a, b) => a.localeCompare(b)),
+            categories: Array.from(catMap.values()),
             instruments: Array.from(instSet).sort(),
         };
     }
@@ -438,6 +521,7 @@ class InvestmentsService {
         }
         const metaRows = (await prisma_1.prisma
             .$queryRawUnsafe(`SELECT id, visibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, rejectedReason,
+                changeRequestNotes, categories,
                 commitmentPeriodMonths, earlyExitPermitted, earlyExitFeePct, earlyExitConditions, exitConditions, distributionStructure,
                 previousFundingHistory, yearlyTimeline, videos, verificationClassification, termsVersion
          FROM diw_startup_listings
@@ -745,8 +829,11 @@ class InvestmentsService {
         const visibility = String(c.visibility || 'CLIENT_DEALFLOW').toUpperCase() === 'MATCHED_ONLY'
             ? 'MATCHED_ONLY'
             : 'CLIENT_DEALFLOW';
+        const categories = (0, startupCategories_1.parseCategoryList)(c.categories, c.industry);
         return {
             ...publicFields,
+            categories,
+            changeRequestNotes: c.changeRequestNotes || null,
             visibility,
             displayDestination: this.describeStartupDisplayDestination(c.status, visibility, c.slug),
             fundingTarget: Number(c.fundingTarget),
@@ -1103,6 +1190,29 @@ class InvestmentsService {
             grossAmount: commitment.grossAmount.toString(),
             termsVersion,
         }).catch(() => { });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: commitment.investmentCode,
+            userId,
+            userEmail: user.email,
+            userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+            category: 'STARTUP_INVESTMENT',
+            action: 'INVEST',
+            asset: 'USD',
+            amount: new decimal_js_1.default(commitment.netInvestedAmount.toString()).toFixed(2),
+            fiatValueUsd: new decimal_js_1.default(commitment.grossAmount.toString()).toFixed(2),
+            feeAmount: new decimal_js_1.default(commitment.allocationFeeAmount.toString()).toFixed(2),
+            feeCurrency: 'USD',
+            status: 'COMPLETED',
+            paymentStatus: 'CLEARED_FUNDS',
+            lifecycleStage: 'Startup Allocation Cleared & Escrow Locked',
+            balanceDelta: `-$${new decimal_js_1.default(commitment.grossAmount.toString()).toFixed(2)} USD (Net $${new decimal_js_1.default(commitment.netInvestedAmount.toString()).toFixed(2)} + Fee $${new decimal_js_1.default(commitment.allocationFeeAmount.toString()).toFixed(2)})`,
+            paymentMethod: 'WALLET_ESCROW',
+            edgeCaseFlag: 'NONE',
+            summary: `Startup Investment (${commitment.investmentCode}): ${user.email} allocated $${new decimal_js_1.default(commitment.netInvestedAmount.toString()).toFixed(2)} to ${campaign.companyName}`,
+            metadata: { listingId: campaign.id, companyName: campaign.companyName, termsVersion },
+        })
+            .catch(() => { });
         return commitment;
     }
     /**
@@ -1425,6 +1535,31 @@ class InvestmentsService {
                 exitMode: isForcedAdminOverride ? 'ADMIN_OVERRIDE_EXIT' : quote.exitMode,
             };
         }, { timeout: 30000 });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: result.settlementReference,
+            userId: commitment.investorUserId,
+            category: 'STARTUP_INVESTMENT',
+            action: 'REDEMPTION',
+            asset: 'USD',
+            amount: result.netAmountReceived.toFixed(2),
+            fiatValueUsd: result.netAmountReceived.toFixed(2),
+            feeAmount: result.applicableDeduction.toFixed(2),
+            feeCurrency: 'USD',
+            status: 'COMPLETED',
+            paymentStatus: 'SETTLED',
+            lifecycleStage: result.exitMode === 'ADMIN_OVERRIDE_EXIT'
+                ? 'Admin Override Exit Settled'
+                : result.deductionPercentage > 0
+                    ? 'Early Exit Settled (Fee Deducted)'
+                    : 'Maturity Redemption Settled',
+            balanceDelta: `+$${result.netAmountReceived.toFixed(2)} USD`,
+            paymentMethod: 'WALLET_BALANCE',
+            edgeCaseFlag: 'NONE',
+            summary: `${quote.companyName} (${commitment.investmentCode}) exited: Gross $${result.grossAmount.toFixed(2)} | Fee $${result.applicableDeduction.toFixed(2)} | Net +$${result.netAmountReceived.toFixed(2)} USD`,
+            metadata: { commitmentId: commitment.id, exitMode: result.exitMode },
+        })
+            .catch(() => { });
         return result;
     }
     /**
@@ -1432,6 +1567,17 @@ class InvestmentsService {
      */
     async applyForFunding(userId, data) {
         await this.ensureVentureSchema();
+        const categories = (0, startupCategories_1.parseCategoryList)(data.categories, data.industry);
+        if (categories.length === 0) {
+            throw new Error('Please select at least one startup category / industry sector.');
+        }
+        const primaryIndustry = categories[0];
+        const resolvedInstrument = data.instrument ||
+            (data.fundingType === 'DEBT_LOAN'
+                ? 'DEBT'
+                : data.fundingType === 'HYBRID_OTHER'
+                    ? 'REVENUE_SHARE'
+                    : 'SAFE');
         const slug = data.companyName
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, '-')
@@ -1454,16 +1600,16 @@ class InvestmentsService {
                 country: data.country,
                 countryCode: (data.countryCode || 'AE').toUpperCase(),
                 city: data.city,
-                industry: data.industry,
+                industry: primaryIndustry,
                 stage: data.stage || 'SEED',
-                instrument: data.instrument || 'SAFE',
+                instrument: resolvedInstrument,
                 valuation: new decimal_js_1.default(data.valuation || 1000000),
                 fundingTarget: new decimal_js_1.default(data.fundingTarget || 100000),
                 minInvestment: new decimal_js_1.default(data.minInvestment || feeCfg.minInvestmentUsd || 250),
                 lockInMonths: lockMonths,
                 maturityDate: computedMaturity,
                 deadline,
-                status: 'UNDER_REVIEW',
+                status: 'PENDING_REVIEW',
                 dueDiligenceStatus: 'UNDER_REVIEW',
                 pitchOverview: data.pitchOverview,
                 problemSolution: data.problemSolution || null,
@@ -1484,7 +1630,8 @@ class InvestmentsService {
             : startupFeeCfg.earlyExitFeePct);
         await prisma_1.prisma
             .$executeRawUnsafe(`UPDATE diw_startup_listings
-         SET commitmentPeriodMonths = ?,
+         SET categories = ?,
+             commitmentPeriodMonths = ?,
              earlyExitPermitted = ?,
              earlyExitFeePct = ?,
              earlyExitConditions = ?,
@@ -1493,7 +1640,7 @@ class InvestmentsService {
              previousFundingHistory = ?,
              yearlyTimeline = ?,
              videos = ?
-         WHERE id = ?`, commitMonths, data.earlyExitPermitted ? 1 : 0, Number.isFinite(resolvedEarlyExitFeePct) && resolvedEarlyExitFeePct >= 0 ? resolvedEarlyExitFeePct : 5.0, data.earlyExitConditions || null, data.exitConditions || null, data.distributionStructure || null, data.previousFundingHistory ? JSON.stringify(data.previousFundingHistory) : null, data.yearlyTimeline ? JSON.stringify(data.yearlyTimeline) : null, data.videos ? JSON.stringify(data.videos) : null, listing.id)
+         WHERE id = ?`, JSON.stringify(categories), commitMonths, data.earlyExitPermitted ? 1 : 0, Number.isFinite(resolvedEarlyExitFeePct) && resolvedEarlyExitFeePct >= 0 ? resolvedEarlyExitFeePct : 5.0, data.earlyExitConditions || null, data.exitConditions || null, data.distributionStructure || null, data.previousFundingHistory ? JSON.stringify(data.previousFundingHistory) : null, data.yearlyTimeline ? JSON.stringify(data.yearlyTimeline) : null, data.videos ? JSON.stringify(data.videos) : null, listing.id)
             .catch(() => { });
         notification_provider_1.notificationService
             .sendAdminAlert(`New Startup Funding Application [${listing.companyName}]`, `Founder user ${userId} submitted ${listing.companyName} (${listing.country}, Target: $${Number(data.fundingTarget || 0).toLocaleString()}, Lock-In: ${lockMonths}m) for due-diligence review.`, { listingId: listing.id, slug: listing.slug, companyName: listing.companyName, userId })

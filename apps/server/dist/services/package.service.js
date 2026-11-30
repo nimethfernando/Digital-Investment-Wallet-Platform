@@ -15,6 +15,7 @@ const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const prisma_1 = require("../lib/prisma");
 const ledger_service_1 = require("./ledger.service");
 const notification_provider_1 = require("../adapters/notification/notification.provider");
+const adminActivityStream_service_1 = require("./adminActivityStream.service");
 decimal_js_1.default.set({ precision: 28, rounding: decimal_js_1.default.ROUND_HALF_UP });
 /**
  * Computes the calendar anniversary due date for a monthly FD cycle (1-indexed),
@@ -516,6 +517,26 @@ class PackageService {
         `,
             }).catch((e) => console.warn('[PackageService] Email dispatch notice:', e));
             notification_provider_1.notificationService.sendAdminAlert(`FD Investment Activated [${pkg.packageCode}]`, `${user.firstName || 'Investor'} (${user.email}) activated a ${termMonths}-month FD package (${pkg.packageCode}) for $${amountNum.toLocaleString()} USD via Wallet Balance.`, { packageCode: pkg.packageCode, userId, email: user.email, amount: amountNum, termMonths, method: 'WALLET_BALANCE' }).catch(() => { });
+            adminActivityStream_service_1.adminActivityStreamService
+                .recordEvent({
+                referenceCode: pkg.packageCode,
+                userId,
+                userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+                userEmail: user.email,
+                category: 'FIXED_DEPOSIT',
+                action: 'INVEST',
+                asset: 'USD',
+                amount: amountNum.toFixed(2),
+                fiatValueUsd: amountNum.toFixed(2),
+                status: 'COMPLETED',
+                paymentStatus: 'SETTLED',
+                lifecycleStage: `FD Activated (${termMonths}m @ ${(termRate * 100).toFixed(2)}%/mo)`,
+                balanceDelta: `-$${amountNum.toFixed(2)} USD (Locked)`,
+                paymentMethod: 'WALLET_BALANCE',
+                edgeCaseFlag: 'NONE',
+                summary: `Activated ${termMonths}-month Fixed Deposit ${pkg.packageCode} for $${amountNum.toFixed(2)} USD from Wallet Balance`,
+            })
+                .catch(() => { });
             return {
                 success: true,
                 package: pkg,
@@ -574,6 +595,26 @@ class PackageService {
       `,
         }).catch((e) => console.warn('[PackageService] Email dispatch notice:', e));
         notification_provider_1.notificationService.sendAdminAlert(`New FD Package Pending Verification [${packageCode}]`, `${user.firstName || 'Investor'} (${user.email}) submitted FD package ${packageCode} ($${amountNum.toLocaleString()} USD, ${termMonths}m) via ${params.depositMethod}.\nDeposit Ref: ${depositCode}\nReview in Admin → FD Packages.`, { packageCode, depositCode, userId, email: user.email, amount: amountNum, termMonths, depositMethod: params.depositMethod }).catch(() => { });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: packageCode,
+            userId,
+            userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+            userEmail: user.email,
+            category: 'FIXED_DEPOSIT',
+            action: 'INVEST',
+            asset: 'USD',
+            amount: amountNum.toFixed(2),
+            fiatValueUsd: amountNum.toFixed(2),
+            status: 'PENDING',
+            paymentStatus: 'AWAITING_PAYMENT',
+            lifecycleStage: '1/2 FD Submitted — Pending Payment Verification',
+            txHash: params.txHashOrRef || null,
+            paymentMethod: params.depositMethod,
+            edgeCaseFlag: 'PENDING',
+            summary: `Submitted ${termMonths}-month FD ${packageCode} ($${amountNum.toFixed(2)} USD) via ${params.depositMethod}`,
+        })
+            .catch(() => { });
         return {
             success: true,
             package: pkg,
@@ -727,6 +768,27 @@ class PackageService {
         <p>Lock-in period begins today and will mature on <strong>${lockInEnd.toLocaleDateString()}</strong>.</p>
       `,
         }).catch((e) => console.warn('[PackageService] Email dispatch notice:', e));
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: pkg.packageCode,
+            userId: pkg.userId,
+            userName: `${pkg.user?.firstName || ''} ${pkg.user?.lastName || ''}`.trim() || pkg.user?.email,
+            userEmail: pkg.user?.email,
+            category: 'FIXED_DEPOSIT',
+            action: 'INVEST',
+            asset: pkg.currency,
+            amount: amountDec.toFixed(2),
+            fiatValueUsd: amountDec.toFixed(2),
+            status: 'COMPLETED',
+            paymentStatus: 'SETTLED',
+            lifecycleStage: '2/2 Admin Approved & FD Activated',
+            balanceDelta: `+$${amountDec.toFixed(2)} ${pkg.currency} (Locked Principal)`,
+            paymentMethod: pkg.depositMethod,
+            edgeCaseFlag: 'NONE',
+            summary: `Admin approved & activated FD ${pkg.packageCode} for $${amountDec.toFixed(2)} ${pkg.currency} (${pkg.lockInMonths}m lock-in)`,
+            metadata: { adminUserId },
+        })
+            .catch(() => { });
         return updated;
     }
     /**

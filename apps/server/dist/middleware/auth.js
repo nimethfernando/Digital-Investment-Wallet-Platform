@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.requireAdmin2FA = exports.requireStaffOrAdmin = exports.requireAdmin = exports.requireRole = exports.optionalAuthenticateToken = exports.authenticateToken = void 0;
+exports.requireAdmin2FA = exports.requireStaffOrAdmin = exports.requireAdmin = exports.requireAdminSecurityHeadersAndCsrf = exports.requireRole = exports.optionalAuthenticateToken = exports.authenticateToken = void 0;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const config_1 = require("../config");
 const client_1 = require("@prisma/client");
@@ -134,6 +134,19 @@ const requireRole = (allowedRoles) => {
             return;
         }
         if (!allowedRoles.includes(req.user.role)) {
+            const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || null;
+            prisma_1.prisma.adminAuditLog
+                .create({
+                data: {
+                    userId: req.user.userId,
+                    action: 'UNAUTHORIZED_ADMIN_API_ATTEMPT',
+                    entity: 'SecurityGate',
+                    entityId: req.originalUrl.slice(0, 120),
+                    ipAddress: ip,
+                    details: `Forbidden RBAC attempt by ${req.user.email} (role=${req.user.role}) on ${req.method} ${req.originalUrl}. UA: ${String(req.headers['user-agent'] || '').slice(0, 180)}`,
+                },
+            })
+                .catch(() => { });
             res.status(403).json({ success: false, message: 'Forbidden: Insufficient privileges' });
             return;
         }
@@ -141,6 +154,55 @@ const requireRole = (allowedRoles) => {
     };
 };
 exports.requireRole = requireRole;
+/**
+ * Hardened Admin API Security Guard:
+ * - Anti-indexing & no-cache security headers
+ * - Anti-CSRF Origin validation on state-changing requests
+ * - Strict audit logging for blocked cross-origin or suspicious probes
+ */
+const requireAdminSecurityHeadersAndCsrf = (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const isMutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase());
+    const origin = req.headers.origin;
+    if (isMutating && origin) {
+        const allowedFromEnv = (config_1.config.corsOrigin || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+        const isAllowed = allowedFromEnv.includes('*') ||
+            allowedFromEnv.includes(origin) ||
+            /^https?:\/\/([a-zA-Z0-9-]+\.)*avorabank\.com$/i.test(origin) ||
+            /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
+            /^https:\/\/[a-zA-Z0-9-]+\.vercel\.app$/i.test(origin);
+        if (!isAllowed) {
+            const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || null;
+            prisma_1.prisma.adminAuditLog
+                .create({
+                data: {
+                    action: 'CSRF_ORIGIN_BLOCKED_ADMIN',
+                    entity: 'SecurityGate',
+                    entityId: req.originalUrl.slice(0, 120),
+                    ipAddress: ip,
+                    details: `Blocked cross-origin admin mutation from origin "${origin}" on ${req.method} ${req.originalUrl}`,
+                },
+            })
+                .catch(() => { });
+            res.status(403).json({
+                success: false,
+                code: 'CSRF_ORIGIN_REJECTED',
+                message: 'Cross-origin administrative mutation rejected by security policy.',
+            });
+            return;
+        }
+    }
+    next();
+};
+exports.requireAdminSecurityHeadersAndCsrf = requireAdminSecurityHeadersAndCsrf;
 exports.requireAdmin = (0, exports.requireRole)([client_1.Role.ADMIN]);
 exports.requireStaffOrAdmin = (0, exports.requireRole)([client_1.Role.STAFF, client_1.Role.ADMIN]);
 const requireAdmin2FA = async (req, res, next) => {

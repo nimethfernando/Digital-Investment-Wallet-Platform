@@ -385,22 +385,23 @@ class FinancialSelfTestService {
                 const offerRes = await p2p_service_1.p2pService.createOffer(userAId, {
                     side: client_1.P2PSide.SELL,
                     cryptoCurrency: 'USDT',
-                    fiatCurrency: 'USD',
-                    price: '1.00',
+                    fiatCurrency: 'INR',
+                    price: '85.00',
                     totalAmount: '200.00',
-                    minLimit: '10.00',
-                    maxLimit: '200.00',
-                    paymentMethods: ['Bank Transfer'],
-                    paymentTerms: 'Self-test offer',
+                    minLimit: '1000.00',
+                    maxLimit: '17000.00',
+                    paymentMethods: ['UPI', 'IMPS / Bank Transfer'],
+                    paymentTerms: 'Self-test offer (India INR active corridor)',
+                    locationCountry: 'India',
                 });
                 testOfferId = offerRes.offer.id;
                 const sellerBefore = await getBalanceRow(userAId, 'USDT');
                 const order = await p2p_service_1.p2pService.createP2POrder(userBId, {
                     offerId: testOfferId,
                     cryptoAmount: '50.00',
-                    fiatAmount: '50.00',
+                    fiatAmount: '4250.00',
                     takerSide: 'BUY',
-                    selectedPaymentMethod: 'Bank Transfer',
+                    selectedPaymentMethod: 'UPI',
                 });
                 const sellerMid = await getBalanceRow(userAId, 'USDT');
                 if (!sellerMid.available.equals(sellerBefore.available.minus(new decimal_js_1.default('50'))) ||
@@ -429,9 +430,9 @@ class FinancialSelfTestService {
                 const disputeOrder = await p2p_service_1.p2pService.createP2POrder(userBId, {
                     offerId: testOfferId,
                     cryptoAmount: '35.00',
-                    fiatAmount: '35.00',
+                    fiatAmount: '2975.00',
                     takerSide: 'BUY',
-                    selectedPaymentMethod: 'Bank Transfer',
+                    selectedPaymentMethod: 'UPI',
                 });
                 await p2p_service_1.p2pService.acceptOrder(disputeOrder.id, userAId);
                 await p2p_service_1.p2pService.markPaymentSent(disputeOrder.id, userBId, undefined, `DISP-REF-${ts}`);
@@ -462,7 +463,7 @@ class FinancialSelfTestService {
                             disputeReason: '[Admin REFUND_TO_SELLER]: Self-test dispute refund verification',
                         },
                     });
-                });
+                }, { timeout: 30000, maxWait: 10000 });
                 const sellerAfter = await getBalanceRow(userAId, 'USDT');
                 const diff = sellerAfter.available.minus(sellerBefore.available).abs();
                 if (!diff.isZero()) {
@@ -491,9 +492,9 @@ class FinancialSelfTestService {
                 const order = await p2p_service_1.p2pService.createP2POrder(userBId, {
                     offerId: testOfferId,
                     cryptoAmount: '40.00',
-                    fiatAmount: '40.00',
+                    fiatAmount: '3400.00',
                     takerSide: 'BUY',
-                    selectedPaymentMethod: 'Bank Transfer',
+                    selectedPaymentMethod: 'UPI',
                 });
                 await p2p_service_1.p2pService.acceptOrder(order.id, userAId);
                 await p2p_service_1.p2pService.markPaymentSent(order.id, userBId, undefined, `UTR-SELFTEST-${ts}`);

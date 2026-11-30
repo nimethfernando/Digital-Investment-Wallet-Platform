@@ -36,7 +36,8 @@ import {
   Layers,
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../../../lib/api';
-import PaginationControls, { usePagination } from '../../../components/PaginationControls';
+import PaginationControls from '../../../components/PaginationControls';
+import { STARTUP_CATEGORIES, FUNDING_STAGES, formatDealTypeLabel } from '../../../lib/startupCategories';
 import AdminMediatedMatchesPanel from './AdminMediatedMatchesPanel';
 
 interface AdminDealflowDeskProps {
@@ -65,6 +66,11 @@ const LIFECYCLE_STATUS_LABELS: Record<
   UNDER_REVIEW: {
     label: 'Pending Review',
     badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+    stageOrder: 3,
+  },
+  CHANGES_REQUESTED: {
+    label: 'Changes Requested',
+    badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
     stageOrder: 3,
   },
   APPROVED: {
@@ -113,17 +119,26 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
   // Primary Desk View: LISTINGS vs APPLICATIONS vs MATCHES (Startup–Investor / Lender Mediation & Meetings)
   const [deskView, setDeskView] = useState<'LISTINGS' | 'APPLICATIONS' | 'MATCHES'>('LISTINGS');
 
-  // Data State
+  // Data State (Server-Side Paginated)
   const [applications, setApplications] = useState<any[]>([]);
+  const [appTotal, setAppTotal] = useState<number>(0);
+  const [appPage, setAppPage] = useState<number>(1);
+  const [appPageSize, setAppPageSize] = useState<number>(20);
+
   const [opportunities, setOpportunities] = useState<any[]>([]);
+  const [oppTotal, setOppTotal] = useState<number>(0);
+  const [oppPage, setOppPage] = useState<number>(1);
+  const [oppPageSize, setOppPageSize] = useState<number>(20);
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Application Filters
+  // Filters
   const [statusFilter, setStatusFilter] = useState<string>('ALL'); // ALL, PENDING_REVIEW, SHORTLISTED, CONNECTED, DECLINED
-  const [dealTypeFilter, setDealTypeFilter] = useState<string>('ALL'); // ALL, EQUITY_INVESTMENT, DEBT_LOAN
+  const [dealTypeFilter, setDealTypeFilter] = useState<string>('ALL'); // ALL, EQUITY_INVESTMENT, DEBT_LOAN, HYBRID_OTHER
   const [intentFilter, setIntentFilter] = useState<string>('ALL'); // ALL, OFFERING_CAPITAL, SEEKING_CAPITAL
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [selectedOppFilter, setSelectedOppFilter] = useState<string>('ALL');
   const [search, setSearch] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
 
   // Listing Lifecycle Filters
   const [oppStatusFilter, setOppStatusFilter] = useState<string>('ALL');
@@ -143,7 +158,8 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
     intent: 'SEEKING_CAPITAL',
     dealType: 'EQUITY_INVESTMENT',
     title: '',
-    industry: 'Fintech & Payments',
+    industry: 'FinTech',
+    categories: ['FinTech'] as string[],
     stage: 'Seed',
     targetAmount: '50000',
     minAmount: '5000',
@@ -158,11 +174,21 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
     expiresAt: '',
     adminNotes: '',
     rejectedReason: '',
+    changeRequestNotes: '',
     promoteToCuratedCampaign: false,
   });
   const [savingOpp, setSavingOpp] = useState<boolean>(false);
 
-  // Load Data
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search);
+      setOppPage(1);
+      setAppPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  // Load Data (Server-Side Filtered & Paginated)
   const loadDealflowData = async () => {
     setLoading(true);
     try {
@@ -172,21 +198,35 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
             status: statusFilter,
             dealType: dealTypeFilter,
             intent: intentFilter,
+            category: categoryFilter !== 'ALL' ? categoryFilter : undefined,
             opportunityId: selectedOppFilter,
-            search,
+            search: debouncedSearch || undefined,
+            page: appPage,
+            limit: appPageSize,
           },
         }),
         api.get('/admin/dealflow/opportunities', {
           params: {
+            status: oppStatusFilter,
+            visibility: oppVisibilityFilter,
             dealType: dealTypeFilter,
             intent: intentFilter,
-            search,
+            category: categoryFilter !== 'ALL' ? categoryFilter : undefined,
+            search: debouncedSearch || undefined,
+            page: oppPage,
+            limit: oppPageSize,
           },
         }),
       ]);
 
-      if (appsRes.data?.success) setApplications(appsRes.data.data || []);
-      if (oppsRes.data?.success) setOpportunities(oppsRes.data.data || []);
+      if (appsRes.data?.success) {
+        setApplications(appsRes.data.data || []);
+        setAppTotal(Number(appsRes.data?.meta?.total ?? appsRes.data?.total ?? (appsRes.data.data || []).length));
+      }
+      if (oppsRes.data?.success) {
+        setOpportunities(oppsRes.data.data || []);
+        setOppTotal(Number(oppsRes.data?.meta?.total ?? oppsRes.data?.total ?? (oppsRes.data.data || []).length));
+      }
     } catch (err: any) {
       onFeedback({ text: extractErrorMessage(err, 'Failed to load dealflow desk'), type: 'error' });
     } finally {
@@ -196,7 +236,20 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
 
   useEffect(() => {
     loadDealflowData();
-  }, [statusFilter, dealTypeFilter, intentFilter, selectedOppFilter]);
+  }, [
+    statusFilter,
+    oppStatusFilter,
+    oppVisibilityFilter,
+    dealTypeFilter,
+    intentFilter,
+    categoryFilter,
+    selectedOppFilter,
+    debouncedSearch,
+    oppPage,
+    oppPageSize,
+    appPage,
+    appPageSize,
+  ]);
 
   // Handle Application Status Update
   const handleUpdateStatus = async (
@@ -240,6 +293,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
       status?: string;
       visibility?: string;
       rejectedReason?: string;
+      changeRequestNotes?: string;
       promoteToCuratedCampaign?: boolean;
     }
   ) => {
@@ -266,7 +320,8 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
       intent: 'SEEKING_CAPITAL',
       dealType: 'EQUITY_INVESTMENT',
       title: '',
-      industry: 'Fintech & Payments',
+      industry: 'FinTech',
+      categories: ['FinTech'],
       stage: 'Seed',
       targetAmount: '50000',
       minAmount: '5000',
@@ -281,6 +336,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
       expiresAt: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
       adminNotes: '',
       rejectedReason: '',
+      changeRequestNotes: '',
       promoteToCuratedCampaign: false,
     });
     setEditOppModalOpen(true);
@@ -288,11 +344,18 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
 
   const openEditOppModal = (opp: any) => {
     setEditingOpp(opp);
+    const cats =
+      Array.isArray(opp.categories) && opp.categories.length > 0
+        ? opp.categories
+        : opp.industry
+        ? [opp.industry]
+        : ['FinTech'];
     setOppForm({
       intent: opp.intent || 'SEEKING_CAPITAL',
       dealType: opp.dealType || 'EQUITY_INVESTMENT',
       title: opp.title || '',
-      industry: opp.industry || 'Fintech & Payments',
+      industry: cats[0] || opp.industry || 'FinTech',
+      categories: cats,
       stage: opp.stage || 'Seed',
       targetAmount: String(opp.targetAmount || 0),
       minAmount: opp.minAmount ? String(opp.minAmount) : '',
@@ -307,6 +370,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
       expiresAt: opp.expiresAt ? new Date(opp.expiresAt).toISOString().slice(0, 10) : '',
       adminNotes: opp.adminNotes || '',
       rejectedReason: opp.rejectedReason || '',
+      changeRequestNotes: opp.changeRequestNotes || '',
       promoteToCuratedCampaign: false,
     });
     setEditOppModalOpen(true);
@@ -314,10 +378,16 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
 
   const handleSaveOpportunityModal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!oppForm.categories || oppForm.categories.length === 0) {
+      onFeedback({ text: 'Please select at least one startup category.', type: 'error' });
+      return;
+    }
     setSavingOpp(true);
     try {
       const payload = {
         ...oppForm,
+        industry: oppForm.categories[0] || oppForm.industry,
+        categories: oppForm.categories,
         targetAmount: Number(oppForm.targetAmount || 0),
         minAmount: oppForm.minAmount ? Number(oppForm.minAmount) : null,
         maxAmount: oppForm.maxAmount ? Number(oppForm.maxAmount) : null,
@@ -344,37 +414,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
     }
   };
 
-  // Filtered Opportunities for Listings View
-  const filteredOpportunities = useMemo(() => {
-    return opportunities.filter((o) => {
-      const st = String(o.status || 'PENDING_REVIEW').toUpperCase();
-      const vis = String(o.visibility || 'CLIENT_DEALFLOW').toUpperCase();
-      if (oppStatusFilter !== 'ALL') {
-        if (oppStatusFilter === 'PUBLISHED') {
-          if (!['PUBLISHED', 'ACTIVE', 'MATCHED'].includes(st)) return false;
-        } else if (oppStatusFilter === 'PENDING_REVIEW') {
-          if (!['PENDING_REVIEW', 'SUBMITTED', 'UNDER_REVIEW'].includes(st)) return false;
-        } else if (st !== oppStatusFilter) {
-          return false;
-        }
-      }
-      if (oppVisibilityFilter !== 'ALL' && vis !== oppVisibilityFilter) {
-        return false;
-      }
-      if (selectedOppFilter !== 'ALL' && o.id !== selectedOppFilter) {
-        return false;
-      }
-      const q = search.trim().toLowerCase();
-      if (!q) return true;
-      return (
-        String(o.title || '').toLowerCase().includes(q) ||
-        String(o.opportunityCode || '').toLowerCase().includes(q) ||
-        String(o.industry || '').toLowerCase().includes(q) ||
-        String(o.creatorName || '').toLowerCase().includes(q) ||
-        String(o.creatorEmail || '').toLowerCase().includes(q)
-      );
-    });
-  }, [opportunities, oppStatusFilter, oppVisibilityFilter, selectedOppFilter, search]);
+  const filteredOpportunities = opportunities;
 
   // KPI Metrics across both Listings and Applications
   const metrics = useMemo(() => {
@@ -383,7 +423,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
     const shortlistedApps = applications.filter((a) => a.status === 'SHORTLISTED').length;
     const connectedApps = applications.filter((a) => a.status === 'CONNECTED').length;
 
-    const totalOpps = opportunities.length;
+    const totalOpps = oppTotal || opportunities.length;
     const offeringCapitalOpps = opportunities.filter((o) => o.intent === 'OFFERING_CAPITAL').length;
     const seekingCapitalOpps = opportunities.filter((o) => o.intent === 'SEEKING_CAPITAL').length;
 
@@ -391,6 +431,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
     const pendingReviewOpps = opportunities.filter((o) =>
       ['PENDING_REVIEW', 'SUBMITTED', 'UNDER_REVIEW'].includes(String(o.status).toUpperCase())
     ).length;
+    const changesRequestedOpps = opportunities.filter((o) => o.status === 'CHANGES_REQUESTED').length;
     const approvedUnpublishedOpps = opportunities.filter((o) => o.status === 'APPROVED').length;
     const publishedOpps = opportunities.filter((o) =>
       ['PUBLISHED', 'ACTIVE', 'MATCHED'].includes(String(o.status).toUpperCase())
@@ -401,7 +442,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
     const closedOpps = opportunities.filter((o) => o.status === 'CLOSED').length;
 
     return {
-      totalApps,
+      totalApps: appTotal || totalApps,
       pendingApps,
       shortlistedApps,
       connectedApps,
@@ -410,6 +451,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
       seekingCapitalOpps,
       draftOpps,
       pendingReviewOpps,
+      changesRequestedOpps,
       approvedUnpublishedOpps,
       publishedOpps,
       suspendedOpps,
@@ -417,10 +459,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
       expiredOpps,
       closedOpps,
     };
-  }, [applications, opportunities]);
-
-  const paginatedApps = usePagination(applications, 30);
-  const paginatedOpps = usePagination(filteredOpportunities, 20);
+  }, [applications, opportunities, oppTotal, appTotal]);
 
   return (
     <div className="space-y-6">
@@ -680,6 +719,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                   { key: 'ALL', label: `All Listings (${metrics.totalOpps})` },
                   { key: 'DRAFT', label: `Draft (${metrics.draftOpps})` },
                   { key: 'PENDING_REVIEW', label: `Pending Review (${metrics.pendingReviewOpps})` },
+                  { key: 'CHANGES_REQUESTED', label: `Changes Requested (${metrics.changesRequestedOpps})` },
                   { key: 'APPROVED', label: `Approved • Unpublished (${metrics.approvedUnpublishedOpps})` },
                   { key: 'PUBLISHED', label: `Published / Active (${metrics.publishedOpps})` },
                   { key: 'SUSPENDED', label: `Suspended (${metrics.suspendedOpps})` },
@@ -690,7 +730,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                   <button
                     key={tab.key}
                     type="button"
-                    onClick={() => setOppStatusFilter(tab.key)}
+                    onClick={() => { setOppStatusFilter(tab.key); setOppPage(1); }}
                     className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
                       oppStatusFilter === tab.key
                         ? 'bg-indigo-600 text-white shadow-sm'
@@ -724,12 +764,30 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                   <span className="text-slate-500 font-bold">Structure:</span>
                   <select
                     value={dealTypeFilter}
-                    onChange={(e) => setDealTypeFilter(e.target.value)}
+                    onChange={(e) => { setDealTypeFilter(e.target.value); setOppPage(1); setAppPage(1); }}
                     className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 font-bold outline-none cursor-pointer"
                   >
                     <option value="ALL">All Structures</option>
-                    <option value="EQUITY_INVESTMENT">Equity / Startup</option>
-                    <option value="DEBT_LOAN">Debt / Business Loan</option>
+                    <option value="EQUITY_INVESTMENT">Equity Investment</option>
+                    <option value="DEBT_LOAN">Loan / Debt</option>
+                    <option value="HYBRID_OTHER">Hybrid / Other</option>
+                  </select>
+                </div>
+
+                {/* Category Filter */}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-500 font-bold">Category:</span>
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => { setCategoryFilter(e.target.value); setOppPage(1); setAppPage(1); }}
+                    className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 font-bold outline-none cursor-pointer"
+                  >
+                    <option value="ALL">All Categories</option>
+                    {STARTUP_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -777,14 +835,16 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
             </div>
           ) : (
             <div className="space-y-4">
-              {((paginatedOpps as any).pagedItems || (paginatedOpps as any).pageItems || []).map((opp: any) => {
+              {filteredOpportunities.map((opp: any) => {
                 const normStatus = String(opp.status || 'PENDING_REVIEW').toUpperCase();
                 const statusMeta =
                   LIFECYCLE_STATUS_LABELS[normStatus] || LIFECYCLE_STATUS_LABELS.PENDING_REVIEW;
                 const isPublished = ['PUBLISHED', 'ACTIVE', 'MATCHED'].includes(normStatus);
                 const isApprovedUnpublished = normStatus === 'APPROVED';
-                const isPendingOrDraft = ['DRAFT', 'SUBMITTED', 'PENDING_REVIEW', 'UNDER_REVIEW'].includes(normStatus);
+                const isPendingOrDraft = ['DRAFT', 'SUBMITTED', 'PENDING_REVIEW', 'UNDER_REVIEW', 'CHANGES_REQUESTED'].includes(normStatus);
                 const isMatchOnly = String(opp.visibility || 'CLIENT_DEALFLOW').toUpperCase() === 'MATCHED_ONLY';
+                const oppCats: string[] =
+                  Array.isArray(opp.categories) && opp.categories.length > 0 ? opp.categories : [opp.industry || 'General'];
 
                 return (
                   <div
@@ -808,11 +868,21 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                             {opp.intent === 'OFFERING_CAPITAL' ? 'OFFERING CAPITAL' : 'SEEKING CAPITAL'}
                           </span>
                           <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300">
-                            {opp.dealType === 'EQUITY_INVESTMENT' ? 'Equity Investment' : 'Debt / Business Loan'}
+                            {formatDealTypeLabel(opp.dealType)}
                           </span>
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30">
-                            {opp.industry} {opp.stage ? `• ${opp.stage}` : ''}
-                          </span>
+                          {oppCats.map((cat) => (
+                            <span
+                              key={cat}
+                              className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30"
+                            >
+                              {cat}
+                            </span>
+                          ))}
+                          {opp.stage && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400">
+                              {opp.stage}
+                            </span>
+                          )}
                         </div>
 
                         <h4 className="font-black text-white text-base">{opp.title}</h4>
@@ -1049,6 +1119,12 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                       </div>
                     )}
 
+                    {opp.changeRequestNotes && normStatus === 'CHANGES_REQUESTED' && (
+                      <div className="p-3 rounded-xl bg-orange-950/40 border border-orange-500/40 text-[11px] text-orange-200">
+                        <strong>Changes Requested Note:</strong> {opp.changeRequestNotes}
+                      </div>
+                    )}
+
                     {/* Row 4: Full Admin Lifecycle Controls (Approve, Publish, Visibility, Edit, Suspend, Reject, Close) */}
                     <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1150,6 +1226,29 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                           </button>
                         )}
 
+                        {normStatus !== 'CHANGES_REQUESTED' && !isPublished && (
+                          <button
+                            type="button"
+                            disabled={updatingId === opp.id}
+                            onClick={() => {
+                              const notes = window.prompt(
+                                'Specify the updates or supporting documents required from the submitter:',
+                                opp.changeRequestNotes || 'Please clarify your financial projections, traction metrics, and supporting documents.'
+                              );
+                              if (notes === null) return;
+                              handleQuickOpportunityUpdate(opp.id, {
+                                status: 'CHANGES_REQUESTED',
+                                changeRequestNotes: notes,
+                              });
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-orange-500/15 hover:bg-orange-600 text-orange-300 hover:text-white border border-orange-500/40 font-bold text-xs transition-all cursor-pointer flex items-center gap-1"
+                            title="Request revisions from the submitter and notify them by email + portal notification"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Request Changes</span>
+                          </button>
+                        )}
+
                         {normStatus !== 'REJECTED' && (
                           <button
                             type="button"
@@ -1193,7 +1292,21 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
             </div>
           )}
 
-          {paginatedOpps.totalPages > 1 && <PaginationControls pagination={paginatedOpps} />}
+          {oppTotal > 0 && (
+            <PaginationControls
+              currentPage={oppPage}
+              totalItems={oppTotal}
+              pageSize={oppPageSize}
+              onPageChange={setOppPage}
+              onPageSizeChange={(s) => {
+                setOppPageSize(s);
+                setOppPage(1);
+              }}
+              pageSizeOptions={[10, 20, 50]}
+              itemLabel="listings"
+              theme="dark"
+            />
+          )}
         </div>
       ) : (
         /* ========================================================================= */
@@ -1288,7 +1401,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
             </div>
           ) : (
             <div className="space-y-4">
-              {((paginatedApps as any).pagedItems || (paginatedApps as any).pageItems || []).map((app: any) => (
+              {applications.map((app: any) => (
                 <div
                   key={app.id}
                   className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 hover:border-slate-700 shadow-xl space-y-4 text-xs transition-all"
@@ -1524,8 +1637,22 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
             </div>
           )}
 
-          {/* Pagination */}
-          {paginatedApps.totalPages > 1 && <PaginationControls pagination={paginatedApps} />}
+          {/* Server-Side Pagination */}
+          {appTotal > 0 && (
+            <PaginationControls
+              currentPage={appPage}
+              totalItems={appTotal}
+              pageSize={appPageSize}
+              onPageChange={setAppPage}
+              onPageSizeChange={(s) => {
+                setAppPageSize(s);
+                setAppPage(1);
+              }}
+              pageSizeOptions={[10, 20, 50]}
+              itemLabel="applications"
+              theme="dark"
+            />
+          )}
         </>
       )}
 
@@ -1574,6 +1701,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                 >
                   <option value="DRAFT">DRAFT (Hidden)</option>
                   <option value="PENDING_REVIEW">PENDING REVIEW (Hidden)</option>
+                  <option value="CHANGES_REQUESTED">CHANGES REQUESTED (Hidden — Awaiting Updates)</option>
                   <option value="APPROVED">APPROVED • UNPUBLISHED (Not Live Yet)</option>
                   <option value="PUBLISHED">PUBLISHED / ACTIVE (Live to Target Audience)</option>
                   <option value="SUSPENDED">SUSPENDED (Removed from Client View)</option>
@@ -1621,8 +1749,9 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                   onChange={(e) => setOppForm({ ...oppForm, dealType: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-bold outline-none"
                 >
-                  <option value="EQUITY_INVESTMENT">Equity / Startup Investment</option>
-                  <option value="DEBT_LOAN">Debt / Business Loan</option>
+                  <option value="EQUITY_INVESTMENT">Equity Investment</option>
+                  <option value="DEBT_LOAN">Loan / Debt</option>
+                  <option value="HYBRID_OTHER">Hybrid / Other</option>
                 </select>
               </div>
             </div>
@@ -1672,24 +1801,58 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold uppercase text-slate-400">Industry</label>
-                <input
-                  type="text"
-                  value={oppForm.industry}
-                  onChange={(e) => setOppForm({ ...oppForm, industry: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none"
-                />
+            {/* Multi-Select Startup Categories */}
+            <div className="space-y-1.5 p-3 rounded-2xl bg-slate-950 border border-slate-800">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-bold uppercase text-indigo-300">
+                  Startup Categories / Sectors * (Multi-Select)
+                </label>
+                <span className="text-[10px] font-mono text-slate-400">
+                  {oppForm.categories.length} selected
+                </span>
               </div>
+              <div className="flex flex-wrap gap-1.5">
+                {STARTUP_CATEGORIES.map((cat) => {
+                  const active = oppForm.categories.includes(cat);
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() =>
+                        setOppForm((prev) => ({
+                          ...prev,
+                          categories: prev.categories.includes(cat)
+                            ? prev.categories.filter((c) => c !== cat)
+                            : [...prev.categories, cat],
+                        }))
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-indigo-600 text-white border-indigo-500'
+                          : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase text-slate-400">Stage</label>
-                <input
-                  type="text"
+                <select
                   value={oppForm.stage}
                   onChange={(e) => setOppForm({ ...oppForm, stage: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none"
-                />
+                >
+                  {FUNDING_STAGES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase text-slate-400">Location</label>
@@ -1731,6 +1894,21 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                 className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none"
               />
             </div>
+
+            {oppForm.status === 'CHANGES_REQUESTED' && (
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold uppercase text-orange-400">
+                  Change Request Instructions (Sent to Submitter)
+                </label>
+                <input
+                  type="text"
+                  value={oppForm.changeRequestNotes}
+                  onChange={(e) => setOppForm({ ...oppForm, changeRequestNotes: e.target.value })}
+                  placeholder="Describe the changes or documents needed before approval..."
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-orange-500/40 text-white outline-none"
+                />
+              </div>
+            )}
 
             {oppForm.status === 'REJECTED' && (
               <div className="space-y-1">

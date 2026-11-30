@@ -12,6 +12,7 @@ const ledger_service_1 = require("./ledger.service");
 const auth_service_1 = require("./auth.service");
 const rate_service_1 = require("./rate.service");
 const notification_provider_1 = require("../adapters/notification/notification.provider");
+const adminActivityStream_service_1 = require("./adminActivityStream.service");
 const featureControl_service_1 = require("./featureControl.service");
 const p2p_helpers_1 = require("./p2p.helpers");
 decimal_js_1.default.set({ precision: 28, rounding: decimal_js_1.default.ROUND_HALF_UP });
@@ -927,6 +928,28 @@ class P2PService {
       `,
         }).catch(() => { });
         notification_provider_1.notificationService.sendAdminAlert(`Avora User P2P Transfer [${referenceCode}]`, `${sender.email} sent ${amountDec.toFixed(dpFmt)} ${currency} to ${recipient.email} (${recipientLookup.fullName}).`, { referenceCode, senderEmail: sender.email, recipientEmail: recipient.email, amount: amountDec.toFixed(dpFmt), currency }).catch(() => { });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode,
+            userId: senderUserId,
+            userEmail: sender.email,
+            userName: `${sender.firstName || ''} ${sender.lastName || ''}`.trim() || sender.email,
+            category: 'P2P',
+            action: 'TRANSFER',
+            asset: currency,
+            amount: amountDec.toFixed(dpFmt),
+            feeAmount: '0.00',
+            feeCurrency: currency,
+            status: 'COMPLETED',
+            paymentStatus: 'SETTLED',
+            lifecycleStage: 'P2P Instant Transfer Completed',
+            balanceDelta: `-${amountDec.toFixed(dpFmt)} ${currency} (${sender.email}) → +${amountDec.toFixed(dpFmt)} ${currency} (${recipient.email})`,
+            paymentMethod: 'P2P_INTERNAL',
+            edgeCaseFlag: 'NONE',
+            summary: `P2P Instant Transfer (${referenceCode}): ${sender.email} sent ${amountDec.toFixed(dpFmt)} ${currency} to ${recipient.email}`,
+            metadata: { recipientEmail: recipient.email, recipientId: recipient.id },
+        })
+            .catch(() => { });
         return result;
     }
     // ===========================================================================
@@ -2247,6 +2270,27 @@ class P2PService {
         notification_provider_1.notificationService
             .sendAdminAlert(`New P2P Order Created [${orderCode}]`, `Order ${orderCode} (${formattedCrypto} ${cryptoCur} ↔ ${(0, p2p_helpers_1.formatFiatWithCurrency)(fiatAmountDec, fiatCur)} via ${chosenMethod}) created.\nBuyer: ${order.buyer.email} | Seller: ${order.seller.email} | Status: ${order.status}.`, { orderId: order.id, orderCode, buyerEmail: order.buyer.email, sellerEmail: order.seller.email, cryptoAmount: formattedCrypto, cryptoCurrency: cryptoCur, fiatCurrency: fiatCur, status: order.status })
             .catch(() => { });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: orderCode,
+            userId: takerUserId,
+            userEmail: takerUserId === order.buyerId ? order.buyer.email : order.seller.email,
+            category: 'P2P',
+            action: takerUserId === order.buyerId ? 'BUY' : 'SELL',
+            asset: cryptoCur,
+            amount: formattedCrypto,
+            counterAsset: fiatCur,
+            counterAmount: fiatAmountDec.toFixed(2),
+            status: 'PENDING',
+            paymentStatus: order.status,
+            lifecycleStage: '1/4 P2P Order Created — Escrow Locked',
+            balanceDelta: `Escrow Locked: ${formattedCrypto} ${cryptoCur}`,
+            paymentMethod: chosenMethod,
+            edgeCaseFlag: 'PENDING',
+            summary: `P2P ${takerUserId === order.buyerId ? 'Buy' : 'Sell'} Order (${orderCode}): ${formattedCrypto} ${cryptoCur} ↔ ${fiatAmountDec.toFixed(2)} ${fiatCur} via ${chosenMethod}`,
+            metadata: { orderId: order.id, buyerEmail: order.buyer.email, sellerEmail: order.seller.email },
+        })
+            .catch(() => { });
         const statsMap = await (0, p2p_helpers_1.computeUserP2PStatsMap)([order.buyerId, order.sellerId]);
         return this.formatOrderForUser(order, takerUserId, statsMap);
     }
@@ -2617,6 +2661,30 @@ class P2PService {
         notification_provider_1.notificationService
             .sendAdminAlert(`P2P Order Cancelled [${order.orderCode}]`, `Order ${order.orderCode} was cancelled (${cleanReason}). ${cryptoAmountDec.toFixed(4)} ${cryptoCur} unlocked back to seller.`, { orderId: order.id, orderCode: order.orderCode, status: client_1.P2POrderStatus.CANCELLED })
             .catch(() => { });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: order.orderCode,
+            userId,
+            userName: userId === cancelledOrder.buyerId
+                ? `${cancelledOrder.buyer?.firstName || ''} ${cancelledOrder.buyer?.lastName || ''}`.trim()
+                : `${cancelledOrder.seller?.firstName || ''} ${cancelledOrder.seller?.lastName || ''}`.trim(),
+            userEmail: userId === cancelledOrder.buyerId ? cancelledOrder.buyer?.email : cancelledOrder.seller?.email,
+            category: 'P2P',
+            action: userId === cancelledOrder.buyerId ? 'BUY' : 'SELL',
+            asset: cryptoCur,
+            amount: cryptoAmountDec.toFixed(6),
+            counterAsset: order.fiatCurrency,
+            counterAmount: order.fiatAmount.toString(),
+            status: 'CANCELLED',
+            paymentStatus: 'CANCELLED',
+            lifecycleStage: 'Cancelled — Escrow Unlocked to Seller',
+            balanceDelta: `+${cryptoAmountDec.toFixed(4)} ${cryptoCur} (Unlocked)`,
+            paymentMethod: 'P2P_ESCROW',
+            edgeCaseFlag: 'CANCELLED',
+            summary: `P2P Order ${order.orderCode} cancelled (${cleanReason}). ${cryptoAmountDec.toFixed(4)} ${cryptoCur} returned to seller.`,
+            metadata: { orderId: order.id, reason: cleanReason },
+        })
+            .catch(() => { });
         const statsMap = await (0, p2p_helpers_1.computeUserP2PStatsMap)([cancelledOrder.buyerId, cancelledOrder.sellerId]);
         return this.formatOrderForUser(cancelledOrder, userId, statsMap);
     }
@@ -2724,6 +2792,27 @@ class P2PService {
         notification_provider_1.notificationService
             .sendAdminAlert(`P2P Buyer Marked Payment Sent [${order.orderCode}]`, `Buyer ${order.buyer.email} confirmed fiat payment of ${(0, p2p_helpers_1.formatFiatWithCurrency)(order.fiatAmount.toString(), fiatCur)}${cleanRef ? ` (Ref: ${cleanRef})` : ''} to seller ${order.seller.email}.`, { orderId: order.id, orderCode: order.orderCode, paymentReference: cleanRef || null, status: client_1.P2POrderStatus.PAYMENT_SENT })
             .catch(() => { });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: order.orderCode,
+            userId: order.buyerId,
+            userEmail: order.buyer.email,
+            category: 'P2P',
+            action: 'BUY',
+            asset: (order.cryptoCurrency || 'USDT').toUpperCase(),
+            amount: order.cryptoAmount.toString(),
+            counterAsset: fiatCur,
+            counterAmount: order.fiatAmount.toString(),
+            status: 'PROCESSING',
+            paymentStatus: 'PAYMENT_SENT',
+            lifecycleStage: '2/4 Buyer Marked Fiat Paid — Awaiting Seller Release',
+            txHash: cleanRef || null,
+            paymentMethod: 'P2P_ESCROW',
+            edgeCaseFlag: 'NONE',
+            summary: `P2P Payment Sent (${order.orderCode}): Buyer ${order.buyer.email} paid ${order.fiatAmount.toString()} ${fiatCur} (Ref: ${cleanRef || 'N/A'})`,
+            metadata: { orderId: order.id, sellerEmail: order.seller.email, proofUrl },
+        })
+            .catch(() => { });
         return updated;
     }
     /**
@@ -2816,6 +2905,29 @@ class P2PService {
         ]);
         notification_provider_1.notificationService
             .sendAdminAlert(`P2P Order Completed & Escrow Released [${order.orderCode}]`, `Order ${order.orderCode} completed! Seller ${order.seller.email} released ${rel.buyerNetCrypto.toFixed(4)} ${cryptoCur} to buyer ${order.buyer.email}${rel.platformFee.greaterThan(0) ? ` (${rel.feePctStr}% fee: ${rel.platformFee.toFixed(4)} ${cryptoCur})` : ''}.`, { orderId: order.id, orderCode: order.orderCode, status: client_1.P2POrderStatus.COMPLETED, netCrypto: rel.buyerNetCrypto.toFixed(4), currency: cryptoCur })
+            .catch(() => { });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: order.orderCode,
+            userId: order.buyerId,
+            userEmail: order.buyer.email,
+            category: 'P2P',
+            action: 'BUY',
+            asset: cryptoCur,
+            amount: rel.buyerNetCrypto.toFixed(4),
+            counterAsset: order.fiatCurrency || 'INR',
+            counterAmount: order.fiatAmount.toString(),
+            feeAmount: rel.platformFee.toFixed(4),
+            feeCurrency: cryptoCur,
+            status: 'COMPLETED',
+            paymentStatus: 'SETTLED',
+            lifecycleStage: '4/4 P2P Escrow Released & Buyer Wallet Credited',
+            balanceDelta: `+${rel.buyerNetCrypto.toFixed(4)} ${cryptoCur} → ${order.buyer.email}`,
+            paymentMethod: 'P2P_ESCROW',
+            edgeCaseFlag: 'NONE',
+            summary: `P2P Order Completed (${order.orderCode}): ${rel.buyerNetCrypto.toFixed(4)} ${cryptoCur} released from ${order.seller.email} to ${order.buyer.email}`,
+            metadata: { orderId: order.id, sellerEmail: order.seller.email, feePct: rel.feePctStr },
+        })
             .catch(() => { });
         return completedOrder;
     }
@@ -3162,6 +3274,25 @@ class P2PService {
         });
         notification_provider_1.notificationService
             .sendAdminAlert(`⚖️ P2P Dispute Opened [${order.orderCode}]`, `Order ${order.orderCode} (${new decimal_js_1.default(order.cryptoAmount.toString()).toFixed(2)} ${order.cryptoCurrency || 'USDT'}) escalated to DISPUTED.\nReason: ${reason}\n180-min SLA deadline: ${disputeDeadlineAt.toISOString()}`, { orderId: order.id, orderCode: order.orderCode })
+            .catch(() => { });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: order.orderCode,
+            userId,
+            category: 'P2P',
+            action: 'BUY',
+            asset: (order.cryptoCurrency || 'USDT').toUpperCase(),
+            amount: order.cryptoAmount.toString(),
+            counterAsset: order.fiatCurrency || 'INR',
+            counterAmount: order.fiatAmount.toString(),
+            status: 'PROCESSING',
+            paymentStatus: 'DISPUTED',
+            lifecycleStage: 'Dispute Escalated — Compliance Review Required',
+            paymentMethod: 'P2P_ESCROW',
+            edgeCaseFlag: 'HIGH_RISK',
+            summary: `P2P Order ${order.orderCode} disputed: ${reason}`,
+            metadata: { orderId: order.id, reason, disputeDeadlineAt },
+        })
             .catch(() => { });
         return updated;
     }

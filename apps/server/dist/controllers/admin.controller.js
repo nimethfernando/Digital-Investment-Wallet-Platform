@@ -60,6 +60,9 @@ const featureControl_service_1 = require("../services/featureControl.service");
 const compliancePolicy_service_1 = require("../services/compliancePolicy.service");
 const financialSelfTest_service_1 = require("../services/financialSelfTest.service");
 const wallet_controller_1 = require("./wallet.controller");
+const startupCategories_1 = require("../constants/startupCategories");
+const notification_provider_1 = require("../adapters/notification/notification.provider");
+const adminActivityStream_service_1 = require("../services/adminActivityStream.service");
 decimal_js_1.default.set({ precision: 28, rounding: decimal_js_1.default.ROUND_HALF_UP });
 class AdminController {
     /**
@@ -987,13 +990,27 @@ class AdminController {
             const status = typeof req.query.status === 'string' ? req.query.status : 'ALL';
             const search = typeof req.query.search === 'string' ? req.query.search : '';
             const overview = await kyc_service_1.kycService.getAdminKycOverview({ status, search });
+            const total = overview.documents.length;
+            const rawPage = req.query.page ? parseInt(String(req.query.page), 10) : null;
+            const rawLimit = req.query.limit ? parseInt(String(req.query.limit), 10) : null;
+            let documents = overview.documents;
+            let page = 1;
+            let limit = Math.max(1, total);
+            let totalPages = 1;
+            if (rawPage || rawLimit) {
+                limit = rawLimit && rawLimit > 0 ? Math.min(rawLimit, 100) : 20;
+                totalPages = Math.max(1, Math.ceil(total / limit));
+                page = rawPage && rawPage > 0 ? Math.min(rawPage, totalPages) : 1;
+                documents = overview.documents.slice((page - 1) * limit, page * limit);
+            }
             res.json({
                 success: true,
-                data: overview.documents,
-                documents: overview.documents,
+                data: documents,
+                documents,
                 statusCounts: overview.statusCounts,
                 users: overview.users,
                 auditLogs: overview.auditLogs,
+                meta: { total, page, limit, totalPages },
             });
         }
         catch (err) {
@@ -1353,6 +1370,7 @@ class AdminController {
             }
             const lifecycleMetaRows = (await prisma_1.prisma
                 .$queryRawUnsafe(`SELECT id, status, visibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, rejectedReason,
+                  changeRequestNotes, categories,
                   commitmentPeriodMonths, earlyExitPermitted, earlyExitFeePct, earlyExitConditions, exitConditions, distributionStructure,
                   previousFundingHistory, yearlyTimeline, videos, verificationClassification, termsVersion
            FROM diw_startup_listings`)
@@ -1443,6 +1461,8 @@ class AdminController {
                 const remainingRequirement = Math.max(0, Number((Number(l.fundingTarget || 0) - Number(l.verifiedFundsRaised || 0)).toFixed(2)));
                 return {
                     ...l,
+                    categories: (0, startupCategories_1.parseCategoryList)(lMeta.categories, l.industry),
+                    changeRequestNotes: lMeta.changeRequestNotes || null,
                     status: effectiveStatus,
                     visibility: effectiveVisibility,
                     approvedBy: lMeta.approvedBy || null,
@@ -1551,12 +1571,46 @@ class AdminController {
                         : null,
                 };
             });
+            const reqPage = req.query.page ? parseInt(String(req.query.page), 10) : null;
+            const reqLimit = req.query.limit ? parseInt(String(req.query.limit), 10) : null;
+            const reqCategory = typeof req.query.category === 'string' && req.query.category !== 'ALL' ? req.query.category : '';
+            const reqSearch = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+            let filteredListings = formattedListings;
+            if (reqCategory) {
+                const catLower = reqCategory.toLowerCase();
+                filteredListings = filteredListings.filter((l) => (l.categories || []).some((c) => c.toLowerCase().includes(catLower)) ||
+                    String(l.industry || '').toLowerCase().includes(catLower));
+            }
+            if (reqSearch) {
+                filteredListings = filteredListings.filter((l) => `${l.companyName} ${l.tagline} ${l.industry} ${(l.categories || []).join(' ')} ${l.country}`.toLowerCase().includes(reqSearch));
+            }
+            const listingsTotal = filteredListings.length;
+            let pagedListings = filteredListings;
+            let listingsPage = 1;
+            let listingsLimit = Math.max(1, listingsTotal);
+            let listingsTotalPages = 1;
+            if (reqPage || reqLimit) {
+                listingsLimit = reqLimit && reqLimit > 0 ? Math.min(reqLimit, 100) : 20;
+                listingsTotalPages = Math.max(1, Math.ceil(listingsTotal / listingsLimit));
+                listingsPage = reqPage && reqPage > 0 ? Math.min(reqPage, listingsTotalPages) : 1;
+                pagedListings = filteredListings.slice((listingsPage - 1) * listingsLimit, listingsPage * listingsLimit);
+            }
             res.json({
                 success: true,
                 data: {
                     commitments: formattedCommitments,
-                    listings: formattedListings,
+                    listings: pagedListings,
                     inquiries,
+                },
+                meta: {
+                    listings: {
+                        total: listingsTotal,
+                        page: listingsPage,
+                        limit: listingsLimit,
+                        totalPages: listingsTotalPages,
+                    },
+                    commitments: { total: formattedCommitments.length },
+                    inquiries: { total: inquiries.length },
                 },
             });
         }
@@ -4097,6 +4151,8 @@ class AdminController {
                     dueDiligenceStatus: 'VERIFIED',
                 },
             });
+            const parsedCategories = (0, startupCategories_1.parseCategoryList)(req.body.categories, industry);
+            const primaryIndustry = parsedCategories[0] || industry || 'FinTech';
             const commitMonths = Math.max(lockM, Math.floor(Number(req.body.commitmentPeriodMonths || lockM)));
             const earlyExitPerm = req.body.earlyExitPermitted === true ||
                 req.body.earlyExitPermitted === 'true' ||
@@ -4106,7 +4162,9 @@ class AdminController {
             const earlyExitFee = Number(req.body.earlyExitFeePct ?? 5.0);
             await prisma_1.prisma
                 .$executeRawUnsafe(`UPDATE diw_startup_listings
-           SET commitmentPeriodMonths = ?,
+           SET categories = ?,
+               industry = ?,
+               commitmentPeriodMonths = ?,
                earlyExitPermitted = ?,
                earlyExitFeePct = ?,
                earlyExitConditions = ?,
@@ -4117,7 +4175,7 @@ class AdminController {
                videos = ?,
                verificationClassification = ?,
                termsVersion = ?
-           WHERE id = ?`, commitMonths, earlyExitPerm, earlyExitFee, req.body.earlyExitConditions || null, req.body.exitConditions || null, req.body.distributionStructure || null, req.body.previousFundingHistory
+           WHERE id = ?`, parsedCategories.length > 0 ? JSON.stringify(parsedCategories) : null, primaryIndustry, commitMonths, earlyExitPerm, earlyExitFee, req.body.earlyExitConditions || null, req.body.exitConditions || null, req.body.distributionStructure || null, req.body.previousFundingHistory
                 ? typeof req.body.previousFundingHistory === 'string'
                     ? req.body.previousFundingHistory
                     : JSON.stringify(req.body.previousFundingHistory)
@@ -4253,8 +4311,18 @@ class AdminController {
                     : 'CLIENT_DEALFLOW'
                 : null;
             const reqRejectedReason = req.body.rejectedReason !== undefined ? String(req.body.rejectedReason || '') : null;
+            const reqChangeNotes = req.body.changeRequestNotes !== undefined ? String(req.body.changeRequestNotes || '') : null;
             const finalSt = String(updated.status || '').toUpperCase();
             try {
+                if (req.body.categories !== undefined) {
+                    const parsedCats = (0, startupCategories_1.parseCategoryList)(req.body.categories, updated.industry);
+                    if (parsedCats.length > 0) {
+                        await prisma_1.prisma.$executeRawUnsafe(`UPDATE diw_startup_listings SET categories = ?, industry = ? WHERE id = ?`, JSON.stringify(parsedCats), parsedCats[0], id);
+                    }
+                }
+                if (finalSt === 'CHANGES_REQUESTED' || reqChangeNotes !== null) {
+                    await prisma_1.prisma.$executeRawUnsafe(`UPDATE diw_startup_listings SET changeRequestNotes = ? WHERE id = ?`, reqChangeNotes || (finalSt === 'CHANGES_REQUESTED' ? 'Please update your startup details and supporting documents for review.' : null), id);
+                }
                 if (reqVis) {
                     await prisma_1.prisma.$executeRawUnsafe(`UPDATE diw_startup_listings SET visibility = ? WHERE id = ?`, reqVis, id);
                 }
@@ -4335,6 +4403,54 @@ class AdminController {
             }
             catch {
                 // Ignore
+            }
+            if (updated.fundSeekerUserId && status && ['CHANGES_REQUESTED', 'REJECTED', 'APPROVED', 'PUBLISHED'].includes(finalSt)) {
+                const founder = await prisma_1.prisma.user
+                    .findUnique({ where: { id: updated.fundSeekerUserId }, select: { id: true, email: true, firstName: true } })
+                    .catch(() => null);
+                const notifTitle = finalSt === 'CHANGES_REQUESTED'
+                    ? `Changes Requested for Startup Listing: ${updated.companyName}`
+                    : finalSt === 'PUBLISHED'
+                        ? `Startup Listing Approved & Published: ${updated.companyName}`
+                        : finalSt === 'APPROVED'
+                            ? `Startup Listing Approved: ${updated.companyName}`
+                            : `Startup Listing Rejected: ${updated.companyName}`;
+                const notifMessage = finalSt === 'CHANGES_REQUESTED'
+                    ? `Avora Review Desk requested revisions before publishing ${updated.companyName}: ${reqChangeNotes || 'Please review your application details and supporting documents.'}`
+                    : finalSt === 'REJECTED'
+                        ? `Your startup application (${updated.companyName}) was not approved: ${reqRejectedReason || 'Did not meet current listing criteria.'}`
+                        : finalSt === 'PUBLISHED'
+                            ? `Congratulations! ${updated.companyName} is now approved and live in the Avora Startup Portfolio.`
+                            : `${updated.companyName} passed due-diligence review and is approved for publication.`;
+                await prisma_1.prisma.userNotification
+                    .create({
+                    data: {
+                        userId: updated.fundSeekerUserId,
+                        category: 'ACCOUNT',
+                        type: `STARTUP_LISTING_${finalSt}`,
+                        severity: finalSt === 'PUBLISHED' || finalSt === 'APPROVED'
+                            ? 'SUCCESS'
+                            : finalSt === 'CHANGES_REQUESTED'
+                                ? 'WARNING'
+                                : 'ERROR',
+                        title: notifTitle.slice(0, 180),
+                        message: notifMessage,
+                        referenceCode: updated.slug,
+                        status: finalSt,
+                        actionUrl: '/investments',
+                        actionLabel: 'View Startups',
+                    },
+                })
+                    .catch(() => { });
+                if (founder?.email) {
+                    notification_provider_1.notificationService
+                        .sendEmail({
+                        to: founder.email,
+                        subject: notifTitle,
+                        html: `<div style="font-family:sans-serif;color:#1e293b;"><h3>${notifTitle}</h3><p>Hello ${founder.firstName || 'Founder'},</p><p>${notifMessage}</p></div>`,
+                    })
+                        .catch(() => { });
+                }
             }
             await prisma_1.prisma.adminAuditLog.create({
                 data: {
@@ -8199,7 +8315,7 @@ class AdminController {
     async toggleFeatureControl(req, res, next) {
         try {
             const adminId = req.user.id;
-            const { featureKey, enabled, reason, confirmedSensitive, customMeta } = req.body || {};
+            const { featureKey, enabled, status, reason, internalNote, incidentRef, scheduledStartAt, scheduledEndAt, durationMinutes, autoEnable, pendingTxPolicy, confirmedSensitive, customMeta, } = req.body || {};
             if (!featureKey) {
                 return res.status(400).json({
                     success: false,
@@ -8223,14 +8339,24 @@ class AdminController {
                 return res.status(400).json({
                     success: false,
                     code: 'SENSITIVE_CONFIRMATION_REQUIRED',
-                    message: `Sensitive feature "${targetFeature?.label || featureKey}" requires explicit confirmation before toggling.`,
+                    message: `Sensitive feature "${targetFeature?.label || featureKey}" requires explicit confirmation before updating.`,
                 });
             }
             const result = await featureControl_service_1.featureControlService.toggleFeature({
                 featureKey,
-                enabled: Boolean(enabled),
+                enabled: enabled !== undefined ? Boolean(enabled) : undefined,
+                status,
                 reason: String(reason).trim(),
+                internalNote: internalNote ? String(internalNote).trim() : null,
+                incidentRef: incidentRef ? String(incidentRef).trim() : null,
+                scheduledStartAt: scheduledStartAt || null,
+                scheduledEndAt: scheduledEndAt || null,
+                durationMinutes: durationMinutes !== undefined && durationMinutes !== null && durationMinutes !== '' ? Number(durationMinutes) : null,
+                autoEnable: Boolean(autoEnable),
+                pendingTxPolicy,
                 adminId,
+                ipAddress: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || null,
+                userAgent: req.headers['user-agent'] || null,
                 customMeta,
             });
             const [overview, history] = await Promise.all([
@@ -8239,7 +8365,7 @@ class AdminController {
             ]);
             res.json({
                 success: true,
-                message: `${result.feature.label} switched ${result.feature.enabled ? 'ON (ENABLED)' : 'OFF (DISABLED)'}. Recorded in Admin Audit Logs.`,
+                message: `${result.feature.label} status updated to ${result.feature.status}. Recorded in immutable Feature Control Audit Log.`,
                 data: {
                     ...result,
                     ...overview,
@@ -8255,13 +8381,13 @@ class AdminController {
         }
     }
     /**
-     * POST /api/v1/admin/feature-controls/bulk-toggle
-     * Emergency Playbook bulk switch (e.g. Freeze Outbound Funds, Pause Trading Engines, Pause On-Chain Rails, or Restore All)
+     * POST /api/v1/ops-console/feature-controls/bulk-toggle
+     * Emergency Playbook bulk switch (supports status, scheduling, auto-enable, incident reference)
      */
     async bulkToggleFeatureControls(req, res, next) {
         try {
             const adminId = req.user.id;
-            const { featureKeys, enabled, reason, confirmedSensitive } = req.body || {};
+            const { featureKeys, enabled, status, reason, internalNote, incidentRef, durationMinutes, autoEnable, pendingTxPolicy, confirmedSensitive, } = req.body || {};
             if (!Array.isArray(featureKeys) || featureKeys.length === 0) {
                 return res.status(400).json({
                     success: false,
@@ -8283,9 +8409,17 @@ class AdminController {
             }
             const result = await featureControl_service_1.featureControlService.bulkToggleFeatures({
                 featureKeys,
-                enabled: Boolean(enabled),
+                enabled: enabled !== undefined ? Boolean(enabled) : undefined,
+                status,
                 reason: String(reason).trim(),
+                internalNote: internalNote ? String(internalNote).trim() : null,
+                incidentRef: incidentRef ? String(incidentRef).trim() : null,
+                durationMinutes: durationMinutes ? Number(durationMinutes) : null,
+                autoEnable: Boolean(autoEnable),
+                pendingTxPolicy,
                 adminId,
+                ipAddress: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || null,
+                userAgent: req.headers['user-agent'] || null,
             });
             const [overview, history] = await Promise.all([
                 featureControl_service_1.featureControlService.getAllFeatures(),
@@ -8293,7 +8427,7 @@ class AdminController {
             ]);
             res.json({
                 success: true,
-                message: `${result.updatedCount} feature(s) switched ${enabled ? 'ON (ENABLED)' : 'OFF (DISABLED)'} and logged.`,
+                message: `${result.updatedCount} feature(s) updated to ${status || (enabled ? 'ENABLED' : 'DISABLED')} and recorded in immutable Audit Log.`,
                 data: {
                     ...result,
                     ...overview,
@@ -8306,6 +8440,73 @@ class AdminController {
                 success: false,
                 message: err.message || 'Failed to execute bulk feature control update.',
             });
+        }
+    }
+    /**
+     * POST /api/v1/ops-console/feature-controls/emergency
+     * Activate or deactivate the Platform-Wide Emergency Kill Switch on selected operational groups
+     */
+    async setEmergencyKillSwitch(req, res) {
+        try {
+            const adminId = req.user.id;
+            const { active, affectedGroups, reason, internalNote, incidentRef, pendingTxPolicy, durationMinutes, confirmedSensitive, } = req.body || {};
+            if (!confirmedSensitive) {
+                return res.status(400).json({
+                    success: false,
+                    code: 'SENSITIVE_CONFIRMATION_REQUIRED',
+                    message: 'Emergency Platform Kill Switch requires explicit confirmation and step-up verification.',
+                });
+            }
+            const result = await featureControl_service_1.featureControlService.setEmergencyKillSwitch({
+                active: Boolean(active),
+                affectedGroups: Array.isArray(affectedGroups) ? affectedGroups : [],
+                reason: String(reason || '').trim(),
+                internalNote: internalNote ? String(internalNote).trim() : null,
+                incidentRef: incidentRef ? String(incidentRef).trim() : null,
+                pendingTxPolicy,
+                durationMinutes: durationMinutes ? Number(durationMinutes) : null,
+                adminId,
+                ipAddress: req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || null,
+                userAgent: req.headers['user-agent'] || null,
+            });
+            const [overview, history] = await Promise.all([
+                featureControl_service_1.featureControlService.getAllFeatures(),
+                featureControl_service_1.featureControlService.getHistory(150),
+            ]);
+            res.json({
+                success: true,
+                message: result.emergency.active
+                    ? `EMERGENCY KILL SWITCH ACTIVATED across ${result.emergency.affectedGroups.join(', ')}.`
+                    : 'Emergency Kill Switch deactivated. Platform modules returned to configured state.',
+                data: {
+                    ...result,
+                    ...overview,
+                    history,
+                },
+            });
+        }
+        catch (err) {
+            return res.status(400).json({
+                success: false,
+                message: err.message || 'Failed to update Emergency Kill Switch.',
+            });
+        }
+    }
+    /**
+     * GET /api/v1/ops-console/feature-controls/:key/precheck
+     * Safe Restoration Pre-Flight Health & Readiness Validation
+     */
+    async runFeatureRestorationPrecheck(req, res, next) {
+        try {
+            const key = String(req.params.key || '').trim();
+            if (!key) {
+                return res.status(400).json({ success: false, message: 'Feature key is required.' });
+            }
+            const result = await featureControl_service_1.featureControlService.runRestorationPrecheck(key);
+            res.json({ success: true, data: result });
+        }
+        catch (err) {
+            next(err);
         }
     }
     /**
@@ -8408,6 +8609,144 @@ class AdminController {
                 message: err.message || 'Failed to dispatch Excel backup email.',
             });
         }
+    }
+    /**
+     * GET /api/v1/admin/live-transactions
+     * Authoritative, server-side paginated & filterable real-time transaction monitoring feed
+     */
+    async getLiveTransactions(req, res, next) {
+        try {
+            const { page, limit, status, category, action, asset, edgeCasesOnly, search, since } = req.query;
+            const result = await adminActivityStream_service_1.adminActivityStreamService.listEvents({
+                page,
+                limit: limit || '25',
+                status,
+                category,
+                action,
+                asset,
+                edgeCasesOnly: edgeCasesOnly === 'true',
+                search,
+                since,
+            });
+            res.json({
+                success: true,
+                data: result.items,
+                summary: result.summary,
+                meta: {
+                    total: result.total,
+                    page: result.page,
+                    limit: result.limit,
+                    totalPages: result.totalPages,
+                },
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * GET /api/v1/admin/live-transactions/:ref/timeline
+     * Complete chronological lifecycle timeline for a transaction reference or blockchain TX hash
+     */
+    async getLiveTransactionTimeline(req, res, next) {
+        try {
+            const ref = String(req.params.ref || '').trim();
+            if (!ref) {
+                return res.status(400).json({ success: false, message: 'Transaction reference code is required.' });
+            }
+            const events = await adminActivityStream_service_1.adminActivityStreamService.getReferenceTimeline(ref);
+            res.json({ success: true, referenceCode: ref, count: events.length, data: events });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * GET /api/v1/admin/live-transactions/stream
+     * Authenticated Server-Sent Events (SSE) real-time stream of authoritative backend transaction lifecycle events
+     */
+    async streamLiveTransactions(req, res) {
+        await adminActivityStream_service_1.adminActivityStreamService.ensureSchema();
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
+        if (typeof res.flushHeaders === 'function') {
+            res.flushHeaders();
+        }
+        const sentIds = new Set();
+        let lastCursor = new Date().toISOString();
+        const pushSse = (eventName, payload) => {
+            if (res.writableEnded)
+                return;
+            try {
+                res.write(`event: ${eventName}\n`);
+                res.write(`data: ${JSON.stringify(payload)}\n\n`);
+            }
+            catch {
+                // Ignore broken pipe; close handler cleans up
+            }
+        };
+        const emitUnique = (ev) => {
+            if (sentIds.has(ev.id))
+                return;
+            sentIds.add(ev.id);
+            if (sentIds.size > 500) {
+                const first = sentIds.values().next().value;
+                if (first)
+                    sentIds.delete(first);
+            }
+            if (ev.createdAt > lastCursor) {
+                lastCursor = ev.createdAt;
+            }
+            pushSse('tx_event', ev);
+        };
+        // Initial connected handshake
+        pushSse('connected', {
+            connectedAt: lastCursor,
+            mode: 'SSE_REALTIME',
+            message: 'Connected to Avora Bank authoritative real-time transaction stream.',
+        });
+        // 1. Instant in-process push (<10ms latency)
+        const unsubscribe = adminActivityStream_service_1.adminActivityStreamService.onEvent(emitUnique);
+        // 2. Multi-worker / webhook DB tail safety poll every 5s
+        const tailInterval = setInterval(async () => {
+            if (res.writableEnded)
+                return;
+            try {
+                const fresh = await adminActivityStream_service_1.adminActivityStreamService.getEventsSince(lastCursor, 30);
+                for (const ev of fresh) {
+                    emitUnique(ev);
+                }
+            }
+            catch {
+                // Non-fatal
+            }
+        }, 5000);
+        // 3. Keepalive heartbeat every 20s
+        const heartbeatInterval = setInterval(() => {
+            if (res.writableEnded)
+                return;
+            try {
+                res.write(`: heartbeat ${Date.now()}\n\n`);
+            }
+            catch {
+                // Ignore
+            }
+        }, 20000);
+        req.on('close', () => {
+            unsubscribe();
+            clearInterval(tailInterval);
+            clearInterval(heartbeatInterval);
+            if (!res.writableEnded) {
+                try {
+                    res.end();
+                }
+                catch {
+                    // Ignore
+                }
+            }
+        });
     }
 }
 exports.AdminController = AdminController;

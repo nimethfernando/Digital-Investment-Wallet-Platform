@@ -4,7 +4,9 @@ import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
-import { LockKeyhole, ArrowRight, ShieldCheck } from 'lucide-react';
+import { useFeatureControls } from '../context/FeatureControlContext';
+import { ADMIN_PORTAL_PATH } from '../lib/api';
+import { LockKeyhole, ArrowRight, ShieldCheck, AlertTriangle, Wrench, ShieldAlert } from 'lucide-react';
 
 /**
  * Approved public marketing & legal paths accessible to non-registered visitors.
@@ -21,8 +23,7 @@ const APPROVED_PUBLIC_PATHS = new Set([
 ]);
 
 /**
- * Guest-only authentication paths. Authenticated users are redirected away immediately
- * so they cannot navigate back and forth between Sign In and Sign Up screens.
+ * Guest-only authentication paths. Authenticated users are redirected away immediately.
  */
 const AUTH_GUEST_ONLY_PATHS = new Set([
   '/login',
@@ -34,6 +35,11 @@ const AUTH_GUEST_ONLY_PATHS = new Set([
 const VERIFY_EMAIL_PATHS = new Set([
   '/verify-email',
 ]);
+
+/**
+ * Retired predictable legacy admin paths that must always render a generic 404 Not Found.
+ */
+const RETIRED_ADMIN_PATHS = new Set(['/admin', '/administrator', '/wp-admin', '/cpanel']);
 
 export function isApprovedPublicPath(pathname: string): boolean {
   const clean = (pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
@@ -54,15 +60,28 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
   const pathname = usePathname() || '/';
   const router = useRouter();
   const { user, isLoading } = useAuth();
+  const { getDisabledFeatureForPath, emergency, isLoaded: featuresLoaded } = useFeatureControls();
 
-  const isPublic = isApprovedPublicPath(pathname);
-  const isAuthScreen = isGuestOnlyAuthPath(pathname);
-  const isVerifyEmail = isVerifyEmailPath(pathname);
-  const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
-  const isProtected = !isPublic && !isAuthScreen && !isVerifyEmail;
+  const cleanPath = (pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
+  const isRetiredAdminPath =
+    RETIRED_ADMIN_PATHS.has(cleanPath) ||
+    cleanPath.startsWith('/admin/') ||
+    cleanPath.startsWith('/administrator/');
+  const isPublic = isApprovedPublicPath(cleanPath);
+  const isAuthScreen = isGuestOnlyAuthPath(cleanPath);
+  const isVerifyEmail = isVerifyEmailPath(cleanPath);
+  const isSecureAdminRoute =
+    cleanPath === ADMIN_PORTAL_PATH || cleanPath.startsWith(`${ADMIN_PORTAL_PATH}/`);
+  const isAdminOrStaff = Boolean(user && (user.role === 'ADMIN' || user.role === 'STAFF'));
+  const isProtected = !isPublic && !isAuthScreen && !isVerifyEmail && !isRetiredAdminPath;
+
+  const disabledRouteFeature =
+    featuresLoaded && !isSecureAdminRoute && !isPublic && !isAuthScreen
+      ? getDisabledFeatureForPath(cleanPath)
+      : null;
 
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || isRetiredAdminPath) return;
 
     // 1. Authenticated user visiting Login / Register / Forgot Password -> redirect immediately
     if (user && isAuthScreen) {
@@ -70,13 +89,14 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
       const redirectUrl = searchParams?.get('redirect');
       if (user.mustChangePassword) {
         router.replace('/change-password');
-      } else if (user.role === 'ADMIN') {
-        router.replace('/admin');
+      } else if (user.role === 'ADMIN' || user.role === 'STAFF') {
+        router.replace(ADMIN_PORTAL_PATH);
       } else if (
         redirectUrl &&
         redirectUrl.startsWith('/') &&
         !redirectUrl.startsWith('//') &&
-        !isGuestOnlyAuthPath(redirectUrl)
+        !isGuestOnlyAuthPath(redirectUrl) &&
+        !redirectUrl.startsWith(ADMIN_PORTAL_PATH)
       ) {
         router.replace(redirectUrl);
       } else {
@@ -85,19 +105,18 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
       return;
     }
 
-    // 2. Non-registered user attempting to access any protected route -> redirect cleanly with router.replace
-    if (!user && isProtected) {
+    // 2. Non-registered user attempting to access a normal protected route (NOT admin entry)
+    if (!user && isProtected && !isSecureAdminRoute) {
       const currentSearch = typeof window !== 'undefined' ? window.location.search : '';
       const targetPath = `${pathname}${currentSearch}`;
       router.replace(`/login?redirect=${encodeURIComponent(targetPath)}`);
-      return;
     }
+  }, [user, isLoading, isAuthScreen, isProtected, isSecureAdminRoute, isRetiredAdminPath, pathname, router]);
 
-    // 3. Authenticated non-admin attempting to access /admin -> redirect to client dashboard
-    if (user && isAdminRoute && user.role !== 'ADMIN' && user.role !== 'STAFF') {
-      router.replace('/dashboard');
-    }
-  }, [user, isLoading, isAuthScreen, isProtected, isAdminRoute, pathname, router]);
+  // Let Next.js render the genuine 404 page on retired predictable routes
+  if (isRetiredAdminPath) {
+    return <>{children}</>;
+  }
 
   // Prevent any flash of protected or unauthorized content while auth state resolves
   if (isLoading && (isProtected || isAuthScreen)) {
@@ -120,26 +139,22 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
     );
   }
 
-  // Block rendering of Admin console for non-admin/non-staff accounts
-  if (user && isAdminRoute && user.role !== 'ADMIN' && user.role !== 'STAFF') {
+  // Secure Admin Route protection: Unauthenticated or non-Admin/Staff receives a generic 404 (no leak of console existence)
+  if (isSecureAdminRoute && !isAdminOrStaff) {
     return (
-      <div className="min-h-[75vh] flex items-center justify-center px-4">
+      <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
         <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto">
-            <LockKeyhole className="w-6 h-6" />
-          </div>
-          <h2 className="text-lg font-black text-slate-900 dark:text-white">
-            Restricted Area
-          </h2>
+          <div className="text-4xl font-black font-mono text-slate-300 dark:text-slate-700">404</div>
+          <h1 className="text-lg font-black text-slate-900 dark:text-white">Page Not Found</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            You do not have permission to view this administrative console.
+            The requested resource could not be located or is unavailable.
           </p>
           <Link
-            href="/dashboard"
+            href={user ? '/dashboard' : '/'}
             replace
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold"
           >
-            <span>Return to Client Portal</span>
+            <span>Return Home</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -147,7 +162,7 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
     );
   }
 
-  // Block rendering of protected routes for non-registered visitors and show a minimal prompt
+  // Block rendering of normal protected routes for guests
   if (!user && isProtected) {
     const encodedRedirect = encodeURIComponent(pathname);
     return (
@@ -159,30 +174,28 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-mono font-bold uppercase tracking-wider">
               <ShieldCheck className="w-3 h-3 text-emerald-500" />
-              Authentication Required
+              Private Client Portal
             </div>
-            <h2 className="text-xl font-black text-slate-900 dark:text-white">
-              Registered Client Access Only
+            <h2 className="text-lg font-black text-slate-900 dark:text-white">
+              Authentication Required
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Please sign in or create an account to access Avora Bank platform services and client facilities.
+              Sign in to your verified Avora Bank account to access this module.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
             <Link
               href={`/login?redirect=${encodedRedirect}`}
-              replace
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-md"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
             >
               <span>Sign In</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
             <Link
-              href={`/register?redirect=${encodedRedirect}`}
-              replace
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all"
+              href="/"
+              className="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
-              Create Account
+              Back to Home
             </Link>
           </div>
         </div>
@@ -190,5 +203,107 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
     );
   }
 
-  return <>{children}</>;
+  // Block direct URL access to disabled/maintenance/suspended platform modules for regular users
+  if (disabledRouteFeature && !isAdminOrStaff) {
+    const statusLabel = disabledRouteFeature.effectiveStatus.replace(/_/g, ' ');
+    return (
+      <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
+        <div className="max-w-lg w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-amber-500/30 shadow-2xl text-center space-y-5">
+          <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto">
+            {disabledRouteFeature.effectiveStatus === 'MAINTENANCE' ? (
+              <Wrench className="w-7 h-7" />
+            ) : (
+              <ShieldAlert className="w-7 h-7" />
+            )}
+          </div>
+          <div className="space-y-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-300 text-[10px] font-black uppercase tracking-wider font-mono">
+              {statusLabel}
+            </span>
+            <h1 className="text-xl font-black text-slate-900 dark:text-white">
+              {disabledRouteFeature.label} is Currently Unavailable
+            </h1>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {disabledRouteFeature.reason ||
+                'This module is temporarily unavailable while our operations team completes scheduled maintenance or policy updates. Existing balances and transaction history remain safely preserved.'}
+            </p>
+            {disabledRouteFeature.scheduledEndAt && disabledRouteFeature.autoEnable && (
+              <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 pt-1">
+                Scheduled restoration: {new Date(disabledRouteFeature.scheduledEndAt).toLocaleString()}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+            >
+              <span>Return to Dashboard</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+            <Link
+              href="/contact"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              Contact Support
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {/* Global Emergency Operational Suspension Advisory Banner */}
+      {emergency.active && !isSecureAdminRoute && (
+        <div className="bg-rose-950/95 border-b border-rose-500/40 text-rose-100 px-4 py-2.5 text-xs">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 animate-pulse" />
+              <span>
+                <strong>Operational Notice:</strong> Selected platform transaction services (
+                {emergency.affectedGroups.join(', ')}) are temporarily suspended.
+                {emergency.reason ? ` ${emergency.reason}` : ''} Balances, records, and support remain secure.
+              </span>
+            </div>
+            {isAdminOrStaff && (
+              <Link
+                href={`${ADMIN_PORTAL_PATH}?tab=features`}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black uppercase tracking-wider whitespace-nowrap"
+              >
+                Manage Emergency Switch →
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Admin Preview Notice when inspecting a feature that is currently disabled for clients */}
+      {disabledRouteFeature && isAdminOrStaff && (
+        <div className="bg-amber-950/90 border-b border-amber-500/40 text-amber-100 px-4 py-2 text-xs">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                <strong>Admin Notice:</strong> <strong>{disabledRouteFeature.label}</strong> is currently{' '}
+                <code className="px-1.5 py-0.5 rounded bg-amber-900/80 text-amber-200 font-bold">
+                  {disabledRouteFeature.effectiveStatus}
+                </code>{' '}
+                for regular users ({disabledRouteFeature.reason || 'Disabled via Master Feature Control'}).
+              </span>
+            </div>
+            <Link
+              href={`${ADMIN_PORTAL_PATH}?tab=features`}
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider"
+            >
+              Master Feature Control →
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {children}
+    </>
+  );
 };

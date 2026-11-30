@@ -5,8 +5,11 @@ const admin_controller_1 = require("../controllers/admin.controller");
 const ventureMatchmaking_controller_1 = require("../controllers/ventureMatchmaking.controller");
 const fdEarlyRedemption_service_1 = require("../services/fdEarlyRedemption.service");
 const auth_1 = require("../middleware/auth");
+const rate_limiter_1 = require("../middleware/rate-limiter");
 const client_1 = require("@prisma/client");
 const router = (0, express_1.Router)();
+router.use(rate_limiter_1.adminApiLimiter);
+router.use(auth_1.requireAdminSecurityHeadersAndCsrf);
 router.use(auth_1.authenticateToken);
 router.use((0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]));
 // User Management operations
@@ -184,17 +187,22 @@ router.get('/system/backup-excel/status', (0, auth_1.requireRole)([client_1.Role
 router.post('/system/backup-excel/config', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.updateExcelBackupConfig(req, res, next));
 router.get('/system/backup-excel/download', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.downloadExcelBackup(req, res, next));
 router.post('/system/backup-excel/send', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.sendExcelBackupEmail(req, res, next));
-// Platform Analytics Overview & Real-Time Admin Notifications
+// Platform Analytics Overview, Real-Time Admin Notifications & Live Transaction Monitor (SSE + REST)
 router.get('/analytics/overview', (req, res, next) => admin_controller_1.adminController.getPlatformOverviewAnalytics(req, res, next));
 router.get('/notifications', (req, res, next) => admin_controller_1.adminController.getAdminNotifications(req, res, next));
+router.get('/live-transactions', (req, res, next) => admin_controller_1.adminController.getLiveTransactions(req, res, next));
+router.get('/live-transactions/stream', (req, res) => admin_controller_1.adminController.streamLiveTransactions(req, res));
+router.get('/live-transactions/:ref/timeline', (req, res, next) => admin_controller_1.adminController.getLiveTransactionTimeline(req, res, next));
 // Real-Time Liquidity, Exposure & Swap Risk Governance
 router.get('/liquidity-risk', (req, res, next) => admin_controller_1.adminController.getLiquidityRiskOverview(req, res, next));
 router.post('/liquidity-risk/config', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.updateLiquidityRiskConfig(req, res, next));
 router.post('/liquidity-risk/swaps/:id/approve', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.approveSwapRequest(req, res, next));
 router.post('/liquidity-risk/swaps/:id/reject', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.rejectSwapRequest(req, res, next));
 router.post('/users/:id/swap-override', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.updateUserSwapOverride(req, res, next));
-// Central Feature Control & Emergency Kill-Switches
+// Central Master Feature Control, Safe Restoration Pre-Checks & Emergency Kill-Switches
 router.get('/feature-controls', (req, res, next) => admin_controller_1.adminController.getFeatureControls(req, res, next));
-router.post('/feature-controls/toggle', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.toggleFeatureControl(req, res, next));
-router.post('/feature-controls/bulk-toggle', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.bulkToggleFeatureControls(req, res, next));
+router.get('/feature-controls/:key/precheck', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.runFeatureRestorationPrecheck(req, res, next));
+router.post('/feature-controls/toggle', rate_limiter_1.adminSensitiveActionLimiter, (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.toggleFeatureControl(req, res, next));
+router.post('/feature-controls/bulk-toggle', rate_limiter_1.adminSensitiveActionLimiter, (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.bulkToggleFeatureControls(req, res, next));
+router.post('/feature-controls/emergency', rate_limiter_1.adminSensitiveActionLimiter, (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res) => admin_controller_1.adminController.setEmergencyKillSwitch(req, res));
 exports.default = router;

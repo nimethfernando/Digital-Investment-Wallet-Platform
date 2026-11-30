@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
-import { extractErrorMessage, api } from '../../../lib/api';
+import { extractErrorMessage, api, ADMIN_PORTAL_PATH } from '../../../lib/api';
 import { AvoraBankLogo } from '../../../components/AvoraBankLogo';
 import {
   COUNTRIES,
@@ -62,8 +62,8 @@ export default function RegisterPage() {
 
   useEffect(() => {
     if (!isLoading && user) {
-      if (user.role === 'ADMIN') {
-        router.replace('/admin');
+      if (user.role === 'ADMIN' || user.role === 'STAFF') {
+        router.replace(ADMIN_PORTAL_PATH);
       } else if (redirectParam && !redirectParam.startsWith('/login') && !redirectParam.startsWith('/register')) {
         router.replace(redirectParam);
       } else {

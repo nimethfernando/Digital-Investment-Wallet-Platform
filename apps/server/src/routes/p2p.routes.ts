@@ -6,7 +6,17 @@ import { featureControlService } from '../services/featureControl.service';
 
 const router = Router();
 
+const requireP2PMatchingRead = featureControlService.requireFeature('P2P_MATCHING', undefined, {
+  skipComplianceCheck: true,
+});
+
 const requireP2PTrading = featureControlService.requireFeature('P2P_TRADING', async (req) => {
+  const side = String(req.body?.side || req.body?.orderSide || req.body?.tradeType || '').toUpperCase();
+  if (side.includes('BUY')) {
+    await featureControlService.assertFeatureEnabled('P2P_BUY');
+  } else if (side.includes('SELL')) {
+    await featureControlService.assertFeatureEnabled('P2P_SELL');
+  }
   await featureControlService.assertCurrencyEnabled(req.body?.cryptoCurrency);
   const fiat = req.body?.fiatCurrency || req.body?.currency;
   if (fiat) {
@@ -14,27 +24,46 @@ const requireP2PTrading = featureControlService.requireFeature('P2P_TRADING', as
   }
 });
 
+const requireP2POrderCreate = featureControlService.requireFeature('P2P_ORDERS', async (req) => {
+  const side = String(req.body?.side || req.body?.orderSide || req.body?.tradeType || '').toUpperCase();
+  if (side.includes('BUY')) {
+    await featureControlService.assertFeatureEnabled('P2P_BUY');
+  } else if (side.includes('SELL')) {
+    await featureControlService.assertFeatureEnabled('P2P_SELL');
+  }
+  await featureControlService.assertCurrencyEnabled(req.body?.cryptoCurrency);
+  const fiat = req.body?.fiatCurrency || req.body?.currency;
+  if (fiat) {
+    await featureControlService.assertP2pCurrencyEnabled(fiat);
+  }
+});
+
+const requireP2PSettlement = featureControlService.requireFeature('P2P_SETTLEMENT', undefined, {
+  skipComplianceCheck: true,
+  isExistingPendingSettlement: true,
+});
+
 /**
  * All P2P Offers, Order Books, Corridors & Trader Profiles require authentication
  */
 router.use(authenticateToken);
 
-router.get('/corridors', (req, res, next) => p2pController.getCorridors(req, res, next));
-router.get('/offers', (req, res, next) => p2pController.getOffers(req, res, next));
-router.get('/promotion-tiers', (req, res, next) => p2pController.getPromotionTiers(req, res, next));
-router.get('/users/:userId/profile', (req, res, next) => p2pController.getTraderProfile(req, res, next));
+router.get('/corridors', requireP2PMatchingRead, (req, res, next) => p2pController.getCorridors(req, res, next));
+router.get('/offers', requireP2PMatchingRead, (req, res, next) => p2pController.getOffers(req, res, next));
+router.get('/promotion-tiers', requireP2PMatchingRead, (req, res, next) => p2pController.getPromotionTiers(req, res, next));
+router.get('/users/:userId/profile', requireP2PMatchingRead, (req, res, next) => p2pController.getTraderProfile(req, res, next));
 
 /**
  * P2P Onboarding & Compliance Verification Application
  */
 router.post('/onboarding/apply', p2pActionLimiter, requireP2PTrading, (req, res, next) => p2pController.submitOnboardingApplication(req, res, next));
-router.get('/onboarding/applications', (req, res, next) => p2pController.getMyOnboardingApplications(req, res, next));
+router.get('/onboarding/applications', requireP2PMatchingRead, (req, res, next) => p2pController.getMyOnboardingApplications(req, res, next));
 
 /**
  * P2P Offers / Market Ads Management (Authenticated merchants only)
  */
-router.get('/my-offers', (req, res, next) => p2pController.getMyOffers(req, res, next));
-router.post('/offers', p2pActionLimiter, requireP2PTrading, (req, res, next) => p2pController.createOffer(req, res, next));
+router.get('/my-offers', requireP2PMatchingRead, (req, res, next) => p2pController.getMyOffers(req, res, next));
+router.post('/offers', p2pActionLimiter, featureControlService.requireFeature('P2P_MATCHING'), requireP2PTrading, (req, res, next) => p2pController.createOffer(req, res, next));
 router.post('/offers/:offerId/promote', p2pActionLimiter, requireP2PTrading, (req, res, next) => p2pController.promoteOffer(req, res, next));
 router.patch('/offers/:offerId', p2pActionLimiter, requireP2PTrading, (req, res, next) => p2pController.updateOffer(req, res, next));
 router.delete('/offers/:offerId', p2pActionLimiter, (req, res, next) => p2pController.cancelOffer(req, res, next));
@@ -42,7 +71,7 @@ router.delete('/offers/:offerId', p2pActionLimiter, (req, res, next) => p2pContr
 /**
  * Preview recipient details with email masking & self-transfer block
  */
-router.post(['/lookup-recipient', '/lookup'], p2pRateLimiter, (req, res, next) =>
+router.post(['/lookup-recipient', '/lookup'], p2pRateLimiter, featureControlService.requireFeature('INTERNAL_P2P_TRANSFER', undefined, { skipComplianceCheck: true }), (req, res, next) =>
   p2pController.lookupRecipient(req, res, next)
 );
 
@@ -61,18 +90,18 @@ router.post(
 /**
  * P2P Orders & Escrow
  */
-router.post('/orders', p2pActionLimiter, requireP2PTrading, (req, res, next) => p2pController.createOrder(req, res, next));
-router.get('/orders', (req, res, next) => p2pController.getUserOrders(req, res, next));
-router.get('/earnings', (req, res, next) => p2pController.getUserEarnings(req, res, next));
-router.get('/orders/:orderId', (req, res, next) => p2pController.getOrderById(req, res, next));
-router.post('/orders/:orderId/accept', p2pActionLimiter, (req, res, next) => p2pController.acceptOrder(req, res, next));
-router.post('/orders/:orderId/decline', p2pActionLimiter, (req, res, next) => p2pController.declineOrder(req, res, next));
-router.post('/orders/:orderId/paid', p2pActionLimiter, (req, res, next) => p2pController.markPaymentSent(req, res, next));
-router.post('/orders/:orderId/release', p2pActionLimiter, (req, res, next) => p2pController.releaseEscrow(req, res, next));
-router.post('/orders/:orderId/priority-fulfill', p2pActionLimiter, (req, res, next) => p2pController.fulfillPriorityOrder(req, res, next));
-router.post('/orders/:orderId/cancel', p2pActionLimiter, (req, res, next) => p2pController.cancelOrder(req, res, next));
-router.post('/orders/:orderId/dispute', p2pActionLimiter, (req, res, next) => p2pController.disputeOrder(req, res, next));
-router.post('/orders/:orderId/review', p2pActionLimiter, (req, res, next) => p2pController.submitOrderReview(req, res, next));
+router.post('/orders', p2pActionLimiter, requireP2POrderCreate, (req, res, next) => p2pController.createOrder(req, res, next));
+router.get('/orders', requireP2PSettlement, (req, res, next) => p2pController.getUserOrders(req, res, next));
+router.get('/earnings', requireP2PSettlement, (req, res, next) => p2pController.getUserEarnings(req, res, next));
+router.get('/orders/:orderId', requireP2PSettlement, (req, res, next) => p2pController.getOrderById(req, res, next));
+router.post('/orders/:orderId/accept', p2pActionLimiter, requireP2PSettlement, (req, res, next) => p2pController.acceptOrder(req, res, next));
+router.post('/orders/:orderId/decline', p2pActionLimiter, requireP2PSettlement, (req, res, next) => p2pController.declineOrder(req, res, next));
+router.post('/orders/:orderId/paid', p2pActionLimiter, requireP2PSettlement, (req, res, next) => p2pController.markPaymentSent(req, res, next));
+router.post('/orders/:orderId/release', p2pActionLimiter, requireP2PSettlement, (req, res, next) => p2pController.releaseEscrow(req, res, next));
+router.post('/orders/:orderId/priority-fulfill', p2pActionLimiter, requireP2PSettlement, (req, res, next) => p2pController.fulfillPriorityOrder(req, res, next));
+router.post('/orders/:orderId/cancel', p2pActionLimiter, requireP2PSettlement, (req, res, next) => p2pController.cancelOrder(req, res, next));
+router.post('/orders/:orderId/dispute', p2pActionLimiter, requireP2PSettlement, (req, res, next) => p2pController.disputeOrder(req, res, next));
+router.post('/orders/:orderId/review', p2pActionLimiter, requireP2PSettlement, (req, res, next) => p2pController.submitOrderReview(req, res, next));
 
 /**
  * In-Order Live Chat

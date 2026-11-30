@@ -7,6 +7,7 @@ import { config } from '../config';
 import { notificationService } from '../adapters/notification/notification.provider';
 import { TransactionType, TransactionStatus, JournalReferenceType } from '@prisma/client';
 import { computeHumanTenure } from './p2p.helpers';
+import { adminActivityStreamService } from './adminActivityStream.service';
 
 Decimal.set({ precision: 28, rounding: Decimal.ROUND_HALF_UP });
 
@@ -1433,6 +1434,30 @@ export class OtcService {
         .catch(() => {});
     }
 
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: trade.tradeCode,
+        userId: customerId,
+        userName: custLabel,
+        userEmail: customerUser?.email || null,
+        category: 'OTC',
+        action: quote.tradeType === 'BUY_USDT' ? 'BUY' : 'SELL',
+        asset: 'USDT',
+        amount: cryptoAmountDec.toFixed(2),
+        counterAsset: quote.fiatCurrency,
+        counterAmount: new Decimal(quote.fiatAmount.toString()).toFixed(2),
+        fiatValueUsd: cryptoAmountDec.toFixed(2),
+        status: 'PENDING',
+        paymentStatus: 'ESCROW_LOCKED',
+        lifecycleStage: '1/3 OTC Escrow Locked — Settlement In Progress',
+        balanceDelta: `-${cryptoAmountDec.toFixed(2)} USDT (Escrow)`,
+        paymentMethod: `OTC_${quote.desk.deskName}`,
+        edgeCaseFlag: 'PENDING',
+        summary: `OTC ${quote.tradeType.replace('_', ' ')} ${trade.tradeCode}: ${cryptoAmountDec.toFixed(2)} USDT (${new Decimal(quote.fiatAmount.toString()).toFixed(2)} ${quote.fiatCurrency}) via ${quote.desk.deskName}`,
+        metadata: { tradeId: trade.id, deskId: quote.deskId },
+      })
+      .catch(() => {});
+
     return trade;
   }
 
@@ -1719,6 +1744,30 @@ export class OtcService {
         : Promise.resolve(),
     ]);
 
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: trade.tradeCode,
+        userId: trade.customerId,
+        category: 'OTC',
+        action: trade.tradeType === 'BUY_USDT' ? 'BUY' : 'SELL',
+        asset: 'USDT',
+        amount: buyerNetCrypto.toFixed(2),
+        counterAsset: trade.fiatCurrency,
+        counterAmount: new Decimal(trade.fiatAmount.toString()).toFixed(2),
+        fiatValueUsd: cryptoAmountDec.toFixed(2),
+        feeAmount: operatorFeeDec.plus(platformFeeDec).toFixed(2),
+        feeCurrency: 'USDT',
+        status: 'COMPLETED',
+        paymentStatus: 'SETTLED',
+        lifecycleStage: '3/3 OTC Escrow Released & Settled',
+        balanceDelta: `+${buyerNetCrypto.toFixed(2)} USDT (Buyer)`,
+        paymentMethod: 'OTC_ESCROW',
+        edgeCaseFlag: 'NONE',
+        summary: `OTC ${trade.tradeCode} settled: ${buyerNetCrypto.toFixed(2)} USDT delivered | Fees: ${operatorFeeDec.toFixed(2)} broker + ${platformFeeDec.toFixed(2)} bank`,
+        metadata: { tradeId: trade.id, actorId },
+      })
+      .catch(() => {});
+
     return completed;
   }
 
@@ -1843,6 +1892,26 @@ export class OtcService {
       return next;
     });
 
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: trade.tradeCode,
+        userId,
+        category: 'OTC',
+        action: trade.tradeType === 'BUY_USDT' ? 'BUY' : 'SELL',
+        asset: 'USDT',
+        amount: new Decimal(trade.cryptoAmount.toString()).toFixed(2),
+        counterAsset: trade.fiatCurrency,
+        counterAmount: new Decimal(trade.fiatAmount.toString()).toFixed(2),
+        status: 'PROCESSING',
+        paymentStatus: 'DISPUTED',
+        lifecycleStage: 'Dispute Opened — Compliance Review Required',
+        paymentMethod: 'OTC_ESCROW',
+        edgeCaseFlag: 'HIGH_RISK',
+        summary: `OTC Dispute opened on ${trade.tradeCode}: "${cleanReason}"`,
+        metadata: { tradeId: trade.id },
+      })
+      .catch(() => {});
+
     return updated;
   }
 
@@ -1939,6 +2008,27 @@ export class OtcService {
       },
       { timeout: 30000, maxWait: 10000 }
     );
+
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: trade.tradeCode,
+        userId,
+        category: 'OTC',
+        action: trade.tradeType === 'BUY_USDT' ? 'BUY' : 'SELL',
+        asset: 'USDT',
+        amount: cryptoAmountDec.toFixed(2),
+        counterAsset: trade.fiatCurrency,
+        counterAmount: new Decimal(trade.fiatAmount.toString()).toFixed(2),
+        status: 'CANCELLED',
+        paymentStatus: 'CANCELLED',
+        lifecycleStage: 'Cancelled — Escrow Refunded to Seller',
+        balanceDelta: `+${cryptoAmountDec.toFixed(2)} USDT (Unlocked)`,
+        paymentMethod: 'OTC_ESCROW',
+        edgeCaseFlag: 'CANCELLED',
+        summary: `OTC Trade ${trade.tradeCode} cancelled (${reason?.trim() || 'by participant'}). Escrow unlocked back to seller.`,
+        metadata: { tradeId: trade.id },
+      })
+      .catch(() => {});
 
     return cancelled;
   }

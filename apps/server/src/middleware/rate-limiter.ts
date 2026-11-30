@@ -111,3 +111,31 @@ export const generalApiLimiter = rateLimit({
     message: 'Too many requests. Please try again shortly.',
   },
 });
+
+/**
+ * Dedicated Admin Console API Rate Limiter (protects against scraping & credential stuffing)
+ */
+export const adminApiLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 180,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Admin API rate limit reached. Please pause briefly and retry.',
+  },
+});
+
+/**
+ * Strict Rate Limiter for Highly Privileged Admin Actions (Kill-Switches, Fee Changes, Custody, Balance Adjustments)
+ */
+export const adminSensitiveActionLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, // 10 minutes
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many privileged administrative actions in a short window. Please verify and retry shortly.',
+  },
+});

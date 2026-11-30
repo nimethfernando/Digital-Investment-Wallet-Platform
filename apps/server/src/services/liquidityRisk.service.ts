@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { rateService } from './rate.service';
 import { ledgerService } from './ledger.service';
 import { notificationService } from '../adapters/notification/notification.provider';
+import { adminActivityStreamService, classifySwapAction } from './adminActivityStream.service';
 
 Decimal.set({ precision: 28, rounding: Decimal.ROUND_HALF_UP });
 
@@ -1124,6 +1125,32 @@ export class LiquidityRiskService {
           { requestCode: reqCode, flags, fromCur, toCur, fromAmountUsd: fromAmtUsdDec.toFixed(2) }
         )
         .catch(() => {});
+
+      const swapClass = classifySwapAction(fromCur, toCur);
+      adminActivityStreamService
+        .recordEvent({
+          referenceCode: reqCode,
+          userId: params.userId,
+          userEmail: userRecord?.email,
+          userName: `${userRecord?.firstName || ''} ${userRecord?.lastName || ''}`.trim() || userRecord?.email,
+          category: swapClass.category,
+          action: swapClass.action,
+          asset: swapClass.primaryAsset,
+          amount: swapClass.primaryAsset === toCur ? toAmtFixed.toFixed(toDecimals) : fromAmtFixed.toFixed(fromDecimals),
+          counterAsset: swapClass.primaryAsset === toCur ? fromCur : toCur,
+          counterAmount: swapClass.primaryAsset === toCur ? fromAmtFixed.toFixed(fromDecimals) : toAmtFixed.toFixed(toDecimals),
+          fiatValueUsd: fromAmtUsdDec.toFixed(2),
+          feeAmount: feeAmtDec.toFixed(8),
+          feeCurrency: fromCur,
+          status: 'REJECTED',
+          paymentStatus: 'BLOCKED',
+          lifecycleStage: 'Blocked by Risk / Liquidity Policy',
+          paymentMethod: 'INSTANT_SWAP',
+          edgeCaseFlag: 'BLOCKED',
+          summary: `Blocked ${swapClass.action}: ${fromAmtFixed.toFixed(fromDecimals)} ${fromCur} → ${toAmtFixed.toFixed(toDecimals)} ${toCur}. Reason: ${reason}`,
+          metadata: { flags, reason, effectiveRate: effectiveRateDec.toFixed(8) },
+        })
+        .catch(() => {});
     };
 
     // 1. Permission & Toggle Checks
@@ -1322,6 +1349,33 @@ export class LiquidityRiskService {
         })
         .catch(() => {});
 
+      const queuedSwapClass = classifySwapAction(fromCur, toCur);
+      adminActivityStreamService
+        .recordEvent({
+          referenceCode: queued.requestCode,
+          userId: params.userId,
+          userEmail: userRecord?.email,
+          userName: `${userRecord?.firstName || ''} ${userRecord?.lastName || ''}`.trim() || userRecord?.email,
+          category: queuedSwapClass.category,
+          action: queuedSwapClass.action,
+          asset: queuedSwapClass.primaryAsset,
+          amount: queuedSwapClass.primaryAsset === toCur ? toAmtFixed.toFixed(toDecimals) : fromAmtFixed.toFixed(fromDecimals),
+          counterAsset: queuedSwapClass.primaryAsset === toCur ? fromCur : toCur,
+          counterAmount: queuedSwapClass.primaryAsset === toCur ? fromAmtFixed.toFixed(fromDecimals) : toAmtFixed.toFixed(toDecimals),
+          fiatValueUsd: fromAmtUsdDec.toFixed(2),
+          feeAmount: feeAmtDec.toFixed(8),
+          feeCurrency: fromCur,
+          status: 'PENDING',
+          paymentStatus: 'PENDING_APPROVAL',
+          lifecycleStage: '2/4 Queued for Admin Risk Approval (Funds Reserved)',
+          balanceDelta: `-${fromAmtFixed.toFixed(fromDecimals)} ${fromCur} (Reserved) → Pending +${toAmtFixed.toFixed(toDecimals)} ${toCur}`,
+          paymentMethod: 'INSTANT_SWAP',
+          edgeCaseFlag: 'HIGH_RISK',
+          summary: `${queuedSwapClass.action} queued for Admin Approval: ${fromAmtFixed.toFixed(fromDecimals)} ${fromCur} → ${toAmtFixed.toFixed(toDecimals)} ${toCur} ($${fromAmtUsdDec.toFixed(2)} USD) [${riskFlags.join(', ')}]`,
+          metadata: { swapRequestId: queued.id, riskFlags, estimatedPnlImpactUsd: estimatedPnlImpactUsd.toFixed(2) },
+        })
+        .catch(() => {});
+
       return {
         success: true,
         queued: true,
@@ -1344,13 +1398,44 @@ export class LiquidityRiskService {
     }
 
     // 5. Safe -> Execute Immediately via Double-Entry Ledger & Log Audit Row
-    const execResult = await ledgerService.executeCurrencySwap({
-      userId: params.userId,
-      fromCurrency: fromCur,
-      toCurrency: toCur,
-      fromAmount: fromAmtFixed.toFixed(8),
-      notes: params.notes,
-    });
+    const execSwapClass = classifySwapAction(fromCur, toCur);
+    let execResult: any;
+    try {
+      execResult = await ledgerService.executeCurrencySwap({
+        userId: params.userId,
+        fromCurrency: fromCur,
+        toCurrency: toCur,
+        fromAmount: fromAmtFixed.toFixed(8),
+        notes: params.notes,
+      });
+    } catch (swapErr: any) {
+      const failCode = `SWP-FAIL-${Date.now().toString().slice(-6)}`;
+      adminActivityStreamService
+        .recordEvent({
+          referenceCode: failCode,
+          userId: params.userId,
+          userEmail: userRecord?.email,
+          userName: `${userRecord?.firstName || ''} ${userRecord?.lastName || ''}`.trim() || userRecord?.email,
+          category: execSwapClass.category,
+          action: execSwapClass.action,
+          asset: execSwapClass.primaryAsset,
+          amount: execSwapClass.primaryAsset === toCur ? toAmtFixed.toFixed(toDecimals) : fromAmtFixed.toFixed(fromDecimals),
+          counterAsset: execSwapClass.primaryAsset === toCur ? fromCur : toCur,
+          counterAmount: execSwapClass.primaryAsset === toCur ? fromAmtFixed.toFixed(fromDecimals) : toAmtFixed.toFixed(toDecimals),
+          fiatValueUsd: fromAmtUsdDec.toFixed(2),
+          feeAmount: feeAmtDec.toFixed(8),
+          feeCurrency: fromCur,
+          status: 'FAILED',
+          paymentStatus: 'FAILED',
+          lifecycleStage: 'Execution Failed (Balance / Validation)',
+          paymentMethod: 'INSTANT_SWAP',
+          edgeCaseFlag: 'FAILED',
+          summary: `${execSwapClass.action} failed: ${fromAmtFixed.toFixed(fromDecimals)} ${fromCur} → ${toCur}. Error: ${swapErr?.message || 'Execution error'}`,
+          metadata: { error: swapErr?.message || String(swapErr) },
+        })
+        .catch(() => {});
+      throw swapErr;
+    }
 
     const auditCode = `SWP-${Date.now().toString().slice(-6)}${Math.random().toString(36).substring(2, 5).toUpperCase()}`;
     await prisma.swapRequest
@@ -1407,6 +1492,32 @@ export class LiquidityRiskService {
         `${userRecord?.email || params.userId} swapped ${fromAmtFixed.toFixed(fromDecimals)} ${fromCur} → ${execResult.toAmount} ${toCur} ($${fromAmtUsdDec.toFixed(2)} USD).`,
         { requestCode: auditCode, fromCur, toCur, amount: fromAmtFixed.toFixed(fromDecimals), transactionCode: execResult.transactionCode }
       )
+      .catch(() => {});
+
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: execResult.transactionCode || auditCode,
+        userId: params.userId,
+        userEmail: userRecord?.email,
+        userName: `${userRecord?.firstName || ''} ${userRecord?.lastName || ''}`.trim() || userRecord?.email,
+        category: execSwapClass.category,
+        action: execSwapClass.action,
+        asset: execSwapClass.primaryAsset,
+        amount: execSwapClass.primaryAsset === toCur ? execResult.toAmount : fromAmtFixed.toFixed(fromDecimals),
+        counterAsset: execSwapClass.primaryAsset === toCur ? fromCur : toCur,
+        counterAmount: execSwapClass.primaryAsset === toCur ? fromAmtFixed.toFixed(fromDecimals) : execResult.toAmount,
+        fiatValueUsd: fromAmtUsdDec.toFixed(2),
+        feeAmount: execResult.feeAmount || feeAmtDec.toFixed(8),
+        feeCurrency: fromCur,
+        status: 'COMPLETED',
+        paymentStatus: 'AUTO_EXECUTED',
+        lifecycleStage: '4/4 Settled & Wallet Updated',
+        balanceDelta: `-${fromAmtFixed.toFixed(fromDecimals)} ${fromCur} / +${execResult.toAmount} ${toCur}`,
+        paymentMethod: 'INSTANT_SWAP',
+        edgeCaseFlag: 'NONE',
+        summary: `Instant ${execSwapClass.action}: ${fromAmtFixed.toFixed(fromDecimals)} ${fromCur} → ${execResult.toAmount} ${toCur} ($${fromAmtUsdDec.toFixed(2)} USD) • Fee: ${execResult.feeAmount || feeAmtDec.toFixed(4)} ${fromCur}`,
+        metadata: { requestCode: auditCode, transactionCode: execResult.transactionCode, spreadPct: spreadPctDec.toFixed(2), rate: effectiveRateDec.toFixed(8) },
+      })
       .catch(() => {});
 
     return {
@@ -1501,6 +1612,33 @@ export class LiquidityRiskService {
         })
         .catch(() => {});
     }
+
+    const appSwapClass = classifySwapAction(req.fromCurrency, req.toCurrency);
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: req.requestCode,
+        userId: req.userId,
+        userEmail: req.user?.email,
+        userName: req.user?.firstName || req.user?.email,
+        category: appSwapClass.category,
+        action: appSwapClass.action,
+        asset: appSwapClass.primaryAsset,
+        amount: appSwapClass.primaryAsset === req.toCurrency ? execResult.toAmount : execResult.fromAmount,
+        counterAsset: appSwapClass.primaryAsset === req.toCurrency ? req.fromCurrency : req.toCurrency,
+        counterAmount: appSwapClass.primaryAsset === req.toCurrency ? execResult.fromAmount : execResult.toAmount,
+        fiatValueUsd: Number(req.fromAmountUsd || 0).toFixed(2),
+        feeAmount: execResult.feeAmount || req.feeAmount?.toString(),
+        feeCurrency: req.fromCurrency,
+        status: 'COMPLETED',
+        paymentStatus: 'APPROVED_EXECUTED',
+        lifecycleStage: '4/4 Admin Approved & Wallet Settled',
+        balanceDelta: `-${execResult.fromAmount} ${req.fromCurrency} / +${execResult.toAmount} ${req.toCurrency}`,
+        paymentMethod: 'INSTANT_SWAP',
+        edgeCaseFlag: 'NONE',
+        summary: `Admin Approved ${appSwapClass.action} (${req.requestCode}): ${execResult.fromAmount} ${req.fromCurrency} → ${execResult.toAmount} ${req.toCurrency}`,
+        metadata: { transactionCode: execResult.transactionCode, adminId },
+      })
+      .catch(() => {});
 
     return { swapRequest: updated, execution: execResult };
   }
@@ -1620,6 +1758,31 @@ export class LiquidityRiskService {
         })
         .catch(() => {});
     }
+
+    const rejSwapClass = classifySwapAction(req.fromCurrency, req.toCurrency);
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: req.requestCode,
+        userId: req.userId,
+        userEmail: req.user?.email,
+        userName: req.user?.firstName || req.user?.email,
+        category: rejSwapClass.category,
+        action: rejSwapClass.action,
+        asset: rejSwapClass.primaryAsset,
+        amount: rejSwapClass.primaryAsset === req.toCurrency ? req.toAmount.toString() : fromAmtDec.toFixed(dp),
+        counterAsset: rejSwapClass.primaryAsset === req.toCurrency ? req.fromCurrency : req.toCurrency,
+        counterAmount: rejSwapClass.primaryAsset === req.toCurrency ? fromAmtDec.toFixed(dp) : req.toAmount.toString(),
+        fiatValueUsd: Number(req.fromAmountUsd || 0).toFixed(2),
+        status: 'REJECTED',
+        paymentStatus: 'REFUNDED',
+        lifecycleStage: 'Rejected & Reserved Balance Unlocked',
+        balanceDelta: `+${fromAmtDec.toFixed(dp)} ${fromCur} Unlocked`,
+        paymentMethod: 'INSTANT_SWAP',
+        edgeCaseFlag: 'REJECTED',
+        summary: `Admin Rejected ${rejSwapClass.action} (${req.requestCode}): ${cleanReason}`,
+        metadata: { adminId, reason: cleanReason },
+      })
+      .catch(() => {});
 
     return updated;
   }

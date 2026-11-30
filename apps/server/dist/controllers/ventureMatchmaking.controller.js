@@ -5,22 +5,45 @@ const ventureMatchmaking_service_1 = require("../services/ventureMatchmaking.ser
 class VentureMatchmakingController {
     /**
      * GET /api/v1/investments/dealflow/opportunities
-     * List dealflow opportunities with search & filters
+     * List dealflow opportunities with search, multi-category filters, preference matching & server-side pagination
      */
     async listOpportunities(req, res, next) {
         try {
-            const { intent, dealType, industry, search, status, includeClosedHistory } = req.query;
+            const { intent, dealType, industry, category, categories, stage, search, status, includeClosedHistory, matchMyProfile, sortBy, page, limit, } = req.query;
             const viewerUserId = req.user?.id || req.user?.userId;
-            const list = await ventureMatchmaking_service_1.ventureMatchmakingService.listOpportunities({
+            const result = await ventureMatchmaking_service_1.ventureMatchmakingService.listOpportunitiesPaginated({
                 intent,
                 dealType,
                 industry,
+                category,
+                categories,
+                stage,
                 search,
                 status,
                 includeClosedHistory: includeClosedHistory === 'true',
+                matchMyProfile: matchMyProfile === 'true',
+                sortBy,
+                page,
+                limit,
                 viewerUserId,
             });
-            res.json({ success: true, count: list.length, data: list });
+            res.json({
+                success: true,
+                count: result.items.length,
+                total: result.total,
+                page: result.page,
+                limit: result.limit,
+                totalPages: result.totalPages,
+                hasViewerProfiles: result.hasViewerProfiles,
+                availableCategories: result.availableCategories,
+                data: result.items,
+                meta: {
+                    total: result.total,
+                    page: result.page,
+                    limit: result.limit,
+                    totalPages: result.totalPages,
+                },
+            });
         }
         catch (err) {
             next(err);
@@ -154,17 +177,38 @@ class VentureMatchmakingController {
      */
     async adminListOpportunities(req, res, next) {
         try {
-            const { intent, dealType, industry, status, visibility, search } = req.query;
-            const list = await ventureMatchmaking_service_1.ventureMatchmakingService.listOpportunities({
+            const { intent, dealType, industry, category, categories, stage, status, visibility, search, sortBy, page, limit } = req.query;
+            const result = await ventureMatchmaking_service_1.ventureMatchmakingService.listOpportunitiesPaginated({
                 intent,
                 dealType,
                 industry,
+                category,
+                categories,
+                stage,
                 status: status || 'ALL',
                 visibility: visibility || 'ALL',
                 search,
+                sortBy,
+                page,
+                limit: limit || '20',
                 isAdmin: true,
             });
-            res.json({ success: true, count: list.length, data: list });
+            res.json({
+                success: true,
+                count: result.items.length,
+                total: result.total,
+                page: result.page,
+                limit: result.limit,
+                totalPages: result.totalPages,
+                availableCategories: result.availableCategories,
+                data: result.items,
+                meta: {
+                    total: result.total,
+                    page: result.page,
+                    limit: result.limit,
+                    totalPages: result.totalPages,
+                },
+            });
         }
         catch (err) {
             next(err);
@@ -195,15 +239,33 @@ class VentureMatchmakingController {
      */
     async adminListApplications(req, res, next) {
         try {
-            const { opportunityId, status, dealType, intent, search } = req.query;
-            const list = await ventureMatchmaking_service_1.ventureMatchmakingService.adminListApplications({
+            const { opportunityId, status, dealType, intent, category, categories, search, page, limit } = req.query;
+            const result = await ventureMatchmaking_service_1.ventureMatchmakingService.adminListApplicationsPaginated({
                 opportunityId,
                 status,
                 dealType,
                 intent,
+                category,
+                categories,
                 search,
+                page,
+                limit: limit || '20',
             });
-            res.json({ success: true, count: list.length, data: list });
+            res.json({
+                success: true,
+                count: result.items.length,
+                total: result.total,
+                page: result.page,
+                limit: result.limit,
+                totalPages: result.totalPages,
+                data: result.items,
+                meta: {
+                    total: result.total,
+                    page: result.page,
+                    limit: result.limit,
+                    totalPages: result.totalPages,
+                },
+            });
         }
         catch (err) {
             next(err);
@@ -245,15 +307,28 @@ class VentureMatchmakingController {
      */
     async adminGetMatchSuggestions(req, res, next) {
         try {
-            const { investorOpportunityId, startupListingId, startupOpportunityId, dealType, search } = req.query;
+            const { investorOpportunityId, startupListingId, startupOpportunityId, dealType, category, categories, search, page, limit } = req.query;
             const data = await ventureMatchmaking_service_1.ventureMatchmakingService.getAdminMatchSuggestions({
                 investorOpportunityId,
                 startupListingId,
                 startupOpportunityId,
                 dealType,
+                category,
+                categories,
                 search,
+                page,
+                limit: limit || '20',
             });
-            res.json({ success: true, data });
+            res.json({
+                success: true,
+                data,
+                meta: {
+                    total: data.total,
+                    page: data.page,
+                    limit: data.limit,
+                    totalPages: data.totalPages,
+                },
+            });
         }
         catch (err) {
             next(err);
@@ -264,9 +339,32 @@ class VentureMatchmakingController {
      */
     async adminListMatches(req, res, next) {
         try {
-            const { status, dealType, search } = req.query;
-            const data = await ventureMatchmaking_service_1.ventureMatchmakingService.adminListMatches({ status, dealType, search });
-            res.json({ success: true, count: data.matches.length, data: data.matches, counts: data.counts });
+            const { status, dealType, category, categories, search, page, limit } = req.query;
+            const data = await ventureMatchmaking_service_1.ventureMatchmakingService.adminListMatches({
+                status,
+                dealType,
+                category,
+                categories,
+                search,
+                page,
+                limit: limit || '20',
+            });
+            res.json({
+                success: true,
+                count: data.matches.length,
+                total: data.total,
+                page: data.page,
+                limit: data.limit,
+                totalPages: data.totalPages,
+                data: data.matches,
+                counts: data.counts,
+                meta: {
+                    total: data.total,
+                    page: data.page,
+                    limit: data.limit,
+                    totalPages: data.totalPages,
+                },
+            });
         }
         catch (err) {
             next(err);

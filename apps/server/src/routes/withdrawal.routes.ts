@@ -16,6 +16,12 @@ router.post(
   '/',
   withdrawalRateLimiter,
   featureControlService.requireFeature('WITHDRAWALS', async (req) => {
+    const method = String(req.body?.payoutMethod || '').toUpperCase();
+    if (method.includes('USDT') || method.includes('CRYPTO') || method.includes('BEP20') || method.includes('TRC20') || method.includes('ERC20')) {
+      await featureControlService.assertFeatureEnabled('WITHDRAWAL_CRYPTO');
+    } else {
+      await featureControlService.assertFeatureEnabled('WITHDRAWAL_BANK_WIRE');
+    }
     await featureControlService.assertCurrencyEnabled(req.body?.currency);
     await featureControlService.assertGatewayEnabled(req.body?.payoutMethod);
     await featureControlService.assertNetworkEnabled(

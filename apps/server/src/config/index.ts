@@ -5,6 +5,7 @@ export const config = {
   port: Number(process.env.PORT) || 5000,
   nodeEnv: process.env.NODE_ENV || 'development',
   apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:5000/api/v1',
+  adminApiPath: process.env.ADMIN_API_PATH || '/ops-console',
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
   jwtSecret: process.env.JWT_SECRET || 'ditya-group-jwt-secret-key-at-least-32-chars-random-production',
   adminJwtSecret: process.env.ADMIN_JWT_SECRET || 'ditya-group-jwt-secret-key-at-least-32-chars-random-production',

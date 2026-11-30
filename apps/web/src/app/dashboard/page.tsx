@@ -4,7 +4,8 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
-import { api, resolveMediaUrl } from '../../lib/api';
+import { useFeatureControls } from '../../context/FeatureControlContext';
+import { api, resolveMediaUrl, ADMIN_PORTAL_PATH } from '../../lib/api';
 import { VirtualCardModule } from '../../components/VirtualCardModule';
 import { RedotPayAppModule } from '../../components/RedotPayAppModule';
 import { SupportTicketModule } from '../../components/SupportTicketModule';
@@ -379,6 +380,7 @@ function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, token, isLoading: authLoading, refreshUser, updateAvailability } = useAuth();
+  const { isFeatureEnabled } = useFeatureControls();
   const inspectUserId = searchParams.get('inspectUser');
   const isInspectMode = Boolean(inspectUserId && (user?.role === 'ADMIN' || user?.role === 'STAFF'));
   const [inspectedUser, setInspectedUser] = useState<any | null>(null);
@@ -1647,7 +1649,7 @@ function DashboardContent() {
               </div>
             </div>
             <Link
-              href="/admin?tab=users"
+              href={`${ADMIN_PORTAL_PATH}?tab=users`}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white text-blue-700 hover:bg-blue-50 font-black text-xs shrink-0 self-start sm:self-auto shadow-sm transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -1788,62 +1790,74 @@ function DashboardContent() {
 
             {/* Executive Action Bar */}
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                onClick={() => setDepositModalOpen(true)}
-                className="px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-1.5 transition-all"
-              >
-                <ArrowDownLeft className="w-4 h-4" />
-                Deposit Funds
-              </button>
+              {isFeatureEnabled('DEPOSITS') && (
+                <button
+                  onClick={() => setDepositModalOpen(true)}
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-1.5 transition-all"
+                >
+                  <ArrowDownLeft className="w-4 h-4" />
+                  Deposit Funds
+                </button>
+              )}
 
               {/* Clean Send Option (Opens Choose a Method: International vs Avora User) */}
-              <button
-                onClick={() => setSendMethodModalOpen(true)}
-                className="px-4 py-2.5 rounded-xl font-bold text-xs bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 text-white shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
-                title="Send money internationally or to another Avora Bank account"
-              >
-                <Send className="w-4 h-4 text-emerald-400 dark:text-emerald-600" />
-                <span>Send Money</span>
-              </button>
+              {(isFeatureEnabled('REMITTANCE') || isFeatureEnabled('INTERNAL_P2P_TRANSFER')) && (
+                <button
+                  onClick={() => setSendMethodModalOpen(true)}
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 text-white shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                  title="Send money internationally or to another Avora Bank account"
+                >
+                  <Send className="w-4 h-4 text-emerald-400 dark:text-emerald-600" />
+                  <span>Send Money</span>
+                </button>
+              )}
 
-              <button
-                onClick={() => {
-                  setQrModalTab('RECEIVE');
-                  setQrModalOpen(true);
-                }}
-                className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
-                title="View your personal Avora Account Number & QR Code"
-              >
-                <QrCode className="w-4 h-4 text-slate-500" />
-                <span>Receive / QR</span>
-              </button>
+              {isFeatureEnabled('INTERNAL_P2P_TRANSFER') && (
+                <button
+                  onClick={() => {
+                    setQrModalTab('RECEIVE');
+                    setQrModalOpen(true);
+                  }}
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                  title="View your personal Avora Account Number & QR Code"
+                >
+                  <QrCode className="w-4 h-4 text-slate-500" />
+                  <span>Receive / QR</span>
+                </button>
+              )}
 
-              <button
-                onClick={() => setWithdrawModalOpen(true)}
-                className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all"
-              >
-                <ArrowUpRight className="w-4 h-4 text-slate-500" />
-                Withdraw
-              </button>
+              {isFeatureEnabled('WITHDRAWALS') && (
+                <button
+                  onClick={() => setWithdrawModalOpen(true)}
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all"
+                >
+                  <ArrowUpRight className="w-4 h-4 text-slate-500" />
+                  Withdraw
+                </button>
+              )}
 
-              <button
-                onClick={() => {
-                  setActiveTab('swap');
-                  window.scrollTo({ top: 320, behavior: 'smooth' });
-                }}
-                className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4 text-blue-500" />
-                <span>Instant Swap</span>
-              </button>
+              {isFeatureEnabled('INSTANT_SWAP') && (
+                <button
+                  onClick={() => {
+                    setActiveTab('swap');
+                    window.scrollTo({ top: 320, behavior: 'smooth' });
+                  }}
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4 text-blue-500" />
+                  <span>Instant Swap</span>
+                </button>
+              )}
 
-              <Link
-                href="/transfer"
-                className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all"
-              >
-                <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Global Remittance</span>
-              </Link>
+              {isFeatureEnabled('REMITTANCE') && (
+                <Link
+                  href="/transfer"
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all"
+                >
+                  <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Global Remittance</span>
+                </Link>
+              )}
 
               <button
                 onClick={() => setActiveTab('bank_details')}
@@ -1923,18 +1937,26 @@ function DashboardContent() {
               {[
                 { key: 'overview', label: 'Overview', icon: Wallet },
                 { key: 'notifications', label: 'Notifications', icon: Bell, badgeCount: notifSummary.unreadCount },
-                { key: 'swap', label: 'Instant Swap & FX', icon: ArrowLeftRight },
-                { key: 'transfers', label: 'Account & QR Transfers', icon: QrCode },
+                ...(isFeatureEnabled('INSTANT_SWAP') ? [{ key: 'swap', label: 'Instant Swap & FX', icon: ArrowLeftRight }] : []),
+                ...(isFeatureEnabled('INTERNAL_P2P_TRANSFER') ? [{ key: 'transfers', label: 'Account & QR Transfers', icon: QrCode }] : []),
                 { key: 'bank_details', label: 'Bank Details', icon: Landmark },
-                ...(virtualCardsEnabled ? [{ key: 'card', label: 'Virtual Cards', icon: CreditCard }] : []),
-                { key: 'packages', label: `Investments (${packages.length + startupInvestments.length + (tokenStatus?.earlyAccess?.registeredInterest ? 1 : 0)})`, icon: Package },
-                {
-                  key: 'earnings',
-                  label: 'Earnings & Gains',
-                  icon: TrendingUp,
-                  badgeCount: earningsSummary?.fdYieldsCount || 0,
-                },
-                { key: 'withdrawals', label: `Withdrawals (${withdrawals.length})`, icon: ArrowUpRight },
+                ...(virtualCardsEnabled && isFeatureEnabled('VIRTUAL_CARDS') ? [{ key: 'card', label: 'Virtual Cards', icon: CreditCard }] : []),
+                ...(isFeatureEnabled('INVESTMENT_PRODUCTS') || packages.length > 0 || startupInvestments.length > 0
+                  ? [{ key: 'packages', label: `Investments (${packages.length + startupInvestments.length + (tokenStatus?.earlyAccess?.registeredInterest ? 1 : 0)})`, icon: Package }]
+                  : []),
+                ...(isFeatureEnabled('PORTFOLIO_FEATURES')
+                  ? [
+                      {
+                        key: 'earnings',
+                        label: 'Earnings & Gains',
+                        icon: TrendingUp,
+                        badgeCount: earningsSummary?.fdYieldsCount || 0,
+                      },
+                    ]
+                  : []),
+                ...(isFeatureEnabled('WITHDRAWALS') || withdrawals.length > 0
+                  ? [{ key: 'withdrawals', label: `Withdrawals (${withdrawals.length})`, icon: ArrowUpRight }]
+                  : []),
                 { key: 'transactions', label: 'Ledger Audit', icon: Clock },
                 { key: 'security', label: 'Security', icon: ShieldCheck },
                 { key: 'support', label: `Inquiries & Chat (${tickets.length})`, icon: MessageSquare },
@@ -2196,7 +2218,7 @@ function DashboardContent() {
                   </div>
                 </div>
                 <Link
-                  href="/admin"
+                  href={ADMIN_PORTAL_PATH}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs whitespace-nowrap shrink-0 text-center transition-colors"
                 >
                   Open Admin Treasury &amp; Claim →

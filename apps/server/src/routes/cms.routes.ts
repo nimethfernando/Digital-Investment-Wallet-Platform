@@ -35,9 +35,10 @@ const router = Router();
 
 // Minimal public & authenticated CMS/Ticket routes
 router.get('/settings', optionalAuthenticateToken, getSettings);
-router.get('/feature-flags', authenticateToken, async (req, res) => {
+router.get('/feature-flags', optionalAuthenticateToken, async (req, res) => {
   try {
-    const data = await featureControlService.getAllFeatures();
+    const isAdminOrStaff = req.user?.role === 'ADMIN' || req.user?.role === 'STAFF';
+    const data = await featureControlService.getAllFeatures({ publicSafe: !isAdminOrStaff });
     res.json({ success: true, data });
   } catch (err: any) {
     res.status(500).json({ success: false, message: err.message || 'Failed to load feature flags' });

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { api, extractErrorMessage } from '../../../lib/api';
+import { api, extractErrorMessage, ADMIN_PORTAL_PATH } from '../../../lib/api';
 import { useAuth } from '../../../context/AuthContext';
 import { Lock, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
 
@@ -41,8 +41,8 @@ export default function ChangePasswordPage() {
 
       setSuccess(true);
       setTimeout(() => {
-        if (user?.role === 'ADMIN') {
-          router.replace('/admin');
+        if (user?.role === 'ADMIN' || user?.role === 'STAFF') {
+          router.replace(ADMIN_PORTAL_PATH);
         } else {
           router.replace('/dashboard');
         }

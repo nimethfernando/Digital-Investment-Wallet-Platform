@@ -2,11 +2,14 @@ import { Router } from 'express';
 import { adminController } from '../controllers/admin.controller';
 import { ventureMatchmakingController } from '../controllers/ventureMatchmaking.controller';
 import { fdEarlyRedemptionService } from '../services/fdEarlyRedemption.service';
-import { authenticateToken, requireRole, requireAdmin2FA } from '../middleware/auth';
+import { authenticateToken, requireRole, requireAdmin2FA, requireAdminSecurityHeadersAndCsrf } from '../middleware/auth';
+import { adminApiLimiter, adminSensitiveActionLimiter } from '../middleware/rate-limiter';
 import { Role } from '@prisma/client';
 
 const router = Router();
 
+router.use(adminApiLimiter);
+router.use(requireAdminSecurityHeadersAndCsrf);
 router.use(authenticateToken);
 router.use(requireRole([Role.ADMIN, Role.STAFF]));
 
@@ -297,9 +300,12 @@ router.post('/system/backup-excel/config', requireRole([Role.ADMIN]), (req, res,
 router.get('/system/backup-excel/download', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.downloadExcelBackup(req, res, next));
 router.post('/system/backup-excel/send', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.sendExcelBackupEmail(req, res, next));
 
-// Platform Analytics Overview & Real-Time Admin Notifications
+// Platform Analytics Overview, Real-Time Admin Notifications & Live Transaction Monitor (SSE + REST)
 router.get('/analytics/overview', (req, res, next) => adminController.getPlatformOverviewAnalytics(req, res, next));
 router.get('/notifications', (req, res, next) => adminController.getAdminNotifications(req, res, next));
+router.get('/live-transactions', (req, res, next) => adminController.getLiveTransactions(req, res, next));
+router.get('/live-transactions/stream', (req, res) => adminController.streamLiveTransactions(req, res));
+router.get('/live-transactions/:ref/timeline', (req, res, next) => adminController.getLiveTransactionTimeline(req, res, next));
 
 // Real-Time Liquidity, Exposure & Swap Risk Governance
 router.get('/liquidity-risk', (req, res, next) => adminController.getLiquidityRiskOverview(req, res, next));
@@ -308,9 +314,11 @@ router.post('/liquidity-risk/swaps/:id/approve', requireRole([Role.ADMIN]), requ
 router.post('/liquidity-risk/swaps/:id/reject', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.rejectSwapRequest(req, res, next));
 router.post('/users/:id/swap-override', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.updateUserSwapOverride(req, res, next));
 
-// Central Feature Control & Emergency Kill-Switches
+// Central Master Feature Control, Safe Restoration Pre-Checks & Emergency Kill-Switches
 router.get('/feature-controls', (req, res, next) => adminController.getFeatureControls(req, res, next));
-router.post('/feature-controls/toggle', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.toggleFeatureControl(req, res, next));
-router.post('/feature-controls/bulk-toggle', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.bulkToggleFeatureControls(req, res, next));
+router.get('/feature-controls/:key/precheck', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.runFeatureRestorationPrecheck(req, res, next));
+router.post('/feature-controls/toggle', adminSensitiveActionLimiter, requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.toggleFeatureControl(req, res, next));
+router.post('/feature-controls/bulk-toggle', adminSensitiveActionLimiter, requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.bulkToggleFeatureControls(req, res, next));
+router.post('/feature-controls/emergency', adminSensitiveActionLimiter, requireRole([Role.ADMIN]), requireAdmin2FA, (req, res) => adminController.setEmergencyKillSwitch(req, res));
 
 export default router;

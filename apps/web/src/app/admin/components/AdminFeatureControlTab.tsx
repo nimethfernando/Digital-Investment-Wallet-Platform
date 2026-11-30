@@ -11,18 +11,24 @@ import {
   CheckCircle2,
   XCircle,
   AlertTriangle,
-  Sliders,
   Globe,
   Coins,
   Cpu,
   ArrowLeftRight,
   CreditCard,
   Clock,
-  UserCheck,
   Plus,
   X,
   Loader2,
   FileText,
+  Wrench,
+  Layers,
+  GitBranch,
+  Activity,
+  ChevronDown,
+  ChevronRight,
+  Siren,
+  Download,
 } from 'lucide-react';
 import { api, extractErrorMessage } from '../../../lib/api';
 import PaginationControls, { usePagination } from '../../../components/PaginationControls';
@@ -35,9 +41,12 @@ interface AdminFeatureControlTabProps {
   onFeedback: (feedback: { text: string; type: 'success' | 'error' } | null) => void;
 }
 
+type FeatureStatus = 'ENABLED' | 'DISABLED' | 'MAINTENANCE' | 'RESTRICTED' | 'TEMPORARILY_SUSPENDED';
+type PendingTxPolicy = 'ALLOW_COMPLETION' | 'BLOCK_ALL' | 'ADMIN_ONLY';
 type CategoryFilter =
   | 'ALL'
   | 'CORE_MODULES'
+  | 'SUB_FEATURES'
   | 'PAYMENT_GATEWAYS'
   | 'CURRENCIES'
   | 'BLOCKCHAIN_NETWORKS'
@@ -45,14 +54,39 @@ type CategoryFilter =
   | 'REGIONAL_CONTROLS'
   | 'AUDIT_LOG';
 
-const CATEGORY_META: Record<
-  string,
-  { label: string; badgeClass: string; icon: any }
-> = {
+const STATUS_META: Record<FeatureStatus, { label: string; badgeClass: string }> = {
+  ENABLED: {
+    label: 'ENABLED',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+  },
+  DISABLED: {
+    label: 'DISABLED',
+    badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+  },
+  MAINTENANCE: {
+    label: 'MAINTENANCE',
+    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+  },
+  RESTRICTED: {
+    label: 'RESTRICTED',
+    badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/40',
+  },
+  TEMPORARILY_SUSPENDED: {
+    label: 'TEMP SUSPENDED',
+    badgeClass: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/40',
+  },
+};
+
+const CATEGORY_META: Record<string, { label: string; badgeClass: string; icon: any }> = {
   CORE_MODULES: {
     label: 'Core Platform Module',
     badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
     icon: Power,
+  },
+  SUB_FEATURES: {
+    label: 'Sub-Feature Control',
+    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    icon: GitBranch,
   },
   PAYMENT_GATEWAYS: {
     label: 'Payment Gateway / Rail',
@@ -75,111 +109,35 @@ const CATEGORY_META: Record<
     icon: ArrowLeftRight,
   },
   REGIONAL_CONTROLS: {
-    label: 'Regional & Currency Control',
+    label: 'Regional & Jurisdiction',
     badgeClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
     icon: Globe,
   },
 };
 
-const REGIONAL_CORRIDORS = [
-  {
-    code: 'IN',
-    flag: '🇮🇳',
-    country: 'India',
-    currency: 'INR',
-    currencyName: 'Indian Rupee',
-    p2pKey: 'P2P_CURRENCY_INR',
-    buyKey: 'BUY_CRYPTO_CURRENCY_INR',
-    countryKey: 'COUNTRY_IN',
-    curKey: 'CURRENCY_INR',
-    rails: 'UPI, IMPS, Cards, NetBanking, Bank Transfer',
-  },
-  {
-    code: 'LK',
-    flag: '🇱🇰',
-    country: 'Sri Lanka',
-    currency: 'LKR',
-    currencyName: 'Sri Lankan Rupee',
-    p2pKey: 'P2P_CURRENCY_LKR',
-    buyKey: 'BUY_CRYPTO_CURRENCY_LKR',
-    countryKey: 'COUNTRY_LK',
-    curKey: 'CURRENCY_LKR',
-    rails: 'Commercial Bank CEFTS, Sampath, BOC, Cards',
-  },
-  {
-    code: 'AE',
-    flag: '🇦🇪',
-    country: 'United Arab Emirates',
-    currency: 'AED',
-    currencyName: 'UAE Dirham',
-    p2pKey: 'P2P_CURRENCY_AED',
-    buyKey: 'BUY_CRYPTO_CURRENCY_AED',
-    countryKey: 'COUNTRY_AE',
-    curKey: 'CURRENCY_AED',
-    rails: 'AED Domestic Wire, Cards, FAB i-Save, ADCB',
-  },
-  {
-    code: 'GE',
-    flag: '🇬🇪',
-    country: 'Georgia',
-    currency: 'GEL',
-    currencyName: 'Georgian Lari',
-    p2pKey: 'P2P_CURRENCY_GEL',
-    buyKey: 'BUY_CRYPTO_CURRENCY_GEL',
-    countryKey: 'COUNTRY_GE',
-    curKey: 'CURRENCY_GEL',
-    rails: 'Bank of Georgia, TBC Bank, Cards, Tbilisi Desk',
-  },
-  {
-    code: 'EU',
-    flag: '🇪🇺',
-    country: 'European Union',
-    currency: 'EUR',
-    currencyName: 'Euro',
-    p2pKey: 'P2P_CURRENCY_EUR',
-    buyKey: 'BUY_CRYPTO_CURRENCY_EUR',
-    countryKey: 'COUNTRY_EU',
-    curKey: 'CURRENCY_EUR',
-    rails: 'SEPA Instant, Revolut, Cards, Wise, N26',
-  },
-  {
-    code: 'US',
-    flag: '🇺🇸',
-    country: 'United States',
-    currency: 'USD',
-    currencyName: 'US Dollar',
-    p2pKey: 'P2P_CURRENCY_USD',
-    buyKey: 'BUY_CRYPTO_CURRENCY_USD',
-    countryKey: 'COUNTRY_US',
-    curKey: 'CURRENCY_USD',
-    rails: 'ACH, Fedwire, Cards, Zelle, Cash App',
-  },
-  {
-    code: 'GB',
-    flag: '🇬🇧',
-    country: 'United Kingdom',
-    currency: 'GBP',
-    currencyName: 'British Pound',
-    p2pKey: 'P2P_CURRENCY_GBP',
-    buyKey: 'BUY_CRYPTO_CURRENCY_GBP',
-    countryKey: 'COUNTRY_GB',
-    curKey: 'CURRENCY_GBP',
-    rails: 'Faster Payments (FPS), CHAPS, Cards, UK Wire',
-  },
-];
-
 const QUICK_DISABLE_REASONS = [
+  'Security incident containment & investigation',
+  'Scheduled maintenance & infrastructure upgrade',
   'Liquidity & market volatility protection',
-  'Gateway / third-party API latency investigation',
-  'Blockchain network congestion / node maintenance',
-  'Security & compliance verification review',
-  'Temporary emergency bug investigation',
+  'Payment gateway / blockchain node maintenance',
+  'Regulatory or compliance policy review',
 ];
 
 const QUICK_ENABLE_REASONS = [
-  'Verification complete — restoring normal operations',
-  'Liquidity replenished & thresholds verified',
-  'Gateway / network stability confirmed',
+  'Pre-flight health & ledger checks passed — restoring normal operations',
+  'Maintenance window completed & verified',
+  'Security investigation cleared — safe restoration approved',
+];
+
+const EMERGENCY_GROUP_ORDER = [
+  'DEPOSITS',
+  'WITHDRAWALS',
+  'P2P',
+  'OTC',
+  'TRADING',
+  'PAYMENTS',
+  'INVESTMENTS',
+  'ALL_FINANCIAL',
 ];
 
 export default function AdminFeatureControlTab({
@@ -189,43 +147,67 @@ export default function AdminFeatureControlTab({
   onRefresh,
   onFeedback,
 }: AdminFeatureControlTabProps) {
-  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ENABLED' | 'DISABLED' | 'SENSITIVE'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('CORE_MODULES');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ENABLED' | 'OFFLINE' | 'SCHEDULED' | 'SENSITIVE'>('ALL');
   const [search, setSearch] = useState('');
-  const [historySearch, setHistorySearch] = useState('');
-  const [historyActionFilter, setHistoryActionFilter] = useState<'ALL' | 'ENABLED' | 'DISABLED'>('ALL');
+  const [expandedParents, setExpandedParents] = useState<Record<string, boolean>>({
+    OTC_DESK: true,
+    P2P_TRADING: true,
+    INSTANT_SWAP: false,
+    INVESTMENT_PRODUCTS: false,
+  });
 
-  // Confirmation & 2FA Modal State
-  const [toggleModal, setToggleModal] = useState<{
-    feature: any;
-    targetEnabled: boolean;
-  } | null>(null);
+  // Audit Log filters
+  const [historySearch, setHistorySearch] = useState('');
+  const [historySourceFilter, setHistorySourceFilter] = useState<'ALL' | 'MANUAL' | 'SCHEDULED' | 'AUTO_RESTORE' | 'EMERGENCY_KILL_SWITCH'>('ALL');
+
+  // Feature Status / Schedule / Safe Restore Modal
+  const [configModal, setConfigModal] = useState<{ feature: any } | null>(null);
+  const [targetStatus, setTargetStatus] = useState<FeatureStatus>('DISABLED');
   const [reasonInput, setReasonInput] = useState('');
+  const [internalNoteInput, setInternalNoteInput] = useState('');
+  const [incidentRefInput, setIncidentRefInput] = useState('');
+  const [durationMinutes, setDurationMinutes] = useState<string>('');
+  const [scheduledStartAt, setScheduledStartAt] = useState<string>('');
+  const [scheduledEndAt, setScheduledEndAt] = useState<string>('');
+  const [autoEnable, setAutoEnable] = useState(false);
+  const [pendingTxPolicy, setPendingTxPolicy] = useState<PendingTxPolicy>('ALLOW_COMPLETION');
   const [confirmedSensitive, setConfirmedSensitive] = useState(false);
   const [local2FaCode, setLocal2FaCode] = useState(admin2FaCode || '');
   const [submittingToggle, setSubmittingToggle] = useState(false);
 
-  // Add Custom Feature Switch Modal
+  // Safe Restoration Pre-Check State
+  const [precheckLoading, setPrecheckLoading] = useState(false);
+  const [precheckResult, setPrecheckResult] = useState<any | null>(null);
+
+  // Emergency Platform-Wide Kill Switch Modal
+  const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
+  const [emergencyTargetActive, setEmergencyTargetActive] = useState(true);
+  const [selectedEmergencyGroups, setSelectedEmergencyGroups] = useState<string[]>([
+    'DEPOSITS',
+    'WITHDRAWALS',
+    'P2P',
+    'OTC',
+    'TRADING',
+  ]);
+  const [emergencyReason, setEmergencyReason] = useState('');
+  const [emergencyNote, setEmergencyNote] = useState('');
+  const [emergencyIncidentRef, setEmergencyIncidentRef] = useState('');
+  const [emergencyDuration, setEmergencyDuration] = useState('');
+  const [emergencyPolicy, setEmergencyPolicy] = useState<PendingTxPolicy>('ALLOW_COMPLETION');
+  const [emergencyConfirmed, setEmergencyConfirmed] = useState(false);
+  const [submittingEmergency, setSubmittingEmergency] = useState(false);
+
+  // Register Dynamic Custom Feature Modal
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [customKey, setCustomKey] = useState('');
   const [customLabel, setCustomLabel] = useState('');
-  const [customCategory, setCustomCategory] = useState<
-    'CORE_MODULES' | 'PAYMENT_GATEWAYS' | 'CURRENCIES' | 'BLOCKCHAIN_NETWORKS' | 'TRADING_PAIRS' | 'REGIONAL_CONTROLS'
-  >('REGIONAL_CONTROLS');
+  const [customCategory, setCustomCategory] = useState<string>('CORE_MODULES');
+  const [customParentKey, setCustomParentKey] = useState('');
+  const [customRoutes, setCustomRoutes] = useState('');
   const [customDescription, setCustomDescription] = useState('');
-  const [customEnabled, setCustomEnabled] = useState(false);
-  const [customReason, setCustomReason] = useState('Added custom feature control rule');
-
-  // Emergency Playbook Bulk Confirmation Modal
-  const [playbookModal, setPlaybookModal] = useState<{
-    title: string;
-    description: string;
-    featureKeys: string[];
-    targetEnabled: boolean;
-    defaultReason: string;
-  } | null>(null);
-  const [playbookReason, setPlaybookReason] = useState('');
-  const [playbookConfirmed, setPlaybookConfirmed] = useState(false);
+  const [customStatus, setCustomStatus] = useState<FeatureStatus>('ENABLED');
+  const [customReason, setCustomReason] = useState('Registered new dynamic platform module');
 
   useEffect(() => {
     if (admin2FaCode && !local2FaCode) {
@@ -235,1376 +217,1489 @@ export default function AdminFeatureControlTab({
 
   const features: any[] = Array.isArray(data?.features) ? data.features : [];
   const history: any[] = Array.isArray(data?.history) ? data.history : [];
+  const emergency = data?.emergency || { active: false, affectedGroups: [], reason: null };
+  const emergencyGroups = data?.emergencyGroups || {};
   const summary = data?.summary || {
     totalFeatures: features.length,
-    enabledCount: features.filter((f) => f.enabled).length,
-    disabledCount: features.filter((f) => !f.enabled).length,
-    sensitiveCount: features.filter((f) => f.isSensitive).length,
-    disabledFeatures: features.filter((f) => !f.enabled),
+    enabledCount: features.filter((f) => f.effectiveEnabled).length,
+    disabledCount: features.filter((f) => !f.effectiveEnabled).length,
+    maintenanceCount: 0,
+    restrictedCount: 0,
+    suspendedCount: 0,
+    scheduledCount: 0,
+    emergencyActive: Boolean(emergency.active),
   };
 
-  const featureMap = useMemo(() => {
-    const map: Record<string, any> = {};
+  // Children lookup for hierarchical tree view
+  const childrenByParent = useMemo(() => {
+    const map: Record<string, any[]> = {};
     for (const f of features) {
-      if (f?.key) map[f.key] = f;
+      if (f.parentKey) {
+        if (!map[f.parentKey]) map[f.parentKey] = [];
+        map[f.parentKey].push(f);
+      }
     }
     return map;
   }, [features]);
 
-  const resolveFeature = (key: string, defaultLabel: string, defaultCategory: string = 'REGIONAL_CONTROLS') => {
-    return (
-      featureMap[key] || {
-        key,
-        label: defaultLabel,
-        category: defaultCategory,
-        description: `Control switch for ${defaultLabel}`,
-        enabled: true,
-        isSensitive: false,
-      }
-    );
-  };
+  const parentCandidates = useMemo(
+    () => features.filter((f) => f.category === 'CORE_MODULES' || f.category === 'PAYMENT_GATEWAYS'),
+    [features]
+  );
 
   const filteredFeatures = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return features.filter((f) => {
       if (categoryFilter !== 'ALL' && categoryFilter !== 'AUDIT_LOG' && f.category !== categoryFilter) {
         return false;
       }
-      if (statusFilter === 'ENABLED' && !f.enabled) return false;
-      if (statusFilter === 'DISABLED' && f.enabled) return false;
+      if (statusFilter === 'ENABLED' && !f.effectiveEnabled) return false;
+      if (statusFilter === 'OFFLINE' && f.effectiveEnabled) return false;
+      if (statusFilter === 'SCHEDULED' && !f.scheduledEndAt && !f.scheduledStartAt) return false;
       if (statusFilter === 'SENSITIVE' && !f.isSensitive) return false;
-
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
-        if (
-          !String(f.key || '').toLowerCase().includes(q) &&
-          !String(f.label || '').toLowerCase().includes(q) &&
-          !String(f.description || '').toLowerCase().includes(q) &&
-          !String(f.category || '').toLowerCase().includes(q) &&
-          !String(f.reason || '').toLowerCase().includes(q)
-        ) {
-          return false;
-        }
+      if (q) {
+        const hay = `${f.key} ${f.label} ${f.description} ${f.parentKey || ''} ${f.reason || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [features, categoryFilter, statusFilter, search]);
 
   const filteredHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
     return history.filter((h) => {
-      if (historyActionFilter !== 'ALL' && h.action !== historyActionFilter) return false;
-      if (historySearch.trim()) {
-        const q = historySearch.trim().toLowerCase();
-        if (
-          !String(h.featureKey || '').toLowerCase().includes(q) &&
-          !String(h.featureLabel || '').toLowerCase().includes(q) &&
-          !String(h.adminName || '').toLowerCase().includes(q) &&
-          !String(h.adminEmail || '').toLowerCase().includes(q) &&
-          !String(h.reason || '').toLowerCase().includes(q)
-        ) {
-          return false;
-        }
+      if (historySourceFilter !== 'ALL' && h.source !== historySourceFilter) return false;
+      if (q) {
+        const hay = `${h.featureKey} ${h.featureLabel} ${h.adminName} ${h.adminEmail} ${h.reason} ${h.incidentRef || ''} ${h.ipAddress || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [history, historyActionFilter, historySearch]);
+  }, [history, historySearch, historySourceFilter]);
 
-  const historyPagination = usePagination(filteredHistory, 20);
+  const featuresPagination = usePagination(filteredFeatures, 20);
+  const historyPagination = usePagination(filteredHistory, 25);
 
-  const openToggleModal = (feature: any, targetEnabled: boolean) => {
-    setToggleModal({ feature, targetEnabled });
-    setReasonInput('');
-    setConfirmedSensitive(!feature.isSensitive);
-    setLocal2FaCode(admin2FaCode || '');
+  const notifyGlobalFeatureUpdate = () => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('avora-feature-flags-updated'));
+    }
   };
 
-  const handleConfirmToggle = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!toggleModal) return;
-    const { feature, targetEnabled } = toggleModal;
+  const runPrecheck = async (featureKey: string) => {
+    setPrecheckLoading(true);
+    setPrecheckResult(null);
+    try {
+      const res = await api.get(`/admin/feature-controls/${encodeURIComponent(featureKey)}/precheck`);
+      if (res.data?.success) {
+        setPrecheckResult(res.data.data);
+      }
+    } catch {
+      setPrecheckResult(null);
+    } finally {
+      setPrecheckLoading(false);
+    }
+  };
 
+  const openConfigModal = (feature: any, initialTarget?: FeatureStatus) => {
+    const nextStatus: FeatureStatus =
+      initialTarget || (feature.effectiveEnabled ? 'DISABLED' : 'ENABLED');
+    setConfigModal({ feature });
+    setTargetStatus(nextStatus);
+    setReasonInput(
+      nextStatus === 'ENABLED'
+        ? QUICK_ENABLE_REASONS[0]
+        : feature.reason || ''
+    );
+    setInternalNoteInput(feature.internalNote || '');
+    setIncidentRefInput(feature.incidentRef || '');
+    setDurationMinutes('');
+    setScheduledStartAt('');
+    setScheduledEndAt('');
+    setAutoEnable(false);
+    setPendingTxPolicy(feature.pendingTxPolicy || 'ALLOW_COMPLETION');
+    setConfirmedSensitive(false);
+    setPrecheckResult(null);
+
+    if (nextStatus === 'ENABLED' && !feature.effectiveEnabled) {
+      runPrecheck(feature.key);
+    }
+  };
+
+  const handleTargetStatusChange = (next: FeatureStatus) => {
+    setTargetStatus(next);
+    if (next === 'ENABLED' && configModal?.feature && !configModal.feature.effectiveEnabled) {
+      runPrecheck(configModal.feature.key);
+    } else {
+      setPrecheckResult(null);
+    }
+  };
+
+  const handleSubmitFeatureChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!configModal?.feature) return;
     if (reasonInput.trim().length < 3) {
-      onFeedback({
-        text: 'Please enter a reason (min 3 characters) to record in the Admin Audit Log.',
-        type: 'error',
-      });
+      onFeedback({ text: 'Please provide a clear reason (min 3 characters) for the Audit Log.', type: 'error' });
       return;
     }
-
-    if (feature.isSensitive && !confirmedSensitive) {
-      onFeedback({
-        text: 'Please check the confirmation box for this sensitive platform feature.',
-        type: 'error',
-      });
+    if (configModal.feature.isSensitive && !confirmedSensitive) {
+      onFeedback({ text: 'Please check the confirmation box for this sensitive control.', type: 'error' });
       return;
     }
 
     setSubmittingToggle(true);
     try {
-      const code = (local2FaCode || admin2FaCode || '').trim();
+      const headers = local2FaCode.trim() ? { 'x-admin-2fa': local2FaCode.trim() } : {};
       const res = await api.post(
         '/admin/feature-controls/toggle',
         {
-          featureKey: feature.key,
-          enabled: targetEnabled,
+          featureKey: configModal.feature.key,
+          status: targetStatus,
+          enabled: targetStatus === 'ENABLED',
           reason: reasonInput.trim(),
+          internalNote: internalNoteInput.trim() || null,
+          incidentRef: incidentRefInput.trim() || null,
+          durationMinutes: durationMinutes ? Number(durationMinutes) : null,
+          scheduledStartAt: scheduledStartAt || null,
+          scheduledEndAt: scheduledEndAt || null,
+          autoEnable: Boolean(autoEnable || durationMinutes),
+          pendingTxPolicy,
           confirmedSensitive: true,
         },
-        {
-          headers: code ? { 'x-admin-2fa': code } : {},
-        }
+        { headers }
       );
-
-      if (res.data?.success) {
-        onFeedback({
-          text:
-            res.data.message ||
-            `${feature.label} switched ${targetEnabled ? 'ON (ENABLED)' : 'OFF (DISABLED)'}.`,
-          type: 'success',
-        });
-        setToggleModal(null);
-        setReasonInput('');
-        onRefresh();
-      }
+      onFeedback({ text: res.data?.message || 'Feature status updated.', type: 'success' });
+      setConfigModal(null);
+      notifyGlobalFeatureUpdate();
+      onRefresh();
     } catch (err: any) {
-      onFeedback({
-        text: extractErrorMessage(err, 'Failed to toggle feature switch.'),
-        type: 'error',
-      });
+      onFeedback({ text: extractErrorMessage(err, 'Failed to update feature control.'), type: 'error' });
     } finally {
       setSubmittingToggle(false);
     }
   };
 
-  const handleCreateCustomSwitch = async (e: React.FormEvent) => {
+  const handleSubmitEmergencySwitch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customKey.trim() || !customLabel.trim() || customReason.trim().length < 3) {
-      onFeedback({ text: 'Key, Label, and Reason are required.', type: 'error' });
+    if (emergencyReason.trim().length < 3) {
+      onFeedback({ text: 'Provide a clear reason for Emergency Kill Switch action.', type: 'error' });
+      return;
+    }
+    if (emergencyTargetActive && selectedEmergencyGroups.length === 0) {
+      onFeedback({ text: 'Select at least one operational group to suspend.', type: 'error' });
+      return;
+    }
+    if (!emergencyConfirmed) {
+      onFeedback({ text: 'Explicit confirmation is required for Emergency Platform Control.', type: 'error' });
+      return;
+    }
+
+    setSubmittingEmergency(true);
+    try {
+      const headers = local2FaCode.trim() ? { 'x-admin-2fa': local2FaCode.trim() } : {};
+      const res = await api.post(
+        '/admin/feature-controls/emergency',
+        {
+          active: emergencyTargetActive,
+          affectedGroups: emergencyTargetActive ? selectedEmergencyGroups : [],
+          reason: emergencyReason.trim(),
+          internalNote: emergencyNote.trim() || null,
+          incidentRef: emergencyIncidentRef.trim() || null,
+          durationMinutes: emergencyDuration ? Number(emergencyDuration) : null,
+          pendingTxPolicy: emergencyPolicy,
+          confirmedSensitive: true,
+        },
+        { headers }
+      );
+      onFeedback({ text: res.data?.message || 'Emergency Kill Switch updated.', type: 'success' });
+      setEmergencyModalOpen(false);
+      notifyGlobalFeatureUpdate();
+      onRefresh();
+    } catch (err: any) {
+      onFeedback({ text: extractErrorMessage(err, 'Failed to update Emergency Kill Switch.'), type: 'error' });
+    } finally {
+      setSubmittingEmergency(false);
+    }
+  };
+
+  const handleRegisterDynamicFeature = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanKey = customKey.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+    if (!cleanKey || !customLabel.trim()) {
+      onFeedback({ text: 'Feature Key and Display Label are required.', type: 'error' });
       return;
     }
     setSubmittingToggle(true);
     try {
-      const code = (local2FaCode || admin2FaCode || '').trim();
+      const headers = local2FaCode.trim() ? { 'x-admin-2fa': local2FaCode.trim() } : {};
+      const parsedRoutes = customRoutes
+        .split(',')
+        .map((r) => r.trim())
+        .filter((r) => r.startsWith('/'));
       const res = await api.post(
         '/admin/feature-controls/toggle',
         {
-          featureKey: customKey.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
-          enabled: customEnabled,
-          reason: customReason.trim(),
+          featureKey: cleanKey,
+          status: customStatus,
+          enabled: customStatus === 'ENABLED',
+          reason: customReason.trim() || 'Registered dynamic platform feature',
           confirmedSensitive: true,
           customMeta: {
             label: customLabel.trim(),
             category: customCategory,
-            description: customDescription.trim() || `Custom control for ${customLabel.trim()}`,
+            parentKey: customParentKey || null,
+            routes: parsedRoutes,
+            description: customDescription.trim() || 'Dynamically registered platform module.',
             isSensitive: true,
           },
         },
-        {
-          headers: code ? { 'x-admin-2fa': code } : {},
-        }
+        { headers }
       );
-      if (res.data?.success) {
-        onFeedback({ text: `Custom feature switch "${customLabel}" saved and logged.`, type: 'success' });
-        setCustomModalOpen(false);
-        setCustomKey('');
-        setCustomLabel('');
-        setCustomDescription('');
-        onRefresh();
-      }
+      onFeedback({ text: res.data?.message || `Registered ${cleanKey}.`, type: 'success' });
+      setCustomModalOpen(false);
+      setCustomKey('');
+      setCustomLabel('');
+      setCustomParentKey('');
+      setCustomRoutes('');
+      setCustomDescription('');
+      notifyGlobalFeatureUpdate();
+      onRefresh();
     } catch (err: any) {
-      onFeedback({
-        text: extractErrorMessage(err, 'Failed to create custom feature control.'),
-        type: 'error',
-      });
+      onFeedback({ text: extractErrorMessage(err, 'Failed to register dynamic feature.'), type: 'error' });
     } finally {
       setSubmittingToggle(false);
     }
   };
 
-  const handleConfirmPlaybook = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!playbookModal) return;
-    if (playbookReason.trim().length < 3) {
-      onFeedback({ text: 'Please provide an incident reason (min 3 characters).', type: 'error' });
-      return;
-    }
-    if (!playbookConfirmed) {
-      onFeedback({ text: 'Please check the confirmation checkbox to execute this playbook.', type: 'error' });
-      return;
-    }
-
-    setSubmittingToggle(true);
-    try {
-      const code = (local2FaCode || admin2FaCode || '').trim();
-      const res = await api.post(
-        '/admin/feature-controls/bulk-toggle',
-        {
-          featureKeys: playbookModal.featureKeys,
-          enabled: playbookModal.targetEnabled,
-          reason: playbookReason.trim(),
-          confirmedSensitive: true,
-        },
-        { headers: code ? { 'x-admin-2fa': code } : {} }
-      );
-      if (res.data?.success) {
-        onFeedback({
-          text: res.data.message || `${playbookModal.title} executed and logged.`,
-          type: 'success',
-        });
-        setPlaybookModal(null);
-        setPlaybookReason('');
-        setPlaybookConfirmed(false);
-        onRefresh();
-      }
-    } catch (err: any) {
-      onFeedback({
-        text: extractErrorMessage(err, 'Failed to execute emergency playbook.'),
-        type: 'error',
-      });
-    } finally {
-      setSubmittingToggle(false);
-    }
+  const handleExportAuditCsv = () => {
+    const headers = [
+      'Timestamp',
+      'Audit ID',
+      'Admin Name',
+      'Admin Email',
+      'IP Address',
+      'Feature Key',
+      'Feature Label',
+      'Previous Status',
+      'New Status',
+      'Source',
+      'Incident Ref',
+      'Reason',
+      'Scheduled End',
+      'Auto Enable',
+    ];
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = filteredHistory.map((h) => [
+      h.timestamp,
+      h.id,
+      h.adminName,
+      h.adminEmail,
+      h.ipAddress || '',
+      h.featureKey,
+      h.featureLabel,
+      h.previousStatus,
+      h.newStatus,
+      h.source,
+      h.incidentRef || '',
+      h.reason,
+      h.scheduledEndAt || '',
+      h.autoEnable ? 'YES' : 'NO',
+    ]);
+    const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `avora-feature-control-audit-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-br from-[#0e1524] via-[#111927] to-[#0a101a] border border-gray-800 rounded-2xl p-6 shadow-xl">
+      {/* 1. MASTER HEADER & EMERGENCY KILL SWITCH COMMAND BAR */}
+      <div
+        className={`p-6 rounded-3xl border shadow-xl transition-all ${
+          emergency.active
+            ? 'bg-gradient-to-r from-rose-950 via-rose-950/90 to-slate-950 border-rose-500/60'
+            : 'bg-gradient-to-r from-slate-900 via-slate-900 to-slate-950 border-slate-800'
+        }`}
+      >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 shrink-0">
-              <Power className="w-5 h-5" />
-            </span>
-            <div>
-              <h2 className="text-xl font-bold text-white tracking-tight">
-                Central Platform Feature Controls &amp; Emergency Kill-Switches
-              </h2>
-              <p className="text-xs text-gray-400 mt-0.5">
-                Instantly enable or disable any module, payment gateway, currency, blockchain network, or swap pair without taking the platform offline. All actions are audited with Admin identity, timestamp, and reason.
-              </p>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {emergency.active ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider font-mono animate-pulse">
+                  <Siren className="w-3.5 h-3.5" />
+                  EMERGENCY KILL SWITCH ACTIVE
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-black uppercase tracking-wider font-mono">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Master Control Layer • Normal Operations
+                </span>
+              )}
+              <span className="px-2.5 py-1 rounded-full bg-slate-800/90 border border-slate-700 text-slate-300 text-[10px] font-mono font-bold">
+                Dynamic Hierarchy + Backend Enforcement + Immutable Audit
+              </span>
             </div>
+            <h2 className="text-xl font-black text-white flex items-center gap-2">
+              <Power className="w-5 h-5 text-rose-400" />
+              <span>Master Feature Control Center &amp; Emergency Kill Switch</span>
+            </h2>
+            <p className="text-xs text-slate-300 max-w-3xl">
+              Single centralized control plane governing OTC, P2P, Trading, Deposits, Withdrawals, Payment Rails (UPI/Card/Crypto), FD, Startup Investments, Dealflow, Wallet Services, and dynamic future modules. Disabling any parent module immediately hides frontend UI, blocks direct URLs, enforces backend API guards, and logs immutable audit trails.
+            </p>
+            {emergency.active && (
+              <div className="pt-1 text-xs text-rose-200 space-y-0.5">
+                <div>
+                  <strong>Suspended Groups:</strong>{' '}
+                  <span className="font-mono">{(emergency.affectedGroups || []).join(', ')}</span>
+                </div>
+                {emergency.reason && (
+                  <div>
+                    <strong>Incident Reason:</strong> {emergency.reason}
+                    {emergency.incidentRef ? ` (Ref: ${emergency.incidentRef})` : ''}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-2 bg-[#090e17] border border-gray-700/80 rounded-xl px-3 py-1.5">
-              <Lock className="w-3.5 h-3.5 text-amber-400" />
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                placeholder="Admin 2FA Code"
-                value={local2FaCode}
-                onChange={(e) => setLocal2FaCode(e.target.value)}
-                className="w-32 bg-transparent text-xs text-white placeholder-gray-500 focus:outline-none font-mono"
-              />
-            </div>
-
-            <button
-              onClick={() => setCustomModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 rounded-xl text-xs font-bold transition-all cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add Custom Switch
-            </button>
-
-            <button
-              onClick={onRefresh}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#162031] hover:bg-[#1e2c42] text-gray-200 border border-gray-700 rounded-xl text-xs font-semibold transition-all cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh Controls
-            </button>
-          </div>
-        </div>
-
-        {/* Category Navigation Pills */}
-        <div className="flex flex-wrap gap-2 mt-5 pt-4 border-t border-gray-800/80">
-          {[
-            { id: 'ALL', label: `All Controls (${features.length})` },
-            {
-              id: 'CORE_MODULES',
-              label: `Core Modules (${features.filter((f) => f.category === 'CORE_MODULES').length})`,
-            },
-            {
-              id: 'PAYMENT_GATEWAYS',
-              label: `Payment Gateways (${features.filter((f) => f.category === 'PAYMENT_GATEWAYS').length})`,
-            },
-            {
-              id: 'CURRENCIES',
-              label: `Currencies (${features.filter((f) => f.category === 'CURRENCIES').length})`,
-            },
-            {
-              id: 'BLOCKCHAIN_NETWORKS',
-              label: `Blockchain Networks (${features.filter((f) => f.category === 'BLOCKCHAIN_NETWORKS').length})`,
-            },
-            {
-              id: 'TRADING_PAIRS',
-              label: `Trading Pairs (${features.filter((f) => f.category === 'TRADING_PAIRS').length})`,
-            },
-            {
-              id: 'REGIONAL_CONTROLS',
-              label: `Country & Regional Desk (${features.filter((f) => f.category === 'REGIONAL_CONTROLS').length})`,
-            },
-            {
-              id: 'AUDIT_LOG',
-              label: `Feature Audit Log (${history.length})`,
-            },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setCategoryFilter(tab.id as CategoryFilter)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                categoryFilter === tab.id
-                  ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/25'
-                  : 'bg-[#090e17] text-gray-400 border border-gray-800 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Summary KPI Cards */}
-      <div className="bg-[#0e1520] border border-gray-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-            <ShieldAlert className="w-3.5 h-3.5" />
-            1-Click Emergency Incident Response Playbooks (2FA &amp; Audit Protected)
-          </span>
-          <p className="text-xs text-gray-400 mt-0.5">
-            Isolate outbound fund movements, trading engines, or on-chain rails during an investigation while keeping the rest of the platform running.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              const modal = {
-                title: 'Freeze All Outbound Funds',
-                description:
-                  'Immediately pauses Client Withdrawals, Internal Account/QR Transfers, and Global Remittance while keeping deposits and portfolio viewing online.',
-                featureKeys: ['WITHDRAWALS', 'INTERNAL_P2P_TRANSFER', 'REMITTANCE'],
-                targetEnabled: false,
-                defaultReason: 'Emergency outbound fund protection during security/ledger investigation',
-              };
-              setPlaybookModal(modal);
-              setPlaybookReason(modal.defaultReason);
-              setPlaybookConfirmed(false);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold transition-all cursor-pointer"
-          >
-            Freeze Outbound Funds
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const modal = {
-                title: 'Pause All Swap & Trading Engines',
-                description:
-                  'Immediately pauses Instant Currency Swaps, P2P Marketplace, Institutional OTC Desk, and Buy Crypto On-Ramp during price feed or liquidity incidents.',
-                featureKeys: ['INSTANT_SWAP', 'P2P_TRADING', 'OTC_DESK', 'BUY_CRYPTO_ONRAMP'],
-                targetEnabled: false,
-                defaultReason: 'Emergency liquidity & price feed volatility protection',
-              };
-              setPlaybookModal(modal);
-              setPlaybookReason(modal.defaultReason);
-              setPlaybookConfirmed(false);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-bold transition-all cursor-pointer"
-          >
-            Pause Swap &amp; Trading
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const modal = {
-                title: 'Pause All On-Chain Crypto Rails',
-                description:
-                  'Immediately pauses On-Chain Crypto Deposits/Withdrawals across TRC-20, ERC-20, BEP-20, Bitcoin Native, Solana, and Polygon networks.',
-                featureKeys: [
-                  'GATEWAY_CRYPTO_ONCHAIN',
-                  'NETWORK_TRC20',
-                  'NETWORK_ERC20',
-                  'NETWORK_BEP20',
-                  'NETWORK_BTC_NATIVE',
-                  'NETWORK_SOLANA',
-                  'NETWORK_POLYGON',
-                ],
-                targetEnabled: false,
-                defaultReason: 'Blockchain network / custody node maintenance',
-              };
-              setPlaybookModal(modal);
-              setPlaybookReason(modal.defaultReason);
-              setPlaybookConfirmed(false);
-            }}
-            className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-bold transition-all cursor-pointer"
-          >
-            Pause On-Chain Rails
-          </button>
-
-          {summary.disabledCount > 0 && (
             <button
               type="button"
               onClick={() => {
-                const disabledKeys = (summary.disabledFeatures || []).map((f: any) => f.key);
-                const modal = {
-                  title: `Restore All Paused Features (${disabledKeys.length})`,
-                  description: `Re-enables all ${disabledKeys.length} currently disabled feature(s) back to normal live operations.`,
-                  featureKeys: disabledKeys,
-                  targetEnabled: true,
-                  defaultReason: 'Incident investigation complete — all systems verified stable',
-                };
-                setPlaybookModal(modal);
-                setPlaybookReason(modal.defaultReason);
-                setPlaybookConfirmed(false);
+                setEmergencyTargetActive(!emergency.active);
+                setSelectedEmergencyGroups(
+                  emergency.active && emergency.affectedGroups?.length
+                    ? emergency.affectedGroups
+                    : ['DEPOSITS', 'WITHDRAWALS', 'P2P', 'OTC', 'TRADING']
+                );
+                setEmergencyReason(
+                  emergency.active
+                    ? 'Security incident resolved and verified — deactivating Emergency Kill Switch'
+                    : ''
+                );
+                setEmergencyNote('');
+                setEmergencyIncidentRef(emergency.incidentRef || '');
+                setEmergencyDuration('');
+                setEmergencyPolicy(emergency.pendingTxPolicy || 'ALLOW_COMPLETION');
+                setEmergencyConfirmed(false);
+                setEmergencyModalOpen(true);
               }}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold transition-all cursor-pointer shadow-lg shadow-emerald-500/20"
+              className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer transition-all shadow-lg ${
+                emergency.active
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30'
+                  : 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-600/30'
+              }`}
             >
-              Restore All Online ({summary.disabledCount})
+              <Siren className="w-4 h-4" />
+              <span>{emergency.active ? 'Deactivate Emergency Mode' : 'Emergency Kill Switch'}</span>
             </button>
-          )}
+
+            <button
+              type="button"
+              onClick={() => setCustomModalOpen(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Register Module</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <button
-          type="button"
-          onClick={() => setStatusFilter('ALL')}
-          className={`bg-[#0e1520] border rounded-2xl p-4 text-left transition-all cursor-pointer ${
-            statusFilter === 'ALL' ? 'border-gray-600' : 'border-gray-800 hover:border-gray-700'
-          }`}
-        >
-          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-            Total Managed Features
-          </p>
-          <p className="text-2xl font-bold text-white font-mono mt-1">{summary.totalFeatures}</p>
-          <p className="text-[11px] text-gray-500 mt-1">
-            Modules, gateways, currencies, networks &amp; swap pairs (click for all)
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === 'ENABLED' ? 'ALL' : 'ENABLED')}
-          className={`bg-[#0e1520] border rounded-2xl p-4 text-left transition-all cursor-pointer ${
-            statusFilter === 'ENABLED' ? 'border-emerald-400 bg-emerald-950/15' : 'border-emerald-500/30 hover:border-emerald-400'
-          }`}
-        >
-          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-            Features Active (ON)
-          </p>
-          <p className="text-2xl font-bold text-emerald-400 font-mono mt-1">{summary.enabledCount}</p>
-          <p className="text-[11px] text-gray-500 mt-1">Operating normally in production (click to filter)</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(statusFilter === 'DISABLED' ? 'ALL' : 'DISABLED')}
-          className={`cursor-pointer bg-[#0e1520] border rounded-2xl p-4 text-left transition-all ${
-            statusFilter === 'DISABLED' || summary.disabledCount > 0
-              ? 'border-rose-500/60 bg-rose-950/15 hover:border-rose-400'
-              : 'border-gray-800 hover:border-gray-700'
-          }`}
-        >
-          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-400">
-            Features Paused / Disabled (OFF)
-          </p>
-          <p className="text-2xl font-bold text-rose-400 font-mono mt-1">{summary.disabledCount}</p>
-          <p className="text-[11px] text-gray-400 mt-1">
-            {summary.disabledCount > 0 ? 'Click to filter paused features' : 'Zero active kill-switches'}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setStatusFilter('ALL');
-            setCategoryFilter('ALL');
-          }}
-          className="bg-[#0e1520] border border-amber-500/30 hover:border-amber-400 rounded-2xl p-4 text-left transition-all cursor-pointer"
-        >
-          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-            2FA &amp; Confirmation Protected
-          </p>
-          <p className="text-2xl font-bold text-amber-400 font-mono mt-1">{summary.sensitiveCount}</p>
-          <p className="text-[11px] text-gray-500 mt-1">
-            High-impact financial &amp; settlement switches (click to inspect)
-          </p>
-        </button>
+      {/* 2. LIVE KPI SUMMARY STRIP */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 font-mono">Total Switches</p>
+          <p className="text-2xl font-black text-white font-mono mt-1">{summary.totalFeatures}</p>
+        </div>
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 font-mono">Enabled</p>
+          <p className="text-2xl font-black text-emerald-300 font-mono mt-1">{summary.enabledCount}</p>
+        </div>
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-rose-400 font-mono">Offline / Paused</p>
+          <p className="text-2xl font-black text-rose-300 font-mono mt-1">{summary.disabledCount}</p>
+        </div>
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400 font-mono">Maintenance</p>
+          <p className="text-2xl font-black text-amber-300 font-mono mt-1">{summary.maintenanceCount ?? 0}</p>
+        </div>
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-sky-400 font-mono">Scheduled</p>
+          <p className="text-2xl font-black text-sky-300 font-mono mt-1">{summary.scheduledCount ?? 0}</p>
+        </div>
+        <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 font-mono">Audit Entries</p>
+          <p className="text-2xl font-black text-indigo-300 font-mono mt-1">{history.length}</p>
+        </div>
       </div>
 
-      {/* Active Disabled Features Alert Banner */}
-      {Array.isArray(summary.disabledFeatures) && summary.disabledFeatures.length > 0 && (
-        <div className="bg-rose-500/10 border border-rose-500/40 rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-rose-300 font-bold text-xs uppercase tracking-wider">
-              <AlertTriangle className="w-4 h-4 text-rose-400" />
-              <span>Currently Disabled Platform Features ({summary.disabledFeatures.length})</span>
-            </div>
-            <span className="text-[11px] text-rose-200/80">
-              Other platform modules remain 100% online
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {summary.disabledFeatures.map((df: any) => (
-              <div
-                key={df.key}
-                className="bg-[#090e17]/90 border border-rose-500/30 rounded-xl p-3 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-mono font-bold">
-                      OFF
-                    </span>
-                    <p className="text-xs font-bold text-white truncate">{df.label}</p>
-                  </div>
-                  <p className="text-[11px] text-rose-200/90 mt-1 truncate">
-                    Reason: {df.reason || 'Paused by Admin'}
-                  </p>
-                  {df.updatedByAdminName && (
-                    <p className="text-[10px] text-gray-400 mt-0.5">
-                      By {df.updatedByAdminName} ({df.updatedByAdminEmail}) •{' '}
-                      {df.updatedAt ? new Date(df.updatedAt).toLocaleString() : ''}
-                    </p>
-                  )}
-                </div>
-                <button
-                  onClick={() => openToggleModal(df, true)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-[11px] shrink-0 cursor-pointer transition-all"
-                >
-                  Turn ON
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* 3. CATEGORY NAVIGATION PILLS */}
+      <div className="flex flex-wrap items-center gap-2 p-2 rounded-2xl bg-slate-900 border border-slate-800">
+        {(
+          [
+            { id: 'CORE_MODULES', label: 'Core Modules & Hierarchy', icon: Layers },
+            { id: 'SUB_FEATURES', label: 'Sub-Features', icon: GitBranch },
+            { id: 'PAYMENT_GATEWAYS', label: 'Payment Rails (UPI/Card/Crypto)', icon: CreditCard },
+            { id: 'CURRENCIES', label: 'Currencies', icon: Coins },
+            { id: 'BLOCKCHAIN_NETWORKS', label: 'Networks', icon: Cpu },
+            { id: 'TRADING_PAIRS', label: 'Trading Pairs', icon: ArrowLeftRight },
+            { id: 'REGIONAL_CONTROLS', label: 'Regional Controls', icon: Globe },
+            { id: 'ALL', label: 'All Switches', icon: Power },
+            { id: 'AUDIT_LOG', label: `Immutable Audit Log (${history.length})`, icon: FileText },
+          ] as Array<{ id: CategoryFilter; label: string; icon: any }>
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = categoryFilter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setCategoryFilter(tab.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                active
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
 
-      {/* Dedicated Regional Compliance & Currency Control Matrix */}
-      {(categoryFilter === 'ALL' || categoryFilter === 'REGIONAL_CONTROLS') && (
-        <div className="bg-[#0e1520] border border-indigo-500/30 rounded-2xl p-5 space-y-4 shadow-xl shadow-indigo-950/20">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-gray-800">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 flex items-center justify-center">
-                  <Globe className="w-4 h-4" />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    Regional Compliance &amp; Currency Control Desk
-                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-mono">
-                      P2P &amp; Purchasing
-                    </span>
-                  </h3>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Enable, disable, or hide specific jurisdictions and fiat currencies for P2P marketplace trading and Buy Crypto on-ramps in real time.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Regional Protection Buttons */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const modal = {
-                    title: 'Pause India (INR) P2P Trading & Purchasing',
-                    description:
-                      'Immediately hides and restricts INR P2P market listings, order creation, and Buy Crypto on-ramp in compliance with Indian regulatory directives.',
-                    featureKeys: ['P2P_CURRENCY_INR', 'BUY_CRYPTO_CURRENCY_INR', 'COUNTRY_IN'],
-                    targetEnabled: false,
-                    defaultReason: 'Regulatory compliance & local payment rail protection (India/INR)',
-                  };
-                  setPlaybookModal(modal);
-                  setPlaybookReason(modal.defaultReason);
-                  setPlaybookConfirmed(false);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
-              >
-                <span>🇮🇳</span>
-                <span>Pause INR Region</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const modal = {
-                    title: 'Enable India (INR) P2P Trading & Purchasing',
-                    description:
-                      'Restores INR P2P marketplace trading, express rails, and Buy Crypto on-ramp for Indian users.',
-                    featureKeys: ['P2P_CURRENCY_INR', 'BUY_CRYPTO_CURRENCY_INR', 'COUNTRY_IN', 'CURRENCY_INR'],
-                    targetEnabled: true,
-                    defaultReason: 'Verification complete — restoring normal INR operations',
-                  };
-                  setPlaybookModal(modal);
-                  setPlaybookReason(modal.defaultReason);
-                  setPlaybookConfirmed(false);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
-              >
-                <span>🇮🇳</span>
-                <span>Restore INR Region</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Matrix Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-gray-300">
-              <thead>
-                <tr className="border-b border-gray-800 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                  <th className="py-2.5 px-3">Jurisdiction &amp; Currency</th>
-                  <th className="py-2.5 px-3">Local Payment Rails</th>
-                  <th className="py-2.5 px-3 text-center">P2P Marketplace</th>
-                  <th className="py-2.5 px-3 text-center">Buy Crypto On-Ramp</th>
-                  <th className="py-2.5 px-3 text-center">Country Allowed</th>
-                  <th className="py-2.5 px-3 text-center">Master Currency</th>
-                  <th className="py-2.5 px-3 text-right">Quick Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-800/60 font-medium">
-                {REGIONAL_CORRIDORS.map((corridor) => {
-                  const p2pFeat = resolveFeature(corridor.p2pKey, `P2P Trading: ${corridor.currency}`);
-                  const buyFeat = resolveFeature(corridor.buyKey, `Buy Crypto: ${corridor.currency}`);
-                  const countryFeat = resolveFeature(corridor.countryKey, `Jurisdiction: ${corridor.country} (${corridor.code})`);
-                  const curFeat = resolveFeature(corridor.curKey, `${corridor.currency} Currency Asset`, 'CURRENCIES');
-
-                  const isP2pOn = p2pFeat.enabled;
-                  const isBuyOn = buyFeat.enabled;
-                  const isCountryOn = countryFeat.enabled;
-                  const isCurOn = curFeat.enabled;
-
-                  const allActive = isP2pOn && isBuyOn && isCountryOn && isCurOn;
-
-                  return (
-                    <tr key={corridor.code} className="hover:bg-slate-900/40 transition-colors">
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-xl leading-none">{corridor.flag}</span>
-                          <div>
-                            <p className="font-bold text-white text-xs flex items-center gap-1.5">
-                              {corridor.country}
-                              <span className="font-mono text-[10px] text-gray-400">({corridor.code})</span>
-                            </p>
-                            <p className="text-[11px] font-mono text-emerald-400 font-bold">
-                              {corridor.currency} &bull; <span className="text-gray-400 font-normal">{corridor.currencyName}</span>
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-3">
-                        <p className="text-[11px] text-gray-400 max-w-xs truncate" title={corridor.rails}>
-                          {corridor.rails}
-                        </p>
-                      </td>
-
-                      {/* P2P Switch */}
-                      <td className="py-3 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => openToggleModal(p2pFeat, !isP2pOn)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer border ${
-                            isP2pOn
-                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-500/40'
-                              : 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-emerald-500/20 hover:text-emerald-300 hover:border-emerald-500/40'
-                          }`}
-                          title={`Click to ${isP2pOn ? 'DISABLE / HIDE' : 'ENABLE'} P2P in ${corridor.currency}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${isP2pOn ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'}`} />
-                          {isP2pOn ? 'P2P Active' : 'P2P Hidden'}
-                        </button>
-                      </td>
-
-                      {/* Buy Crypto Switch */}
-                      <td className="py-3 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => openToggleModal(buyFeat, !isBuyOn)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer border ${
-                            isBuyOn
-                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-500/40'
-                              : 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-emerald-500/20 hover:text-emerald-300 hover:border-emerald-500/40'
-                          }`}
-                          title={`Click to ${isBuyOn ? 'DISABLE / HIDE' : 'ENABLE'} Buy Crypto in ${corridor.currency}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${isBuyOn ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'}`} />
-                          {isBuyOn ? 'Buy Active' : 'Buy Hidden'}
-                        </button>
-                      </td>
-
-                      {/* Country Jurisdiction Switch */}
-                      <td className="py-3 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => openToggleModal(countryFeat, !isCountryOn)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer border ${
-                            isCountryOn
-                              ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-500/40'
-                              : 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-indigo-500/20 hover:text-indigo-300 hover:border-indigo-500/40'
-                          }`}
-                          title={`Click to ${isCountryOn ? 'RESTRICT' : 'ALLOW'} jurisdiction ${corridor.country}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${isCountryOn ? 'bg-indigo-400' : 'bg-rose-400'}`} />
-                          {isCountryOn ? 'Allowed' : 'Restricted'}
-                        </button>
-                      </td>
-
-                      {/* Master Currency Switch */}
-                      <td className="py-3 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => openToggleModal(curFeat, !isCurOn)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition-all cursor-pointer border ${
-                            isCurOn
-                              ? 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-rose-500/20 hover:text-rose-300 hover:border-rose-500/40'
-                              : 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-slate-800 hover:text-slate-300 hover:border-slate-700'
-                          }`}
-                          title={`Click to ${isCurOn ? 'PAUSE' : 'ACTIVATE'} ${corridor.currency} master currency`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${isCurOn ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-                          {isCurOn ? 'Online' : 'Paused'}
-                        </button>
-                      </td>
-
-                      {/* Quick Region Action */}
-                      <td className="py-3 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const keysToToggle = [corridor.p2pKey, corridor.buyKey, corridor.countryKey];
-                            const modal = {
-                              title: `${allActive ? 'Pause' : 'Enable'} All ${corridor.country} (${corridor.currency}) Controls`,
-                              description: `${allActive ? 'Immediately pause and hide' : 'Immediately enable'} P2P trading, Buy Crypto on-ramps, and regional jurisdiction access for ${corridor.country} (${corridor.currency}).`,
-                              featureKeys: keysToToggle,
-                              targetEnabled: !allActive,
-                              defaultReason: allActive
-                                ? `Regulatory & compliance restriction for ${corridor.country} (${corridor.currency})`
-                                : `Restoring full live regional operations for ${corridor.country} (${corridor.currency})`,
-                            };
-                            setPlaybookModal(modal);
-                            setPlaybookReason(modal.defaultReason);
-                            setPlaybookConfirmed(false);
-                          }}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
-                            allActive
-                              ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                              : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40'
-                          }`}
-                        >
-                          {allActive ? `Pause ${corridor.currency}` : `Enable ${corridor.currency}`}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Search & Filter Bar for Feature Grid */}
-      {categoryFilter !== 'AUDIT_LOG' && (
-        <div className="bg-[#0e1520] border border-gray-800 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search feature name, key (e.g. INSTANT_SWAP, TRC20, BTC, RAZORPAY, P2P)..."
-              className="w-full bg-[#080d14] border border-gray-700 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-rose-500"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {(['ALL', 'ENABLED', 'DISABLED', 'SENSITIVE'] as const).map((st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                  statusFilter === st
-                    ? 'bg-rose-500/20 border-rose-500 text-rose-300'
-                    : 'bg-[#080d14] border-gray-800 text-gray-400 hover:text-white'
-                }`}
-              >
-                {st === 'ALL'
-                  ? 'All States'
-                  : st === 'ENABLED'
-                  ? 'Enabled (ON)'
-                  : st === 'DISABLED'
-                  ? 'Disabled (OFF)'
-                  : '2FA Sensitive'}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Feature Control Cards Grid */}
-      {categoryFilter !== 'AUDIT_LOG' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filteredFeatures.length === 0 ? (
-            <div className="col-span-full bg-[#0e1520] border border-gray-800 rounded-2xl p-12 text-center text-gray-400 text-xs">
-              No platform feature controls match your search filter.
-            </div>
-          ) : (
-            filteredFeatures.map((feat) => {
-              const meta = CATEGORY_META[feat.category] || CATEGORY_META.CORE_MODULES;
-              const Icon = meta.icon;
-              return (
-                <div
-                  key={feat.key}
-                  className={`rounded-2xl p-5 border transition-all flex flex-col justify-between gap-4 ${
-                    feat.enabled
-                      ? 'bg-[#0e1520] border-gray-800 hover:border-gray-700'
-                      : 'bg-rose-950/15 border-rose-500/50 shadow-lg shadow-rose-950/20'
-                  }`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${meta.badgeClass}`}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </span>
-                        <div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <h3 className="text-sm font-bold text-white">{feat.label}</h3>
-                            {feat.isSensitive && (
-                              <span
-                                title="Sensitive feature: requires confirmation & Admin 2FA"
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold"
-                              >
-                                <Lock className="w-2.5 h-2.5" />
-                                2FA
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[10px] font-mono text-gray-500">{feat.key}</p>
-                        </div>
-                      </div>
-
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
-                          feat.enabled
-                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                            : 'bg-rose-500/20 text-rose-400 border border-rose-500/40 animate-pulse'
-                        }`}
-                      >
-                        {feat.enabled ? 'ONLINE (ON)' : 'PAUSED (OFF)'}
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-gray-400 leading-relaxed">{feat.description}</p>
-
-                    {feat.updatedAt && (
-                      <div
-                        className={`p-2.5 rounded-xl border text-[11px] space-y-0.5 ${
-                          feat.enabled
-                            ? 'bg-[#090e17] border-gray-800/80 text-gray-400'
-                            : 'bg-rose-950/30 border-rose-500/30 text-rose-200'
-                        }`}
-                      >
-                        <p className="font-semibold truncate">
-                          Reason: <span className="text-white">{feat.reason || 'Updated by Admin'}</span>
-                        </p>
-                        <p className="text-[10px] text-gray-400">
-                          By {feat.updatedByAdminName || 'Admin'} ({feat.updatedByAdminEmail || 'ADMIN'}) •{' '}
-                          {new Date(feat.updatedAt).toLocaleString()}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="pt-3 border-t border-gray-800/80 flex items-center justify-between gap-2">
-                    <span className={`text-[10px] px-2 py-0.5 rounded border font-semibold ${meta.badgeClass}`}>
-                      {meta.label}
-                    </span>
-
-                    {feat.enabled ? (
-                      <button
-                        type="button"
-                        onClick={() => openToggleModal(feat, false)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 text-xs font-bold transition-all cursor-pointer"
-                      >
-                        <Power className="w-3.5 h-3.5" />
-                        Turn OFF
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => openToggleModal(feat, true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold transition-all cursor-pointer shadow-lg shadow-emerald-500/20"
-                      >
-                        <Power className="w-3.5 h-3.5" />
-                        Turn ON
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-
-      {/* Feature Control Audit Log Section */}
-      <div className="bg-[#0e1520] border border-gray-800 rounded-2xl overflow-hidden">
-        <div className="p-5 border-b border-gray-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <FileText className="w-4 h-4 text-rose-400" />
-              <span>Feature Control Audit Log ({filteredHistory.length})</span>
-            </h3>
-            <p className="text-xs text-gray-400">
-              Complete immutable record of every feature enabled or disabled, with Admin name, date/time, and incident reason
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+      {/* 4A. FEATURE CONTROLS GRID / HIERARCHICAL LIST */}
+      {categoryFilter !== 'AUDIT_LOG' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3 p-4 rounded-2xl bg-slate-900 border border-slate-800">
+            <div className="relative flex-1 min-w-[240px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                value={historySearch}
-                onChange={(e) => setHistorySearch(e.target.value)}
-                placeholder="Search admin, feature, reason..."
-                className="bg-[#080d14] border border-gray-700 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-rose-500"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search feature key, module name, parent key, or reason..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
             </div>
 
-            {(['ALL', 'DISABLED', 'ENABLED'] as const).map((act) => (
-              <button
-                key={act}
-                onClick={() => setHistoryActionFilter(act)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
-                  historyActionFilter === act
-                    ? 'bg-rose-500/20 border-rose-500 text-rose-300'
-                    : 'bg-[#080d14] border-gray-800 text-gray-400 hover:text-white'
-                }`}
-              >
-                {act}
-              </button>
-            ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'ALL', label: 'All' },
+                  { id: 'ENABLED', label: 'Enabled' },
+                  { id: 'OFFLINE', label: 'Offline / Suspended' },
+                  { id: 'SCHEDULED', label: 'Scheduled' },
+                  { id: 'SENSITIVE', label: 'Sensitive (2FA)' },
+                ] as const
+              ).map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setStatusFilter(st.id)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition-colors ${
+                    statusFilter === st.id
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-slate-950 text-slate-300 border border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#090e17] text-[10px] font-bold uppercase tracking-wider text-gray-400 border-b border-gray-800">
-                <th className="py-3 px-4">Date &amp; Time</th>
-                <th className="py-3 px-4">Administrator</th>
-                <th className="py-3 px-4">Feature &amp; Category</th>
-                <th className="py-3 px-4">Action</th>
-                <th className="py-3 px-4">Recorded Reason / Incident Note</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-800/70 text-xs">
-              {historyPagination.pagedItems.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-10 text-center text-gray-500">
-                    No feature toggle audit logs recorded yet.
-                  </td>
-                </tr>
-              ) : (
-                historyPagination.pagedItems.map((h) => (
-                  <tr key={h.id} className="hover:bg-[#131d2c]/60 transition-colors">
-                    <td className="py-3.5 px-4 font-mono text-gray-300 whitespace-nowrap">
-                      {new Date(h.timestamp).toLocaleString()}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <p className="font-bold text-white">{h.adminName}</p>
-                      <p className="text-[11px] text-gray-400 font-mono">{h.adminEmail}</p>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <p className="font-bold text-white">{h.featureLabel}</p>
-                      <p className="text-[10px] font-mono text-gray-400">
-                        {h.featureKey} • {h.category}
-                      </p>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black ${
-                          h.action === 'ENABLED'
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                        }`}
-                      >
-                        {h.action === 'ENABLED' ? 'TURNED ON' : 'TURNED OFF'}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-gray-200">{h.reason}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+          <div className="space-y-3">
+            {featuresPagination.pagedItems.length === 0 ? (
+              <div className="p-10 rounded-3xl bg-slate-900 border border-slate-800 text-center text-xs text-slate-400">
+                No feature switches match your filters.
+              </div>
+            ) : (
+              featuresPagination.pagedItems.map((feat) => {
+                const effStatus: FeatureStatus = feat.effectiveStatus || (feat.enabled ? 'ENABLED' : 'DISABLED');
+                const meta = STATUS_META[effStatus] || STATUS_META.DISABLED;
+                const catMeta = CATEGORY_META[feat.category] || CATEGORY_META.CORE_MODULES;
+                const childItems = childrenByParent[feat.key] || [];
+                const isExpanded = Boolean(expandedParents[feat.key]);
 
-        <div className="p-4 border-t border-gray-800">
+                return (
+                  <div
+                    key={feat.key}
+                    className={`p-4 sm:p-5 rounded-2xl border transition-all ${
+                      feat.effectiveEnabled
+                        ? 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                        : 'bg-rose-950/20 border-rose-500/35'
+                    }`}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-lg border text-[10px] font-black font-mono uppercase ${meta.badgeClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-sky-300 font-bold">
+                            {feat.key}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold ${catMeta.badgeClass}`}
+                          >
+                            {catMeta.label}
+                          </span>
+                          {feat.isSensitive && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-black uppercase">
+                              <Lock className="w-2.5 h-2.5" />
+                              Sensitive / 2FA
+                            </span>
+                          )}
+                          {feat.parentKey && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-mono">
+                              <GitBranch className="w-3 h-3 text-sky-400" />
+                              Parent: {feat.parentKey}
+                            </span>
+                          )}
+                          {feat.inheritedFromParent && (
+                            <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/40 text-[10px] font-bold">
+                              Auto-Disabled via {feat.inheritedFromParent}
+                            </span>
+                          )}
+                          {feat.blockedByEmergency && (
+                            <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black uppercase">
+                              Emergency Suspended
+                            </span>
+                          )}
+                        </div>
+
+                        <h3 className="text-sm font-black text-white">{feat.label}</h3>
+                        <p className="text-xs text-slate-400 leading-relaxed">{feat.description}</p>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-[11px] text-slate-400">
+                          {feat.reason && (
+                            <span className="text-amber-300">
+                              <strong>Reason:</strong> {feat.reason}
+                            </span>
+                          )}
+                          {feat.scheduledEndAt && (
+                            <span className="inline-flex items-center gap-1 text-sky-300 font-mono">
+                              <Clock className="w-3 h-3" />
+                              {feat.autoEnable ? 'Auto-enables' : 'Ends'}: {new Date(feat.scheduledEndAt).toLocaleString()}
+                            </span>
+                          )}
+                          {feat.pendingTxPolicy && (
+                            <span className="font-mono text-[10px] text-slate-500">
+                              Pending TX Policy: <strong className="text-slate-300">{feat.pendingTxPolicy}</strong>
+                            </span>
+                          )}
+                          {feat.updatedAt && (
+                            <span className="text-[10px] text-slate-500">
+                              Updated {new Date(feat.updatedAt).toLocaleString()}
+                              {feat.updatedByAdminName ? ` by ${feat.updatedByAdminName}` : ''}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {childItems.length > 0 && categoryFilter !== 'SUB_FEATURES' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedParents((prev) => ({ ...prev, [feat.key]: !prev[feat.key] }))
+                            }
+                            className="px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                            <span>{childItems.length} Sub-Features</span>
+                          </button>
+                        )}
+
+                        {feat.effectiveEnabled ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openConfigModal(feat, 'MAINTENANCE')}
+                              className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Wrench className="w-3.5 h-3.5" />
+                              <span>Maintenance</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openConfigModal(feat, 'DISABLED')}
+                              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm"
+                            >
+                              <Power className="w-3.5 h-3.5" />
+                              <span>Disable</span>
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openConfigModal(feat, feat.status)}
+                              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                            >
+                              Schedule / Status
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openConfigModal(feat, 'ENABLED')}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-sm"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Safe Restore</span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Expanded Hierarchical Child Sub-Features */}
+                    {isExpanded && childItems.length > 0 && categoryFilter !== 'SUB_FEATURES' && (
+                      <div className="mt-4 pt-3 border-t border-slate-800 pl-4 space-y-2">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-slate-400 font-mono flex items-center gap-1.5">
+                          <GitBranch className="w-3 h-3 text-sky-400" />
+                          <span>Dependent Sub-Features under {feat.label}</span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          {childItems.map((child) => {
+                            const cStatus: FeatureStatus =
+                              child.effectiveStatus || (child.enabled ? 'ENABLED' : 'DISABLED');
+                            const cMeta = STATUS_META[cStatus] || STATUS_META.DISABLED;
+                            return (
+                              <div
+                                key={child.key}
+                                className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                                  child.effectiveEnabled
+                                    ? 'bg-slate-950/80 border-slate-800'
+                                    : 'bg-rose-950/25 border-rose-500/35'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded border text-[9px] font-black font-mono uppercase ${cMeta.badgeClass}`}
+                                    >
+                                      {cMeta.label}
+                                    </span>
+                                    <span className="font-mono text-[10px] text-sky-300">{child.key}</span>
+                                  </div>
+                                  <p className="text-xs font-bold text-white truncate mt-1">{child.label}</p>
+                                  <p className="text-[10px] text-slate-400 truncate">{child.description}</p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openConfigModal(child, child.effectiveEnabled ? 'DISABLED' : 'ENABLED')
+                                  }
+                                  className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black shrink-0 cursor-pointer ${
+                                    child.effectiveEnabled
+                                      ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/35'
+                                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                  }`}
+                                >
+                                  {child.effectiveEnabled ? 'Control' : 'Restore'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
           <PaginationControls
-            currentPage={historyPagination.page}
-            onPageChange={historyPagination.setPage}
-            totalItems={filteredHistory.length}
-            pageSize={historyPagination.pageSize}
-            onPageSizeChange={historyPagination.setPageSize}
-            itemLabel="feature audit entries"
+            pagination={featuresPagination}
+            pageSizeOptions={[15, 20, 50]}
+            itemLabel="feature controls"
             theme="dark"
           />
         </div>
-      </div>
+      ) : (
+        /* 4B. IMMUTABLE FEATURE CONTROL AUDIT LOG */
+        <div className="space-y-4">
+          <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Search admin, feature, reason, IP address, or incident ref..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500"
+                />
+              </div>
+              <select
+                value={historySourceFilter}
+                onChange={(e) => setHistorySourceFilter(e.target.value as any)}
+                className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-200"
+              >
+                <option value="ALL">All Sources</option>
+                <option value="MANUAL">Manual Admin Action</option>
+                <option value="SCHEDULED">Scheduled Window</option>
+                <option value="AUTO_RESTORE">Auto-Restore</option>
+                <option value="EMERGENCY_KILL_SWITCH">Emergency Kill Switch</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportAuditCsv}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Export Immutable Audit CSV</span>
+            </button>
+          </div>
 
-      {/* MODAL: Toggle Feature Confirmation + Reason + 2FA */}
-      {toggleModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="rounded-3xl bg-slate-900 border border-slate-800 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-950/80 border-b border-slate-800 text-[10px] font-black uppercase tracking-wider text-slate-400 font-mono">
+                    <th className="py-3.5 px-4">Timestamp</th>
+                    <th className="py-3.5 px-4">Admin &amp; IP</th>
+                    <th className="py-3.5 px-4">Feature</th>
+                    <th className="py-3.5 px-4">Transition</th>
+                    <th className="py-3.5 px-4">Source / Incident</th>
+                    <th className="py-3.5 px-4">Reason &amp; Schedule</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80">
+                  {historyPagination.pagedItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-500">
+                        No feature control audit entries recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    historyPagination.pagedItems.map((h: any) => (
+                      <tr key={h.id} className="hover:bg-slate-800/40 align-top">
+                        <td className="py-3 px-4 whitespace-nowrap font-mono text-[11px] text-slate-300">
+                          {new Date(h.timestamp).toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-white">{h.adminName}</div>
+                          <div className="text-[10px] text-slate-400">{h.adminEmail}</div>
+                          {h.ipAddress && (
+                            <div className="text-[10px] font-mono text-slate-500">IP: {h.ipAddress}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-white">{h.featureLabel}</div>
+                          <div className="font-mono text-[10px] text-sky-300">{h.featureKey}</div>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap font-mono text-[10px]">
+                          <span className="text-slate-400">{h.previousStatus}</span>
+                          <span className="mx-1.5 text-slate-600">→</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-black ${
+                              h.newStatus === 'ENABLED'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-rose-500/20 text-rose-300'
+                            }`}
+                          >
+                            {h.newStatus}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-mono text-[10px] font-bold">
+                            {h.source}
+                          </span>
+                          {h.incidentRef && (
+                            <div className="mt-1 font-mono text-[10px] text-amber-300">Ref: {h.incidentRef}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 max-w-md">
+                          <p className="text-slate-200">{h.reason}</p>
+                          {h.internalNote && (
+                            <p className="text-[10px] text-slate-400 mt-0.5">Note: {h.internalNote}</p>
+                          )}
+                          {h.scheduledEndAt && (
+                            <p className="text-[10px] font-mono text-sky-300 mt-0.5">
+                              Scheduled End: {new Date(h.scheduledEndAt).toLocaleString()} (Auto-Enable:{' '}
+                              {h.autoEnable ? 'Yes' : 'No'})
+                            </p>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="p-4 border-t border-slate-800 bg-slate-950/60">
+              <PaginationControls
+                pagination={historyPagination}
+                pageSizeOptions={[25, 50, 100]}
+                itemLabel="audit records"
+                theme="dark"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 5. FEATURE STATUS / SCHEDULING / SAFE RESTORATION MODAL */}
+      {configModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setConfigModal(null)}
+        >
           <form
-            onSubmit={handleConfirmToggle}
-            className="bg-[#0e1520] border border-gray-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
+            onSubmit={handleSubmitFeatureChange}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-950 border border-slate-800 shadow-2xl p-6 space-y-5"
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                    toggleModal.targetEnabled
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-rose-500/20 text-rose-400 border border-rose-500/40'
-                  }`}
-                >
-                  <Power className="w-5 h-5" />
-                </span>
-                <div>
-                  <h3 className="text-base font-bold text-white">
-                    {toggleModal.targetEnabled
-                      ? `Enable ${toggleModal.feature.label}`
-                      : `Disable ${toggleModal.feature.label}`}
-                  </h3>
-                  <p className="text-[11px] font-mono text-gray-400">{toggleModal.feature.key}</p>
-                </div>
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-wider text-sky-400 font-mono">
+                  Master Feature Control • {configModal.feature.key}
+                </p>
+                <h3 className="text-lg font-black text-white mt-0.5">{configModal.feature.label}</h3>
+                <p className="text-xs text-slate-400 mt-0.5">{configModal.feature.description}</p>
               </div>
               <button
                 type="button"
-                onClick={() => setToggleModal(null)}
-                className="text-gray-400 hover:text-white"
+                onClick={() => setConfigModal(null)}
+                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div
-              className={`p-3.5 rounded-xl border text-xs ${
-                toggleModal.targetEnabled
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                  : 'bg-rose-500/10 border-rose-500/40 text-rose-200'
-              }`}
-            >
-              {toggleModal.targetEnabled
-                ? `Turning ON "${toggleModal.feature.label}" will immediately restore live user operations for this feature.`
-                : `Turning OFF "${toggleModal.feature.label}" will immediately block new user requests for this feature while keeping the rest of the platform online.`}
-            </div>
-
-            {/* Quick Reason Chips */}
-            <div>
-              <label className="block text-xs font-bold text-gray-300 mb-1.5">
-                Mandatory Audit Reason / Incident Note *
+            {/* Target Master Status Selector */}
+            <div className="space-y-2">
+              <label className="text-[11px] font-black uppercase tracking-wider text-slate-300 font-mono">
+                Target Master Status
               </label>
-              <div className="flex flex-wrap gap-1.5 mb-2">
-                {(toggleModal.targetEnabled ? QUICK_ENABLE_REASONS : QUICK_DISABLE_REASONS).map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setReasonInput(preset)}
-                    className="px-2.5 py-1 rounded-lg bg-[#090e17] hover:bg-[#162031] border border-gray-800 text-[10px] text-gray-300 transition-colors cursor-pointer"
-                  >
-                    {preset}
-                  </button>
-                ))}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {(['ENABLED', 'DISABLED', 'MAINTENANCE', 'RESTRICTED', 'TEMPORARILY_SUSPENDED'] as FeatureStatus[]).map(
+                  (st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => handleTargetStatusChange(st)}
+                      className={`px-2.5 py-2 rounded-xl border text-[10px] font-black font-mono uppercase cursor-pointer transition-all ${
+                        targetStatus === st
+                          ? STATUS_META[st].badgeClass + ' ring-2 ring-white/25'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {STATUS_META[st].label}
+                    </button>
+                  )
+                )}
               </div>
-              <textarea
-                rows={3}
-                value={reasonInput}
-                onChange={(e) => setReasonInput(e.target.value)}
-                placeholder="Explain why this feature is being switched ON/OFF (recorded with your Admin name & timestamp)..."
-                className="w-full bg-[#090e17] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
-                required
-              />
             </div>
 
-            {/* Sensitive Feature Extra Confirmation + 2FA */}
-            {toggleModal.feature.isSensitive && (
-              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-3">
-                <div className="flex items-center gap-2 text-amber-300 text-xs font-bold">
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                  <span>Sensitive Financial Feature Protection</span>
+            {/* Safe Restoration Pre-Flight Health & Readiness Validation */}
+            {targetStatus === 'ENABLED' && !configModal.feature.effectiveEnabled && (
+              <div className="p-4 rounded-2xl bg-slate-900 border border-emerald-500/30 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-black text-emerald-300">
+                    <Activity className="w-4 h-4" />
+                    <span>Safe Restoration Pre-Flight Validation</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => runPrecheck(configModal.feature.key)}
+                    className="text-[11px] font-bold text-sky-400 hover:underline cursor-pointer"
+                  >
+                    Re-run Checks
+                  </button>
                 </div>
 
-                <label className="flex items-start gap-2.5 text-xs text-gray-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={confirmedSensitive}
-                    onChange={(e) => setConfirmedSensitive(e.target.checked)}
-                    className="mt-0.5 accent-amber-500"
-                  />
-                  <span>
-                    I confirm that I want to immediately{' '}
-                    <strong>{toggleModal.targetEnabled ? 'ENABLE' : 'DISABLE'}</strong>{' '}
-                    {toggleModal.feature.label} and log this action under my Admin account.
-                  </span>
-                </label>
+                {precheckLoading ? (
+                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                    <span>Validating DB health, ledger balance consistency, pending queues, KYC &amp; rails...</span>
+                  </div>
+                ) : precheckResult ? (
+                  <div className="space-y-2">
+                    {precheckResult.checks.map((chk: any) => (
+                      <div
+                        key={chk.id}
+                        className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs"
+                      >
+                        {chk.status === 'PASS' ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        ) : chk.status === 'WARN' ? (
+                          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                        ) : (
+                          <XCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                        )}
+                        <div>
+                          <div className="font-bold text-white">{chk.label}</div>
+                          <div className="text-[11px] text-slate-400">{chk.detail}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )}
 
-                <div>
-                  <label className="block text-[11px] font-semibold text-amber-200/90 mb-1">
-                    Admin 2FA Code (required if 2FA is enabled on your Admin profile)
+            {/* Temporary Disable / Scheduled Enable Options */}
+            {targetStatus !== 'ENABLED' && (
+              <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+                <div className="text-[11px] font-black uppercase tracking-wider text-sky-400 font-mono flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Temporary Disable / Scheduled Auto-Enable &amp; Pending TX Policy</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { label: 'Manual Reactivation', mins: '' },
+                    { label: '30 min', mins: '30' },
+                    { label: '1 hour', mins: '60' },
+                    { label: '2 hours', mins: '120' },
+                    { label: '6 hours', mins: '360' },
+                    { label: '24 hours', mins: '1440' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => {
+                        setDurationMinutes(opt.mins);
+                        setAutoEnable(Boolean(opt.mins));
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border ${
+                        durationMinutes === opt.mins
+                          ? 'bg-sky-600 text-white border-sky-500'
+                          : 'bg-slate-950 text-slate-300 border-slate-700 hover:border-slate-600'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                      Scheduled Start (Optional — blank = Immediately)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={scheduledStartAt}
+                      onChange={(e) => setScheduledStartAt(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                      Scheduled End Time (Optional)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={scheduledEndAt}
+                      onChange={(e) => {
+                        setScheduledEndAt(e.target.value);
+                        if (e.target.value) setAutoEnable(true);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                  <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoEnable}
+                      onChange={(e) => setAutoEnable(e.target.checked)}
+                      className="rounded border-slate-600"
+                    />
+                    <span>Auto-enable feature when end time is reached</span>
                   </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    placeholder="6-digit Authenticator OTP"
-                    value={local2FaCode}
-                    onChange={(e) => setLocal2FaCode(e.target.value)}
-                    className="w-full bg-[#090e17] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500"
-                  />
+
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                      Existing Pending Transactions Policy
+                    </label>
+                    <select
+                      value={pendingTxPolicy}
+                      onChange={(e) => setPendingTxPolicy(e.target.value as PendingTxPolicy)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white"
+                    >
+                      <option value="ALLOW_COMPLETION">Allow existing pending orders/escrows to finish</option>
+                      <option value="ADMIN_ONLY">Freeze user actions (Admin settlement only)</option>
+                      <option value="BLOCK_ALL">Hard Freeze (Block all in-flight settlements)</option>
+                    </select>
+                  </div>
                 </div>
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
+            {/* Reason, Internal Note, Incident Ref */}
+            <div className="space-y-3">
+              <div>
+                <label className="text-[11px] font-black uppercase tracking-wider text-slate-300 font-mono block mb-1.5">
+                  Mandatory Reason (Recorded in Immutable Audit Log) *
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {(targetStatus === 'ENABLED' ? QUICK_ENABLE_REASONS : QUICK_DISABLE_REASONS).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setReasonInput(r)}
+                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-slate-300 cursor-pointer"
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  required
+                  value={reasonInput}
+                  onChange={(e) => setReasonInput(e.target.value)}
+                  placeholder="Enter clear operational, compliance, or security reason..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                    Internal Admin Note (Private — never shown to clients)
+                  </label>
+                  <input
+                    type="text"
+                    value={internalNoteInput}
+                    onChange={(e) => setInternalNoteInput(e.target.value)}
+                    placeholder="Optional internal note..."
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                    Incident / Ticket Reference ID (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={incidentRefInput}
+                    onChange={(e) => setIncidentRefInput(e.target.value)}
+                    placeholder="e.g. INC-2026-1129"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className="text-[10px] font-bold text-amber-300 block mb-1">
+                    Admin 2FA Code (Required if 2FA enabled on your account)
+                  </label>
+                  <input
+                    type="text"
+                    value={local2FaCode}
+                    onChange={(e) => setLocal2FaCode(e.target.value)}
+                    placeholder="6-digit TOTP code"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-amber-500/40 text-xs text-white font-mono"
+                  />
+                </div>
+
+                {configModal.feature.isSensitive && (
+                  <label className="flex items-start gap-2 text-xs text-rose-200 cursor-pointer pt-4">
+                    <input
+                      type="checkbox"
+                      checked={confirmedSensitive}
+                      onChange={(e) => setConfirmedSensitive(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>I confirm this sensitive control change and authorize immediate enforcement.</span>
+                  </label>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
               <button
                 type="button"
-                onClick={() => setToggleModal(null)}
-                className="px-4 py-2 rounded-xl bg-gray-800 text-gray-300 text-xs font-semibold cursor-pointer"
+                onClick={() => setConfigModal(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submittingToggle}
-                className={`px-5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                  toggleModal.targetEnabled
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-black'
-                    : 'bg-rose-600 hover:bg-rose-500 text-white'
+                className={`px-5 py-2 rounded-xl text-white text-xs font-black flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
+                  targetStatus === 'ENABLED'
+                    ? 'bg-emerald-600 hover:bg-emerald-500'
+                    : 'bg-rose-600 hover:bg-rose-500'
                 }`}
               >
                 {submittingToggle && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {toggleModal.targetEnabled ? 'Confirm & Turn ON' : 'Confirm & Turn OFF'}
+                <span>Apply Status: {STATUS_META[targetStatus].label}</span>
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* MODAL: Add Custom Feature Switch */}
-      {customModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      {/* 6. EMERGENCY PLATFORM-WIDE KILL SWITCH MODAL */}
+      {emergencyModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setEmergencyModalOpen(false)}
+        >
           <form
-            onSubmit={handleCreateCustomSwitch}
-            className="bg-[#0e1520] border border-gray-700 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+            onSubmit={handleSubmitEmergencySwitch}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-slate-950 border border-rose-500/50 shadow-2xl p-6 space-y-5"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Add Custom Feature / Pair / Network Control</h3>
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+              <div>
+                <div className="flex items-center gap-2 text-rose-400 text-[11px] font-black uppercase tracking-wider font-mono">
+                  <Siren className="w-4 h-4" />
+                  <span>Emergency Platform-Wide Control</span>
+                </div>
+                <h3 className="text-lg font-black text-white mt-1">
+                  {emergencyTargetActive
+                    ? 'Activate Selective Emergency Suspension'
+                    : 'Deactivate Emergency Kill Switch & Restore Normal Operations'}
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {emergencyTargetActive
+                    ? 'Public website, login, status info, existing balances, and support remain intact while selected transaction-generating modules are immediately suspended.'
+                    : 'Removes the emergency override and returns platform modules to their configured Master Feature Control states.'}
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setCustomModalOpen(false)}
-                className="text-gray-400 hover:text-white"
+                onClick={() => setEmergencyModalOpen(false)}
+                className="p-2 rounded-xl bg-slate-900 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-gray-400 mb-1">Category</label>
-              <select
-                value={customCategory}
-                onChange={(e) => setCustomCategory(e.target.value as any)}
-                className="w-full bg-[#090e17] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-              >
-                <option value="REGIONAL_CONTROLS">Regional & Currency Control (P2P / Buy / Country)</option>
-                <option value="CORE_MODULES">Core Platform Module</option>
-                <option value="PAYMENT_GATEWAYS">Payment Gateway / Rail</option>
-                <option value="CURRENCIES">Currency / Asset (CURRENCY_XYZ)</option>
-                <option value="BLOCKCHAIN_NETWORKS">Blockchain Network (NETWORK_XYZ)</option>
-                <option value="TRADING_PAIRS">Trading / Swap Pair (PAIR_FROM_TO)</option>
-              </select>
+            {emergencyTargetActive && (
+              <div className="space-y-2.5">
+                <label className="text-[11px] font-black uppercase tracking-wider text-rose-300 font-mono">
+                  Select Operational Module Groups to Suspend Immediately
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {EMERGENCY_GROUP_ORDER.map((gKey) => {
+                    const gDef = emergencyGroups[gKey] || { label: gKey, description: '' };
+                    const checked = selectedEmergencyGroups.includes(gKey);
+                    return (
+                      <label
+                        key={gKey}
+                        className={`p-3 rounded-xl border cursor-pointer flex items-start gap-2.5 transition-all ${
+                          checked
+                            ? 'bg-rose-950/40 border-rose-500/60 text-white'
+                            : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedEmergencyGroups((prev) =>
+                              prev.includes(gKey) ? prev.filter((x) => x !== gKey) : [...prev, gKey]
+                            )
+                          }
+                          className="mt-1"
+                        />
+                        <div className="text-xs">
+                          <div className="font-black">{gDef.label}</div>
+                          <div className="text-[10px] text-slate-400">{gDef.description}</div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                  Incident Reference ID
+                </label>
+                <input
+                  type="text"
+                  value={emergencyIncidentRef}
+                  onChange={(e) => setEmergencyIncidentRef(e.target.value)}
+                  placeholder="e.g. SEC-INC-2026-01"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white font-mono"
+                />
+              </div>
+              {emergencyTargetActive && (
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                    Auto-Deactivate After (Minutes — Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={emergencyDuration}
+                    onChange={(e) => setEmergencyDuration(e.target.value)}
+                    placeholder="Blank = Manual reactivation"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white font-mono"
+                  />
+                </div>
+              )}
             </div>
 
+            {emergencyTargetActive && (
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                  Pending Transactions Handling Policy During Emergency
+                </label>
+                <select
+                  value={emergencyPolicy}
+                  onChange={(e) => setEmergencyPolicy(e.target.value as PendingTxPolicy)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                >
+                  <option value="ALLOW_COMPLETION">Allow existing pending escrows/orders to complete safely</option>
+                  <option value="ADMIN_ONLY">Freeze user actions — Admin-only resolution</option>
+                  <option value="BLOCK_ALL">Full Containment Freeze — Block all settlements</option>
+                </select>
+              </div>
+            )}
+
             <div>
-              <label className="block text-[11px] font-bold text-gray-400 mb-1">
-                Feature Key (e.g. PAIR_BTC_EUR or NETWORK_ARBITRUM)
+              <label className="text-[11px] font-black uppercase tracking-wider text-slate-300 font-mono block mb-1">
+                Mandatory Audit Reason *
               </label>
-              <input
-                type="text"
-                value={customKey}
-                onChange={(e) => setCustomKey(e.target.value.toUpperCase())}
-                placeholder="PAIR_BTC_EUR"
-                className="w-full bg-[#090e17] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white font-mono uppercase"
+              <textarea
+                rows={2}
                 required
+                value={emergencyReason}
+                onChange={(e) => setEmergencyReason(e.target.value)}
+                placeholder="Describe security incident, infrastructure issue, or restoration confirmation..."
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-gray-400 mb-1">Display Name</label>
-              <input
-                type="text"
-                value={customLabel}
-                onChange={(e) => setCustomLabel(e.target.value)}
-                placeholder="Swap Pair: BTC -> EUR"
-                className="w-full bg-[#090e17] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                required
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+              <div>
+                <label className="text-[10px] font-bold text-amber-300 block mb-1">
+                  Admin 2FA Step-Up Code
+                </label>
+                <input
+                  type="text"
+                  value={local2FaCode}
+                  onChange={(e) => setLocal2FaCode(e.target.value)}
+                  placeholder="6-digit TOTP code"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-amber-500/40 text-xs text-white font-mono"
+                />
+              </div>
+              <label className="flex items-start gap-2 text-xs text-rose-200 cursor-pointer pt-4">
+                <input
+                  type="checkbox"
+                  checked={emergencyConfirmed}
+                  onChange={(e) => setEmergencyConfirmed(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  I authorize this Emergency Platform Control action (non-destructive; all user data &amp; audit logs preserved).
+                </span>
+              </label>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-gray-400 mb-1">Description</label>
-              <input
-                type="text"
-                value={customDescription}
-                onChange={(e) => setCustomDescription(e.target.value)}
-                placeholder="Controls BTC to EUR conversions"
-                className="w-full bg-[#090e17] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-              />
-            </div>
-
-            <label className="flex items-center justify-between p-3 rounded-xl bg-[#090e17] border border-gray-800 cursor-pointer">
-              <span className="text-xs font-bold text-white">Initial State: Enabled (ON)</span>
-              <input
-                type="checkbox"
-                checked={customEnabled}
-                onChange={(e) => setCustomEnabled(e.target.checked)}
-                className="w-4 h-4 accent-emerald-500"
-              />
-            </label>
-
-            <div>
-              <label className="block text-[11px] font-bold text-gray-400 mb-1">Audit Log Reason</label>
-              <input
-                type="text"
-                value={customReason}
-                onChange={(e) => setCustomReason(e.target.value)}
-                className="w-full bg-[#090e17] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                required
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
               <button
                 type="button"
-                onClick={() => setCustomModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-gray-800 text-gray-300 text-xs font-semibold"
+                onClick={() => setEmergencyModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={submittingToggle}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5"
+                disabled={submittingEmergency}
+                className={`px-5 py-2.5 rounded-xl text-white text-xs font-black flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
+                  emergencyTargetActive
+                    ? 'bg-rose-600 hover:bg-rose-500'
+                    : 'bg-emerald-600 hover:bg-emerald-500'
+                }`}
               >
-                {submittingToggle && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Save Feature Switch
+                {submittingEmergency && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>
+                  {emergencyTargetActive ? 'ACTIVATE EMERGENCY KILL SWITCH' : 'DEACTIVATE EMERGENCY MODE'}
+                </span>
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* MODAL: Emergency Playbook Bulk Confirmation */}
-      {playbookModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+      {/* 7. REGISTER DYNAMIC FUTURE MODULE MODAL */}
+      {customModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setCustomModalOpen(false)}
+        >
           <form
-            onSubmit={handleConfirmPlaybook}
-            className="bg-[#0e1520] border border-gray-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
+            onSubmit={handleRegisterDynamicFeature}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl bg-slate-950 border border-slate-800 shadow-2xl p-6 space-y-4"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">{playbookModal.title}</h3>
+            <div className="flex items-start justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-black text-white">Register Dynamic Platform Feature</h3>
+                <p className="text-xs text-slate-400">
+                  Add any new module or sub-feature dynamically without hard-coded switches.
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setPlaybookModal(null)}
-                className="text-gray-400 hover:text-white"
+                onClick={() => setCustomModalOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-900 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-xs text-gray-300 leading-relaxed">{playbookModal.description}</p>
-
-            <div className="p-3 rounded-xl bg-[#090e17] border border-gray-800 text-xs">
-              <p className="font-bold text-gray-400 mb-1">
-                Affected Feature Keys ({playbookModal.featureKeys.length}):
-              </p>
-              <p className="font-mono text-white text-[11px] break-words">
-                {playbookModal.featureKeys.join(', ')}
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-gray-300 mb-1">
-                Mandatory Audit Reason / Incident Note *
-              </label>
-              <textarea
-                rows={2}
-                value={playbookReason}
-                onChange={(e) => setPlaybookReason(e.target.value)}
-                className="w-full bg-[#090e17] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-rose-500"
-                required
-              />
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-3">
-              <label className="flex items-start gap-2.5 text-xs text-gray-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={playbookConfirmed}
-                  onChange={(e) => setPlaybookConfirmed(e.target.checked)}
-                  className="mt-0.5 accent-amber-500"
-                />
-                <span>
-                  I confirm executing <strong>{playbookModal.title}</strong> and recording this action in the Admin Audit Log.
-                </span>
-              </label>
-
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-semibold text-amber-200/90 mb-1">
-                  Admin 2FA Code (if 2FA is enabled on your Admin profile)
-                </label>
+                <label className="text-[10px] font-bold text-slate-400 block mb-1">Feature Key *</label>
                 <input
                   type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="6-digit OTP"
-                  value={local2FaCode}
-                  onChange={(e) => setLocal2FaCode(e.target.value)}
-                  className="w-full bg-[#090e17] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white font-mono"
+                  required
+                  value={customKey}
+                  onChange={(e) => setCustomKey(e.target.value)}
+                  placeholder="e.g. STAKING_VAULTS"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 block mb-1">Display Label *</label>
+                <input
+                  type="text"
+                  required
+                  value={customLabel}
+                  onChange={(e) => setCustomLabel(e.target.value)}
+                  placeholder="e.g. Crypto Staking Vaults"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
                 />
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 block mb-1">Category</label>
+                <select
+                  value={customCategory}
+                  onChange={(e) => setCustomCategory(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                >
+                  <option value="CORE_MODULES">Core Platform Module</option>
+                  <option value="SUB_FEATURES">Sub-Feature Control</option>
+                  <option value="PAYMENT_GATEWAYS">Payment Gateway / Rail</option>
+                  <option value="CURRENCIES">Currency / Asset</option>
+                  <option value="BLOCKCHAIN_NETWORKS">Blockchain Network</option>
+                  <option value="TRADING_PAIRS">Trading Pair</option>
+                  <option value="REGIONAL_CONTROLS">Regional Control</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 block mb-1">Parent Module (Optional)</label>
+                <select
+                  value={customParentKey}
+                  onChange={(e) => setCustomParentKey(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                >
+                  <option value="">None (Top-Level Module)</option>
+                  {parentCandidates.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.label} ({p.key})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                  Frontend Routes (Optional, comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={customRoutes}
+                  onChange={(e) => setCustomRoutes(e.target.value)}
+                  placeholder="/staking, /vaults"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-400 block mb-1">Initial Status</label>
+                <select
+                  value={customStatus}
+                  onChange={(e) => setCustomStatus(e.target.value as FeatureStatus)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                >
+                  <option value="ENABLED">ENABLED</option>
+                  <option value="DISABLED">DISABLED</option>
+                  <option value="MAINTENANCE">MAINTENANCE</option>
+                  <option value="RESTRICTED">RESTRICTED</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-400 block mb-1">Description</label>
+              <textarea
+                rows={2}
+                value={customDescription}
+                onChange={(e) => setCustomDescription(e.target.value)}
+                placeholder="Describe what this module controls..."
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+              />
+            </div>
+
+            <div>
+              <label className="text-[10px] font-bold text-slate-400 block mb-1">Audit Reason</label>
+              <input
+                type="text"
+                required
+                value={customReason}
+                onChange={(e) => setCustomReason(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
               <button
                 type="button"
-                onClick={() => setPlaybookModal(null)}
-                className="px-4 py-2 rounded-xl bg-gray-800 text-gray-300 text-xs font-semibold cursor-pointer"
+                onClick={() => setCustomModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submittingToggle}
-                className={`px-5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                  playbookModal.targetEnabled
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-black'
-                    : 'bg-rose-600 hover:bg-rose-500 text-white'
-                }`}
+                className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black cursor-pointer disabled:opacity-50"
               >
-                {submittingToggle && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Execute Playbook
+                Register Module
               </button>
             </div>
           </form>

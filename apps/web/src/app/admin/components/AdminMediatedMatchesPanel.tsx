@@ -24,6 +24,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api, extractErrorMessage, resolveMediaUrl } from '../../../lib/api';
+import PaginationControls from '../../../components/PaginationControls';
+import { STARTUP_CATEGORIES, formatDealTypeLabel } from '../../../lib/startupCategories';
 
 interface AdminMediatedMatchesPanelProps {
   onFeedback: (feedback: { text: string; type: 'success' | 'error' } | null) => void;
@@ -67,8 +69,14 @@ const MATCH_STATUS_META: Record<string, { label: string; badgeClass: string }> =
 export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedMatchesPanelProps) {
   const [subMode, setSubMode] = useState<'PIPELINE' | 'SUGGESTIONS'>('PIPELINE');
   const [matches, setMatches] = useState<any[]>([]);
+  const [matchesTotal, setMatchesTotal] = useState(0);
+  const [matchesPage, setMatchesPage] = useState(1);
+  const [matchesPageSize, setMatchesPageSize] = useState(20);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [sugTotal, setSugTotal] = useState(0);
+  const [sugPage, setSugPage] = useState(1);
+  const [sugPageSize, setSugPageSize] = useState(20);
   const [investorProfiles, setInvestorProfiles] = useState<any[]>([]);
   const [startupProfiles, setStartupProfiles] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,7 +85,9 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
   // Filters
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [dealTypeFilter, setDealTypeFilter] = useState('ALL');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedInvFilter, setSelectedInvFilter] = useState('ALL');
 
   // Create Manual Match Modal
@@ -120,27 +130,48 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
     includeMeetingDetails: true,
   });
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search);
+      setMatchesPage(1);
+      setSugPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
   const loadAll = async () => {
     setLoading(true);
     try {
       const [mRes, sRes] = await Promise.all([
         api.get('/admin/dealflow/matches', {
-          params: { status: statusFilter, dealType: dealTypeFilter, search },
+          params: {
+            status: statusFilter,
+            dealType: dealTypeFilter,
+            category: categoryFilter !== 'ALL' ? categoryFilter : undefined,
+            search: debouncedSearch || undefined,
+            page: matchesPage,
+            limit: matchesPageSize,
+          },
         }),
         api.get('/admin/dealflow/match-suggestions', {
           params: {
             dealType: dealTypeFilter,
+            category: categoryFilter !== 'ALL' ? categoryFilter : undefined,
             investorOpportunityId: selectedInvFilter,
-            search,
+            search: debouncedSearch || undefined,
+            page: sugPage,
+            limit: sugPageSize,
           },
         }),
       ]);
       if (mRes.data?.success) {
         setMatches(mRes.data.data || []);
+        setMatchesTotal(Number(mRes.data?.meta?.total ?? mRes.data?.total ?? (mRes.data.data || []).length));
         setCounts(mRes.data.counts || {});
       }
       if (sRes.data?.success && sRes.data?.data) {
         setSuggestions(sRes.data.data.suggestions || []);
+        setSugTotal(Number(sRes.data?.meta?.total ?? sRes.data.data.total ?? (sRes.data.data.suggestions || []).length));
         setInvestorProfiles(sRes.data.data.investorProfiles || []);
         setStartupProfiles(sRes.data.data.startupProfiles || []);
       }
@@ -153,7 +184,7 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
 
   useEffect(() => {
     loadAll();
-  }, [statusFilter, dealTypeFilter, selectedInvFilter]);
+  }, [statusFilter, dealTypeFilter, categoryFilter, selectedInvFilter, debouncedSearch, matchesPage, matchesPageSize, sugPage, sugPageSize]);
 
   const handleQuickCreateFromSuggestion = async (s: any) => {
     setBusyId(s.suggestionKey);
@@ -356,7 +387,7 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Active Mediated Matches ({matches.length})</span>
+            <span>Active Mediated Matches ({matchesTotal})</span>
           </button>
           <button
             type="button"
@@ -366,7 +397,7 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
             }`}
           >
             <Sparkles className="w-4 h-4" />
-            <span>Smart Match Finder ({suggestions.length} Potential Pairs)</span>
+            <span>Smart Match Finder ({sugTotal} Potential Pairs)</span>
           </button>
         </div>
 
@@ -391,7 +422,7 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
       </div>
 
       {/* Filter Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-900/50 p-3.5 rounded-2xl border border-slate-800 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 bg-slate-900/50 p-3.5 rounded-2xl border border-slate-800 text-xs">
         <div className="relative sm:col-span-2">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -399,7 +430,7 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && loadAll()}
-            placeholder="Search match code, startup name, investor email, sector..."
+            placeholder="Search match code, startup name, investor email, category..."
             className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-indigo-500"
           />
         </div>
@@ -407,7 +438,7 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
         {subMode === 'PIPELINE' ? (
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setStatusFilter(e.target.value); setMatchesPage(1); }}
             className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-semibold outline-none"
           >
             <option value="ALL">All Match Statuses</option>
@@ -423,7 +454,7 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
         ) : (
           <select
             value={selectedInvFilter}
-            onChange={(e) => setSelectedInvFilter(e.target.value)}
+            onChange={(e) => { setSelectedInvFilter(e.target.value); setSugPage(1); }}
             className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-semibold outline-none"
           >
             <option value="ALL">All Investor/Lender Profiles ({investorProfiles.length})</option>
@@ -436,13 +467,27 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
         )}
 
         <select
+          value={categoryFilter}
+          onChange={(e) => { setCategoryFilter(e.target.value); setMatchesPage(1); setSugPage(1); }}
+          className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-semibold outline-none"
+        >
+          <option value="ALL">All Startup Categories</option>
+          {STARTUP_CATEGORIES.map((cat) => (
+            <option key={cat} value={cat}>
+              {cat}
+            </option>
+          ))}
+        </select>
+
+        <select
           value={dealTypeFilter}
-          onChange={(e) => setDealTypeFilter(e.target.value)}
+          onChange={(e) => { setDealTypeFilter(e.target.value); setMatchesPage(1); setSugPage(1); }}
           className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white font-semibold outline-none"
         >
           <option value="ALL">All Funding Types</option>
           <option value="EQUITY_INVESTMENT">Equity Investment</option>
           <option value="DEBT_LOAN">Loan / Debt</option>
+          <option value="HYBRID_OTHER">Hybrid / Other</option>
         </select>
       </div>
 
@@ -474,7 +519,7 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
                       {s.score}% Compatibility
                     </span>
                     <span className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-200 font-bold text-[10px]">
-                      {s.dealType === 'DEBT_LOAN' ? 'Loan / Debt' : 'Equity Investment'}
+                      {formatDealTypeLabel(s.dealType)}
                     </span>
                     {s.suggestedAmount > 0 && (
                       <span className="font-mono text-emerald-400 font-bold">
@@ -508,7 +553,14 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
                       {s.investor.name} ({s.investor.email}) • KYC: {s.investor.kycStatus}
                     </div>
                     <div className="text-[11px] font-mono text-emerald-400">
-                      Budget: ${Number(s.investor.budget).toLocaleString()} • {s.investor.industry} • {s.investor.country}
+                      Budget: ${Number(s.investor.budget).toLocaleString()} • {s.investor.country}
+                    </div>
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {(s.investor.categories || [s.investor.industry]).filter(Boolean).map((cat: string) => (
+                        <span key={cat} className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 text-[10px] font-bold">
+                          {cat}
+                        </span>
+                      ))}
                     </div>
                   </div>
 
@@ -521,7 +573,14 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
                       {s.startup.founderName} {s.startup.founderEmail ? `(${s.startup.founderEmail})` : ''} • {s.startup.stage}
                     </div>
                     <div className="text-[11px] font-mono text-amber-300">
-                      Target: ${Number(s.startup.fundingTarget).toLocaleString()} • {s.startup.industry} • {s.startup.country}
+                      Target: ${Number(s.startup.fundingTarget).toLocaleString()} • {s.startup.country}
+                    </div>
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {(s.startup.categories || [s.startup.industry]).filter(Boolean).map((cat: string) => (
+                        <span key={cat} className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-bold">
+                          {cat}
+                        </span>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -540,6 +599,21 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
                 )}
               </div>
             ))}
+            {sugTotal > 0 && (
+              <PaginationControls
+                currentPage={sugPage}
+                totalItems={sugTotal}
+                pageSize={sugPageSize}
+                onPageChange={setSugPage}
+                onPageSizeChange={(s) => {
+                  setSugPageSize(s);
+                  setSugPage(1);
+                }}
+                pageSizeOptions={[10, 20, 50]}
+                itemLabel="suggested pairs"
+                theme="dark"
+              />
+            )}
           </div>
         )
       ) : matches.length === 0 ? (
@@ -719,6 +793,21 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
               </div>
             );
           })}
+          {matchesTotal > 0 && (
+            <PaginationControls
+              currentPage={matchesPage}
+              totalItems={matchesTotal}
+              pageSize={matchesPageSize}
+              onPageChange={setMatchesPage}
+              onPageSizeChange={(s) => {
+                setMatchesPageSize(s);
+                setMatchesPage(1);
+              }}
+              pageSizeOptions={[10, 20, 50]}
+              itemLabel="mediated matches"
+              theme="dark"
+            />
+          )}
         </div>
       )}
 

@@ -8,6 +8,7 @@ exports.describeOpportunityDisplayDestination = describeOpportunityDisplayDestin
 const prisma_1 = require("../lib/prisma");
 const decimal_js_1 = __importDefault(require("decimal.js"));
 const notification_provider_1 = require("../adapters/notification/notification.provider");
+const startupCategories_1 = require("../constants/startupCategories");
 exports.MATCH_LIFECYCLE_STATUSES = [
     'PENDING',
     'CONTACTED',
@@ -23,6 +24,7 @@ exports.OPPORTUNITY_LIFECYCLE_STATUSES = [
     'SUBMITTED',
     'PENDING_REVIEW',
     'UNDER_REVIEW',
+    'CHANGES_REQUESTED',
     'APPROVED',
     'PUBLISHED',
     'ACTIVE',
@@ -64,6 +66,16 @@ function describeOpportunityDisplayDestination(status, visibility = 'CLIENT_DEAL
             label: 'Approved (Unpublished) — Ready to Publish',
             clientUrl: null,
             description: 'Approved by Admin compliance review, but NOT yet publicly visible to clients until Admin clicks Publish.',
+            promotedListingId: promotedListingId || null,
+        };
+    }
+    if (normStatus === 'CHANGES_REQUESTED') {
+        return {
+            isLive: false,
+            scope: 'ADMIN_AND_CREATOR_ONLY',
+            label: 'Changes Requested — Awaiting Creator Updates',
+            clientUrl: null,
+            description: 'Hidden from public dealflow while Admin has requested additional information or revisions from the submitter.',
             promotedListingId: promotedListingId || null,
         };
     }
@@ -179,6 +191,8 @@ class VentureMatchmakingService {
                 `ALTER TABLE diw_venture_opportunities ADD COLUMN promotedListingId VARCHAR(64) NULL`,
                 `ALTER TABLE diw_venture_opportunities ADD COLUMN documentUrl VARCHAR(500) NULL`,
                 `ALTER TABLE diw_venture_opportunities ADD COLUMN externalUrl VARCHAR(500) NULL`,
+                `ALTER TABLE diw_venture_opportunities ADD COLUMN categories TEXT NULL`,
+                `ALTER TABLE diw_venture_opportunities ADD COLUMN changeRequestNotes TEXT NULL`,
             ];
             for (const sql of alterColumns) {
                 try {
@@ -250,9 +264,9 @@ class VentureMatchmakingService {
         }
     }
     /**
-     * List dealflow opportunities with search, filters, and strict lifecycle/visibility enforcement
+     * List dealflow opportunities with multi-category filtering, preference matching, sorting, and server-side pagination
      */
-    async listOpportunities(params) {
+    async listOpportunitiesPaginated(params) {
         await this.ensureSchema();
         // Auto-expire any PUBLISHED/ACTIVE opportunity whose expiresAt has passed
         try {
@@ -295,7 +309,7 @@ class VentureMatchmakingService {
         }
         else {
             // Client Dealflow Browse (/investments?tab=dealflow)
-            // Strict status rule: Never expose DRAFT, SUBMITTED, PENDING_REVIEW, UNDER_REVIEW, APPROVED (unpublished), SUSPENDED, or REJECTED
+            // Strict status rule: Never expose DRAFT, SUBMITTED, PENDING_REVIEW, UNDER_REVIEW, CHANGES_REQUESTED, APPROVED (unpublished), SUSPENDED, or REJECTED
             if (params?.includeClosedHistory) {
                 conditions.push(`o.status IN ('PUBLISHED', 'ACTIVE', 'MATCHED', 'CLOSED', 'EXPIRED')`);
             }
@@ -328,14 +342,14 @@ class VentureMatchmakingService {
             conditions.push('o.dealType = ?');
             values.push(params.dealType);
         }
-        if (params?.industry && params.industry !== 'ALL') {
-            conditions.push('o.industry = ?');
-            values.push(params.industry);
+        if (params?.stage && params.stage !== 'ALL') {
+            conditions.push('LOWER(COALESCE(o.stage, \'\')) LIKE ?');
+            values.push(`%${params.stage.trim().toLowerCase()}%`);
         }
         if (params?.search && params.search.trim()) {
             const q = `%${params.search.trim()}%`;
-            conditions.push('(o.title LIKE ? OR o.description LIKE ? OR o.industry LIKE ? OR o.preferredTerms LIKE ? OR o.opportunityCode LIKE ? OR u.email LIKE ?)');
-            values.push(q, q, q, q, q, q);
+            conditions.push('(o.title LIKE ? OR o.description LIKE ? OR o.industry LIKE ? OR COALESCE(o.categories, \'\') LIKE ? OR o.preferredTerms LIKE ? OR o.opportunityCode LIKE ? OR u.email LIKE ?)');
+            values.push(q, q, q, q, q, q, q);
         }
         const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
         const sql = `
@@ -349,11 +363,148 @@ class VentureMatchmakingService {
       FROM diw_venture_opportunities o
       LEFT JOIN diw_users u ON o.userId = u.id
       ${whereClause}
-      ORDER BY o.createdAt DESC
-      LIMIT 150;
+      ORDER BY o.createdAt DESC;
     `;
         const rawRows = (await prisma_1.prisma.$queryRawUnsafe(sql, ...values));
-        const oppIds = rawRows.map((r) => String(r.id)).filter(Boolean);
+        // Multi-category filter (matches if ANY selected category overlaps opportunity's categories[] or industry)
+        const requestedCategories = (0, startupCategories_1.parseCategoryList)(params?.categories ||
+            (params?.category && params.category !== 'ALL' ? params.category : undefined) ||
+            (params?.industry && params.industry !== 'ALL' ? params.industry : undefined));
+        const reqCatLower = new Set(requestedCategories.map((c) => c.toLowerCase()));
+        let filteredRows = rawRows;
+        if (reqCatLower.size > 0) {
+            filteredRows = rawRows.filter((r) => {
+                const oppCats = (0, startupCategories_1.parseCategoryList)(r.categories, r.industry).map((c) => c.toLowerCase());
+                return oppCats.some((oc) => reqCatLower.has(oc) ||
+                    Array.from(reqCatLower).some((rc) => oc.includes(rc) || rc.includes(oc)));
+            });
+        }
+        // Fetch viewer's own profiles to compute preference-based matching (categories + funding type + budget)
+        const viewerId = params?.viewerUserId ? String(params.viewerUserId) : '';
+        let viewerProfiles = [];
+        if (viewerId && !params?.isAdmin && !params?.userId) {
+            const [viewerOpps, viewerStartups] = await Promise.all([
+                prisma_1.prisma.$queryRawUnsafe(`SELECT * FROM diw_venture_opportunities WHERE userId = ? AND status NOT IN ('REJECTED', 'SUSPENDED', 'EXPIRED', 'CLOSED')`, viewerId).catch(() => []),
+                prisma_1.prisma.startupListing
+                    .findMany({
+                    where: {
+                        fundSeekerUserId: viewerId,
+                        status: { notIn: ['REJECTED', 'SUSPENDED', 'CLOSED', 'DELETED'] },
+                    },
+                })
+                    .catch(() => []),
+            ]);
+            viewerProfiles = [
+                ...(viewerOpps || []).map((vo) => ({
+                    intent: vo.intent,
+                    dealType: vo.dealType,
+                    categories: (0, startupCategories_1.parseCategoryList)(vo.categories, vo.industry),
+                    industry: vo.industry,
+                    targetAmount: Number(vo.targetAmount || 0),
+                    minAmount: vo.minAmount ? Number(vo.minAmount) : null,
+                    maxAmount: vo.maxAmount ? Number(vo.maxAmount) : null,
+                    stage: vo.stage,
+                    locationCountry: vo.locationCountry,
+                })),
+                ...(viewerStartups || []).map((st) => ({
+                    intent: 'SEEKING_CAPITAL',
+                    dealType: String(st.instrument || '').toUpperCase() === 'DEBT'
+                        ? 'DEBT_LOAN'
+                        : String(st.instrument || '').toUpperCase() === 'REVENUE_SHARE'
+                            ? 'HYBRID_OTHER'
+                            : 'EQUITY_INVESTMENT',
+                    categories: (0, startupCategories_1.parseCategoryList)(st.categories, st.industry),
+                    industry: st.industry,
+                    targetAmount: Number(st.fundingTarget || 0),
+                    minAmount: Number(st.minInvestment || 0),
+                    maxAmount: Number(st.fundingTarget || 0),
+                    stage: st.stage,
+                    locationCountry: st.country,
+                })),
+            ];
+        }
+        // Compute per-row match score against viewer's profiles when available
+        const rowScores = new Map();
+        if (viewerProfiles.length > 0) {
+            for (const r of filteredRows) {
+                if (r.userId === viewerId)
+                    continue;
+                const oppCats = (0, startupCategories_1.parseCategoryList)(r.categories, r.industry);
+                let best = { score: 0, matchedCategories: [], reasons: [] };
+                for (const vp of viewerProfiles) {
+                    // Match opposite sides (investor vs startup) or category overlap
+                    if (vp.intent && r.intent && vp.intent === r.intent)
+                        continue;
+                    const comp = vp.intent === 'OFFERING_CAPITAL'
+                        ? this.computeCompatibilityScore(vp, {
+                            dealType: r.dealType,
+                            targetAmount: Number(r.targetAmount || 0),
+                            minAmount: r.minAmount ? Number(r.minAmount) : null,
+                            industry: r.industry || 'General',
+                            categories: oppCats,
+                            stage: r.stage || '',
+                            country: r.locationCountry || '',
+                            tenureMonths: r.tenureMonths ? Number(r.tenureMonths) : null,
+                        })
+                        : this.computeCompatibilityScore(r, {
+                            dealType: vp.dealType,
+                            targetAmount: Number(vp.targetAmount || 0),
+                            minAmount: vp.minAmount ? Number(vp.minAmount) : null,
+                            industry: vp.industry || 'General',
+                            categories: vp.categories,
+                            stage: vp.stage || '',
+                            country: vp.locationCountry || '',
+                            tenureMonths: null,
+                        });
+                    if (comp.score > best.score) {
+                        best = {
+                            score: comp.score,
+                            matchedCategories: comp.matchedCategories,
+                            reasons: comp.reasons,
+                        };
+                    }
+                }
+                if (best.score > 0) {
+                    rowScores.set(String(r.id), best);
+                }
+            }
+        }
+        if (params?.matchMyProfile && viewerProfiles.length > 0) {
+            filteredRows = filteredRows.filter((r) => {
+                const s = rowScores.get(String(r.id));
+                return Boolean(s && (s.matchedCategories.length > 0 || s.score >= 50));
+            });
+        }
+        // Server-side sorting
+        const sortBy = String(params?.sortBy || (params?.matchMyProfile ? 'relevance' : 'newest')).toLowerCase();
+        filteredRows.sort((a, b) => {
+            if (sortBy === 'relevance') {
+                const sa = rowScores.get(String(a.id))?.score || 0;
+                const sb = rowScores.get(String(b.id))?.score || 0;
+                if (sb !== sa)
+                    return sb - sa;
+            }
+            else if (sortBy === 'target_desc') {
+                return Number(b.targetAmount || 0) - Number(a.targetAmount || 0);
+            }
+            else if (sortBy === 'target_asc') {
+                return Number(a.targetAmount || 0) - Number(b.targetAmount || 0);
+            }
+            else if (sortBy === 'applicants_desc') {
+                return Number(b.applicantCount || 0) - Number(a.applicantCount || 0);
+            }
+            return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        });
+        // Server-side pagination
+        const total = filteredRows.length;
+        const rawLimit = Number(params?.limit);
+        const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 20;
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+        const rawPage = Number(params?.page);
+        const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(Math.floor(rawPage), totalPages) : 1;
+        const offset = (page - 1) * limit;
+        const pagedRows = filteredRows.slice(offset, offset + limit);
+        const oppIds = pagedRows.map((r) => String(r.id)).filter(Boolean);
         let appRows = [];
         if (oppIds.length > 0) {
             const placeholders = oppIds.map(() => '?').join(',');
@@ -372,12 +523,36 @@ class VentureMatchmakingService {
                 appsByOpp.set(oid, []);
             appsByOpp.get(oid).push(a);
         }
-        const viewerId = params?.viewerUserId ? String(params.viewerUserId) : '';
-        return rawRows.map((r) => this.formatOpportunityRow(r, {
-            applications: appsByOpp.get(String(r.id)) || [],
-            isAdmin: Boolean(params?.isAdmin),
-            viewerUserId: viewerId,
-        }));
+        const items = pagedRows.map((r) => {
+            const formatted = this.formatOpportunityRow(r, {
+                applications: appsByOpp.get(String(r.id)) || [],
+                isAdmin: Boolean(params?.isAdmin),
+                viewerUserId: viewerId,
+            });
+            const matchInfo = rowScores.get(String(r.id));
+            return {
+                ...formatted,
+                viewerMatchScore: matchInfo ? matchInfo.score : null,
+                viewerMatchedCategories: matchInfo ? matchInfo.matchedCategories : [],
+                viewerMatchReasons: matchInfo ? matchInfo.reasons : [],
+            };
+        });
+        return {
+            items,
+            total,
+            page,
+            limit,
+            totalPages,
+            hasViewerProfiles: viewerProfiles.length > 0,
+            availableCategories: [...startupCategories_1.STARTUP_CATEGORIES],
+        };
+    }
+    /**
+     * Backwards-compatible list helper returning the paginated items array directly
+     */
+    async listOpportunities(params) {
+        const res = await this.listOpportunitiesPaginated({ limit: 100, ...params });
+        return res.items;
     }
     /**
      * Get single opportunity by ID
@@ -461,6 +636,16 @@ class VentureMatchmakingService {
         if (!targetAmount.isFinite() || targetAmount.lessThanOrEqualTo(0)) {
             throw new Error('Target funding/investment amount must be greater than zero.');
         }
+        const categories = (0, startupCategories_1.parseCategoryList)(data.categories, data.industry);
+        if (categories.length === 0) {
+            throw new Error('Please select at least one startup category / industry sector.');
+        }
+        const primaryIndustry = categories[0];
+        const normalizedDealType = data.dealType === 'DEBT_LOAN'
+            ? 'DEBT_LOAN'
+            : data.dealType === 'HYBRID_OTHER'
+                ? 'HYBRID_OTHER'
+                : 'EQUITY_INVESTMENT';
         const minAmount = data.minAmount ? new decimal_js_1.default(data.minAmount) : null;
         const maxAmount = data.maxAmount ? new decimal_js_1.default(data.maxAmount) : null;
         const expectedInterestRate = data.expectedInterestRate ? new decimal_js_1.default(data.expectedInterestRate) : null;
@@ -487,13 +672,13 @@ class VentureMatchmakingService {
       INSERT INTO diw_venture_opportunities (
         id, opportunityCode, userId, title, description, intent, dealType,
         targetAmount, minAmount, maxAmount, currency, preferredTerms,
-        expectedInterestRate, tenureMonths, industry, stage, locationCountry,
+        expectedInterestRate, tenureMonths, industry, categories, stage, locationCountry,
         locationCountryCode, status, contactEmail, contactPhone,
         visibility, approvedBy, approvedByEmail, approvedAt,
         publishedBy, publishedByEmail, publishedAt, expiresAt, adminNotes,
         documentUrl, externalUrl
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, oppId, oppCode, userId, title, description, data.intent, data.dealType, targetAmount.toFixed(2), minAmount ? minAmount.toFixed(2) : null, maxAmount ? maxAmount.toFixed(2) : null, (data.currency || 'USD').toUpperCase(), data.preferredTerms || null, expectedInterestRate ? expectedInterestRate.toFixed(2) : null, tenureMonths, data.industry || 'General', data.stage || null, data.locationCountry || user.country || 'Global', data.locationCountryCode || null, initialStatus, data.contactEmail || user.email, data.contactPhone || null, visibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, expiresAtDate && !isNaN(expiresAtDate.getTime()) ? expiresAtDate : null, data.adminNotes ? data.adminNotes.trim() : null, data.documentUrl ? String(data.documentUrl).trim().slice(0, 500) : null, data.externalUrl ? String(data.externalUrl).trim().slice(0, 500) : null);
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, oppId, oppCode, userId, title, description, data.intent, normalizedDealType, targetAmount.toFixed(2), minAmount ? minAmount.toFixed(2) : null, maxAmount ? maxAmount.toFixed(2) : null, (data.currency || 'USD').toUpperCase(), data.preferredTerms || null, expectedInterestRate ? expectedInterestRate.toFixed(2) : null, tenureMonths, primaryIndustry, JSON.stringify(categories), data.stage || null, data.locationCountry || user.country || 'Global', data.locationCountryCode || null, initialStatus, data.contactEmail || user.email, data.contactPhone || null, visibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, expiresAtDate && !isNaN(expiresAtDate.getTime()) ? expiresAtDate : null, data.adminNotes ? data.adminNotes.trim() : null, data.documentUrl ? String(data.documentUrl).trim().slice(0, 500) : null, data.externalUrl ? String(data.externalUrl).trim().slice(0, 500) : null);
         // Notify Admin of new opportunity
         notification_provider_1.notificationService
             .sendAdminAlert(`[Dealflow] New Opportunity (${initialStatus}): ${title}`, `New dealflow opportunity posted by ${user.email}: ${title} (${data.intent} - ${data.dealType}, Target: $${targetAmount.toFixed(2)} USD, Status: ${initialStatus})`, {
@@ -620,9 +805,9 @@ class VentureMatchmakingService {
         return rows.map((r) => this.formatApplicationRow(r));
     }
     /**
-     * ADMIN: List all applications across opportunities with deep filtering
+     * ADMIN: List all applications across opportunities with deep filtering & server-side pagination
      */
-    async adminListApplications(filters) {
+    async adminListApplicationsPaginated(filters) {
         await this.ensureSchema();
         const conditions = [];
         const values = [];
@@ -644,8 +829,8 @@ class VentureMatchmakingService {
         }
         if (filters?.search && filters.search.trim()) {
             const q = `%${filters.search.trim()}%`;
-            conditions.push('(o.title LIKE ? OR a.applicantNote LIKE ? OR a.applicationCode LIKE ? OR u.email LIKE ? OR u.firstName LIKE ? OR u.lastName LIKE ?)');
-            values.push(q, q, q, q, q, q);
+            conditions.push('(o.title LIKE ? OR COALESCE(o.categories, \'\') LIKE ? OR a.applicantNote LIKE ? OR a.applicationCode LIKE ? OR u.email LIKE ? OR u.firstName LIKE ? OR u.lastName LIKE ?)');
+            values.push(q, q, q, q, q, q, q);
         }
         const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
         const sql = `
@@ -658,6 +843,7 @@ class VentureMatchmakingService {
         o.targetAmount as opportunityTargetAmount,
         o.currency as opportunityCurrency,
         o.industry as opportunityIndustry,
+        o.categories as opportunityCategories,
         o.stage as opportunityStage,
         o.preferredTerms as opportunityTerms,
         o.userId as opportunityCreatorUserId,
@@ -678,8 +864,33 @@ class VentureMatchmakingService {
       ${whereClause}
       ORDER BY a.createdAt DESC;
     `;
-        const rows = (await prisma_1.prisma.$queryRawUnsafe(sql, ...values));
-        return rows.map((r) => this.formatApplicationRow(r));
+        let rows = (await prisma_1.prisma.$queryRawUnsafe(sql, ...values));
+        const reqCats = (0, startupCategories_1.parseCategoryList)(filters?.categories || (filters?.category && filters.category !== 'ALL' ? filters.category : undefined));
+        if (reqCats.length > 0) {
+            const reqSet = new Set(reqCats.map((c) => c.toLowerCase()));
+            rows = rows.filter((r) => {
+                const cats = (0, startupCategories_1.parseCategoryList)(r.opportunityCategories, r.opportunityIndustry).map((c) => c.toLowerCase());
+                return cats.some((oc) => reqSet.has(oc) || Array.from(reqSet).some((rc) => oc.includes(rc) || rc.includes(oc)));
+            });
+        }
+        const total = rows.length;
+        const rawLimit = Number(filters?.limit);
+        const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 20;
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+        const rawPage = Number(filters?.page);
+        const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(Math.floor(rawPage), totalPages) : 1;
+        const offset = (page - 1) * limit;
+        return {
+            items: rows.slice(offset, offset + limit).map((r) => this.formatApplicationRow(r)),
+            total,
+            page,
+            limit,
+            totalPages,
+        };
+    }
+    async adminListApplications(filters) {
+        const res = await this.adminListApplicationsPaginated({ limit: 100, ...filters });
+        return res.items;
     }
     /**
      * ADMIN: Update Application Status & Facilitate Connection
@@ -802,15 +1013,34 @@ class VentureMatchmakingService {
             : data.rejectedReason !== undefined
                 ? data.rejectedReason
                 : existing.rejectedReason;
+        const changeRequestNotes = nextStatus === 'CHANGES_REQUESTED'
+            ? data.changeRequestNotes !== undefined
+                ? String(data.changeRequestNotes || '').trim() ||
+                    String(data.adminNotes || '').trim() ||
+                    'Please provide updated details or supporting documentation for compliance review.'
+                : existing.changeRequestNotes ||
+                    String(data.adminNotes || '').trim() ||
+                    'Please provide updated details or supporting documentation for compliance review.'
+            : data.changeRequestNotes !== undefined
+                ? data.changeRequestNotes
+                : existing.changeRequestNotes || null;
         const adminNotes = data.adminNotes !== undefined ? data.adminNotes : existing.adminNotes || null;
         let expiresAt = existing.expiresAt ? new Date(existing.expiresAt) : null;
         if (data.expiresAt !== undefined) {
             expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
         }
         const nextTitle = data.title !== undefined && String(data.title).trim() ? String(data.title).trim() : existing.title;
-        const nextIndustry = data.industry !== undefined && String(data.industry).trim()
-            ? String(data.industry).trim()
-            : existing.industry;
+        const nextCategories = data.categories !== undefined
+            ? (0, startupCategories_1.parseCategoryList)(data.categories, data.industry || existing.industry)
+            : (0, startupCategories_1.parseCategoryList)(existing.categories, data.industry || existing.industry);
+        const nextIndustry = data.categories !== undefined && nextCategories.length > 0
+            ? nextCategories[0]
+            : data.industry !== undefined && String(data.industry).trim()
+                ? String(data.industry).trim()
+                : existing.industry;
+        const nextDealType = data.dealType && ['EQUITY_INVESTMENT', 'DEBT_LOAN', 'HYBRID_OTHER'].includes(data.dealType)
+            ? data.dealType
+            : existing.dealType;
         const nextStage = data.stage !== undefined && String(data.stage).trim() ? String(data.stage).trim() : existing.stage;
         const nextTargetAmount = data.targetAmount !== undefined && Number.isFinite(Number(data.targetAmount))
             ? Number(data.targetAmount)
@@ -869,7 +1099,11 @@ class VentureMatchmakingService {
                     city: nextCountry || 'Global',
                     industry: nextIndustry || 'Fintech & Payments',
                     stage: 'SEED',
-                    instrument: existing.dealType === 'DEBT_LOAN' ? 'DEBT' : 'SAFE',
+                    instrument: nextDealType === 'DEBT_LOAN'
+                        ? 'DEBT'
+                        : nextDealType === 'HYBRID_OTHER'
+                            ? 'REVENUE_SHARE'
+                            : 'SAFE',
                     valuation: new decimal_js_1.default(Math.max(nextTargetAmount * 4, 1000000).toFixed(2)),
                     fundingTarget: new decimal_js_1.default(Math.max(nextTargetAmount, 10000).toFixed(2)),
                     verifiedFundsRaised: new decimal_js_1.default('0.00'),
@@ -890,6 +1124,11 @@ class VentureMatchmakingService {
                 },
             });
             promotedListingId = createdCampaign.id;
+            if (nextCategories.length > 0) {
+                await prisma_1.prisma
+                    .$executeRawUnsafe(`UPDATE diw_startup_listings SET categories = ? WHERE id = ?`, JSON.stringify(nextCategories), promotedListingId)
+                    .catch(() => { });
+            }
         }
         await prisma_1.prisma.$executeRawUnsafe(`UPDATE diw_venture_opportunities
        SET status = ?,
@@ -901,10 +1140,13 @@ class VentureMatchmakingService {
            publishedByEmail = ?,
            publishedAt = ?,
            rejectedReason = ?,
+           changeRequestNotes = ?,
            adminNotes = ?,
            expiresAt = ?,
            title = ?,
            industry = ?,
+           categories = ?,
+           dealType = ?,
            stage = ?,
            targetAmount = ?,
            minAmount = ?,
@@ -915,7 +1157,65 @@ class VentureMatchmakingService {
            locationCountry = ?,
            description = ?,
            promotedListingId = ?
-       WHERE id = ?`, nextStatus, nextVisibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, rejectedReason || null, adminNotes, expiresAt && !isNaN(expiresAt.getTime()) ? expiresAt : null, nextTitle, nextIndustry, nextStage, nextTargetAmount, nextMinAmount, nextMaxAmount, nextRate, nextTenure, nextTerms || null, nextCountry, nextDesc, promotedListingId, id);
+       WHERE id = ?`, nextStatus, nextVisibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, rejectedReason || null, changeRequestNotes || null, adminNotes, expiresAt && !isNaN(expiresAt.getTime()) ? expiresAt : null, nextTitle, nextIndustry, nextCategories.length > 0 ? JSON.stringify(nextCategories) : existing.categories || null, nextDealType, nextStage, nextTargetAmount, nextMinAmount, nextMaxAmount, nextRate, nextTenure, nextTerms || null, nextCountry, nextDesc, promotedListingId, id);
+        // Notify creator on meaningful lifecycle changes (CHANGES_REQUESTED, REJECTED, APPROVED, PUBLISHED)
+        if (existing.userId && nextStatus !== String(existing.status || '').toUpperCase()) {
+            const creatorUser = await prisma_1.prisma.user
+                .findUnique({ where: { id: existing.userId }, select: { id: true, email: true, firstName: true } })
+                .catch(() => null);
+            if (['CHANGES_REQUESTED', 'REJECTED', 'APPROVED', 'PUBLISHED'].includes(nextStatus)) {
+                const notifTitle = nextStatus === 'CHANGES_REQUESTED'
+                    ? `Changes Requested: ${nextTitle} (${existing.opportunityCode})`
+                    : nextStatus === 'PUBLISHED'
+                        ? `Listing Approved & Published: ${nextTitle}`
+                        : nextStatus === 'APPROVED'
+                            ? `Listing Approved: ${nextTitle}`
+                            : `Listing Update (${nextStatus}): ${nextTitle}`;
+                const notifMessage = nextStatus === 'CHANGES_REQUESTED'
+                    ? `Avora Review Desk requested updates before publishing your listing: ${changeRequestNotes}`
+                    : nextStatus === 'REJECTED'
+                        ? `Your listing was not approved: ${rejectedReason}`
+                        : nextStatus === 'PUBLISHED'
+                            ? `Your listing ${existing.opportunityCode} has been approved and is now live in the Venture & Lending Dealflow Desk.`
+                            : `Your listing ${existing.opportunityCode} passed compliance review and is approved for publication.`;
+                await prisma_1.prisma.userNotification
+                    .create({
+                    data: {
+                        userId: existing.userId,
+                        category: 'ACCOUNT',
+                        type: `DEALFLOW_OPPORTUNITY_${nextStatus}`,
+                        severity: nextStatus === 'PUBLISHED' || nextStatus === 'APPROVED'
+                            ? 'SUCCESS'
+                            : nextStatus === 'CHANGES_REQUESTED'
+                                ? 'WARNING'
+                                : 'ERROR',
+                        title: notifTitle.slice(0, 180),
+                        message: notifMessage,
+                        referenceCode: existing.opportunityCode,
+                        status: nextStatus,
+                        actionUrl: '/investments?tab=dealflow',
+                        actionLabel: 'View My Activity',
+                    },
+                })
+                    .catch(() => { });
+                if (creatorUser?.email) {
+                    notification_provider_1.notificationService
+                        .sendEmail({
+                        to: creatorUser.email,
+                        subject: notifTitle,
+                        html: `
+                <div style="font-family:sans-serif;color:#1e293b;">
+                  <h3>${notifTitle}</h3>
+                  <p>Hello ${creatorUser.firstName || 'Member'},</p>
+                  <p>${notifMessage}</p>
+                  <p>Reference: <strong>${existing.opportunityCode}</strong></p>
+                </div>
+              `,
+                    })
+                        .catch(() => { });
+                }
+            }
+        }
         if (adminId && adminId !== 'admin') {
             await prisma_1.prisma.adminAuditLog
                 .create({
@@ -965,6 +1265,7 @@ class VentureMatchmakingService {
         const creatorFullName = `${r.creatorFirstName || ''} ${r.creatorLastName || ''}`.trim() ||
             r.creatorEmail ||
             'Confidential Member';
+        const categories = (0, startupCategories_1.parseCategoryList)(r.categories, r.industry);
         return {
             id: r.id,
             opportunityCode: r.opportunityCode,
@@ -982,7 +1283,8 @@ class VentureMatchmakingService {
             preferredTerms: r.preferredTerms || null,
             expectedInterestRate: r.expectedInterestRate ? Number(r.expectedInterestRate) : null,
             tenureMonths: r.tenureMonths ? Number(r.tenureMonths) : null,
-            industry: r.industry,
+            industry: r.industry || categories[0] || 'Other',
+            categories,
             stage: r.stage || null,
             locationCountry: r.locationCountry || 'Global',
             locationCountryCode: r.locationCountryCode || null,
@@ -996,6 +1298,7 @@ class VentureMatchmakingService {
             publishedByEmail: r.publishedByEmail || null,
             publishedAt: r.publishedAt || null,
             rejectedReason: r.rejectedReason || null,
+            changeRequestNotes: r.changeRequestNotes || null,
             expiresAt: r.expiresAt || null,
             adminNotes: context?.isAdmin || r.userId === viewerId ? r.adminNotes || null : null,
             promotedListingId: r.promotedListingId || null,
@@ -1061,6 +1364,7 @@ class VentureMatchmakingService {
                     targetAmount: Number(r.opportunityTargetAmount || 0),
                     currency: r.opportunityCurrency || 'USD',
                     industry: r.opportunityIndustry,
+                    categories: (0, startupCategories_1.parseCategoryList)(r.opportunityCategories, r.opportunityIndustry),
                     stage: r.opportunityStage,
                     terms: r.opportunityTerms,
                     creatorEmail: r.creatorEmail,
@@ -1084,26 +1388,45 @@ class VentureMatchmakingService {
     // MEDIATED STARTUP–INVESTOR / STARTUP–LENDER MATCHING & MEETING WORKFLOW
     // =========================================================================
     computeCompatibilityScore(investorOpp, startup) {
-        let score = 20; // Baseline active-profile score
+        let score = 15; // Baseline active-profile score
         const reasons = [];
         const invDeal = String(investorOpp.dealType || '').toUpperCase();
         const stDeal = String(startup.dealType || '').toUpperCase();
         if (invDeal === stDeal) {
-            score += 28;
-            reasons.push(invDeal === 'DEBT_LOAN' ? 'Funding Type Match: Loan / Debt' : 'Funding Type Match: Equity');
+            score += 25;
+            reasons.push(invDeal === 'DEBT_LOAN'
+                ? 'Funding Type Match: Loan / Debt'
+                : invDeal === 'HYBRID_OTHER'
+                    ? 'Funding Type Match: Hybrid / Other'
+                    : 'Funding Type Match: Equity Investment');
         }
-        else if (stDeal === 'HYBRID' || invDeal === 'HYBRID') {
+        else if (stDeal === 'HYBRID_OTHER' || invDeal === 'HYBRID_OTHER' || stDeal === 'HYBRID' || invDeal === 'HYBRID') {
             score += 14;
             reasons.push('Flexible / Hybrid Funding Structure');
         }
-        // Industry / Sector overlap
+        // Multi-Category / Sector overlap matching
+        const invCats = (0, startupCategories_1.parseCategoryList)(investorOpp.categories, investorOpp.industry);
+        const stCats = (0, startupCategories_1.parseCategoryList)(startup.categories, startup.industry);
+        const matchedCategories = [];
+        for (const sc of stCats) {
+            const scLower = sc.toLowerCase();
+            const scTokens = scLower.split(/[^a-z0-9]+/).filter((t) => t.length >= 2);
+            const hit = invCats.some((ic) => {
+                const icLower = ic.toLowerCase();
+                if (icLower === scLower || icLower.includes(scLower) || scLower.includes(icLower))
+                    return true;
+                const icTokens = icLower.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+                return icTokens.some((t) => scTokens.includes(t));
+            });
+            if (hit && !matchedCategories.includes(sc)) {
+                matchedCategories.push(sc);
+            }
+        }
         const invInd = String(investorOpp.industry || '').toLowerCase();
-        const stInd = String(startup.industry || '').toLowerCase();
-        const invTokens = invInd.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
-        const stTokens = stInd.split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
-        if (invInd && stInd && (invInd === stInd || invTokens.some((t) => stTokens.includes(t)))) {
-            score += 22;
-            reasons.push(`Sector Match: ${startup.industry}`);
+        if (matchedCategories.length > 0) {
+            const catBoost = matchedCategories.length >= 3 ? 30 : matchedCategories.length === 2 ? 25 : 20;
+            score += catBoost;
+            reasons.push(`Matched Categories: ${matchedCategories.join(', ')}`);
         }
         else if (invInd.includes('general') || invInd.includes('all') || invInd.includes('multi')) {
             score += 10;
@@ -1143,7 +1466,7 @@ class VentureMatchmakingService {
             score += 5;
             reasons.push(`Stage Match: ${startup.stage}`);
         }
-        return { score: Math.min(100, score), reasons };
+        return { score: Math.min(100, score), reasons, matchedCategories };
     }
     /**
      * ADMIN: Smart Match Suggestions Engine
@@ -1153,7 +1476,7 @@ class VentureMatchmakingService {
      */
     async getAdminMatchSuggestions(filters) {
         await this.ensureSchema();
-        const [investorOpps, startupOpps, startupListings, existingMatches] = await Promise.all([
+        const [investorOpps, startupOpps, startupListings, startupCatRows, existingMatches] = await Promise.all([
             prisma_1.prisma.$queryRawUnsafe(`
         SELECT o.*, u.email as creatorEmail, u.firstName as creatorFirstName, u.lastName as creatorLastName,
                u.phone as creatorPhone, u.country as creatorCountry, u.kycStatus as creatorKycStatus
@@ -1162,7 +1485,6 @@ class VentureMatchmakingService {
         WHERE o.intent = 'OFFERING_CAPITAL'
           AND o.status NOT IN ('REJECTED', 'SUSPENDED', 'CLOSED', 'EXPIRED')
         ORDER BY o.createdAt DESC
-        LIMIT 100
       `),
             prisma_1.prisma.$queryRawUnsafe(`
         SELECT o.*, u.email as creatorEmail, u.firstName as creatorFirstName, u.lastName as creatorLastName,
@@ -1172,19 +1494,20 @@ class VentureMatchmakingService {
         WHERE o.intent = 'SEEKING_CAPITAL'
           AND o.status NOT IN ('REJECTED', 'SUSPENDED', 'CLOSED', 'EXPIRED')
         ORDER BY o.createdAt DESC
-        LIMIT 100
       `),
             prisma_1.prisma.startupListing
                 .findMany({
-                where: { status: { notIn: ['REJECTED', 'SUSPENDED', 'CLOSED'] } },
+                where: { status: { notIn: ['REJECTED', 'SUSPENDED', 'CLOSED', 'DELETED'] } },
                 include: {
                     fundSeeker: {
                         select: { id: true, email: true, firstName: true, lastName: true, phone: true, country: true, kycStatus: true },
                     },
                 },
                 orderBy: { createdAt: 'desc' },
-                take: 100,
             })
+                .catch(() => []),
+            prisma_1.prisma
+                .$queryRawUnsafe(`SELECT id, categories FROM diw_startup_listings`)
                 .catch(() => []),
             prisma_1.prisma.$queryRawUnsafe(`
         SELECT investorOpportunityId, startupListingId, startupOpportunityId, status
@@ -1192,6 +1515,9 @@ class VentureMatchmakingService {
         WHERE status NOT IN ('REJECTED', 'CLOSED')
       `),
         ]);
+        const listingCatsById = new Map((startupCatRows || []).map((r) => [String(r.id), r.categories]));
+        const reqCats = (0, startupCategories_1.parseCategoryList)(filters?.categories || (filters?.category && filters.category !== 'ALL' ? filters.category : undefined));
+        const reqCatSet = new Set(reqCats.map((c) => c.toLowerCase()));
         const matchedPairs = new Set();
         for (const m of existingMatches || []) {
             if (m.investorOpportunityId && m.startupListingId) {
@@ -1219,18 +1545,31 @@ class VentureMatchmakingService {
                     continue;
                 if (matchedPairs.has(`IO:${inv.id}|SL:${st.id}`))
                     continue;
-                const stDealType = String(st.instrument || '').toUpperCase() === 'DEBT' ? 'DEBT_LOAN' : 'EQUITY_INVESTMENT';
-                const { score, reasons } = this.computeCompatibilityScore(inv, {
+                const stDealType = String(st.instrument || '').toUpperCase() === 'DEBT'
+                    ? 'DEBT_LOAN'
+                    : String(st.instrument || '').toUpperCase() === 'REVENUE_SHARE'
+                        ? 'HYBRID_OTHER'
+                        : 'EQUITY_INVESTMENT';
+                const invCategories = (0, startupCategories_1.parseCategoryList)(inv.categories, inv.industry);
+                const stCategories = (0, startupCategories_1.parseCategoryList)(listingCatsById.get(String(st.id)), st.industry);
+                if (reqCatSet.size > 0) {
+                    const combined = [...invCategories, ...stCategories].map((c) => c.toLowerCase());
+                    const hasCat = combined.some((c) => reqCatSet.has(c) || Array.from(reqCatSet).some((rc) => c.includes(rc) || rc.includes(c)));
+                    if (!hasCat)
+                        continue;
+                }
+                const { score, reasons, matchedCategories } = this.computeCompatibilityScore(inv, {
                     dealType: stDealType,
                     targetAmount: Number(st.fundingTarget || 0),
                     minAmount: Number(st.minInvestment || 0),
                     industry: st.industry || 'General',
+                    categories: stCategories,
                     stage: st.stage || '',
                     country: st.country || '',
                     tenureMonths: st.lockInMonths || null,
                 });
                 if (q) {
-                    const hay = `${inv.title} ${inv.creatorEmail} ${inv.industry} ${st.companyName} ${st.industry} ${st.country}`.toLowerCase();
+                    const hay = `${inv.title} ${inv.creatorEmail} ${inv.industry} ${invCategories.join(' ')} ${st.companyName} ${st.industry} ${stCategories.join(' ')} ${st.country}`.toLowerCase();
                     if (!hay.includes(q))
                         continue;
                 }
@@ -1238,6 +1577,7 @@ class VentureMatchmakingService {
                     suggestionKey: `IO:${inv.id}|SL:${st.id}`,
                     score,
                     reasons,
+                    matchedCategories,
                     dealType: inv.dealType,
                     suggestedAmount: Math.min(Number(inv.maxAmount || inv.targetAmount || 0) || Number(st.fundingTarget || 0), Number(st.fundingTarget || 0)),
                     investor: {
@@ -1253,6 +1593,7 @@ class VentureMatchmakingService {
                         minTicket: inv.minAmount ? Number(inv.minAmount) : null,
                         maxTicket: inv.maxAmount ? Number(inv.maxAmount) : null,
                         industry: inv.industry,
+                        categories: invCategories,
                         stage: inv.stage,
                         country: inv.locationCountry || inv.creatorCountry || 'Global',
                         tenureMonths: inv.tenureMonths ? Number(inv.tenureMonths) : null,
@@ -1273,6 +1614,7 @@ class VentureMatchmakingService {
                         instrument: st.instrument,
                         fundingTarget: Number(st.fundingTarget || 0),
                         industry: st.industry,
+                        categories: stCategories,
                         stage: st.stage,
                         country: st.country,
                         pitchDeckUrl: st.pitchDeckUrl || null,
@@ -1289,17 +1631,26 @@ class VentureMatchmakingService {
                     continue;
                 if (matchedPairs.has(`IO:${inv.id}|SO:${stOpp.id}`))
                     continue;
-                const { score, reasons } = this.computeCompatibilityScore(inv, {
+                const invCategories = (0, startupCategories_1.parseCategoryList)(inv.categories, inv.industry);
+                const stOppCategories = (0, startupCategories_1.parseCategoryList)(stOpp.categories, stOpp.industry);
+                if (reqCatSet.size > 0) {
+                    const combined = [...invCategories, ...stOppCategories].map((c) => c.toLowerCase());
+                    const hasCat = combined.some((c) => reqCatSet.has(c) || Array.from(reqCatSet).some((rc) => c.includes(rc) || rc.includes(c)));
+                    if (!hasCat)
+                        continue;
+                }
+                const { score, reasons, matchedCategories } = this.computeCompatibilityScore(inv, {
                     dealType: stOpp.dealType,
                     targetAmount: Number(stOpp.targetAmount || 0),
                     minAmount: stOpp.minAmount ? Number(stOpp.minAmount) : null,
                     industry: stOpp.industry || 'General',
+                    categories: stOppCategories,
                     stage: stOpp.stage || '',
                     country: stOpp.locationCountry || '',
                     tenureMonths: stOpp.tenureMonths ? Number(stOpp.tenureMonths) : null,
                 });
                 if (q) {
-                    const hay = `${inv.title} ${inv.creatorEmail} ${inv.industry} ${stOpp.title} ${stOpp.creatorEmail} ${stOpp.industry}`.toLowerCase();
+                    const hay = `${inv.title} ${inv.creatorEmail} ${inv.industry} ${invCategories.join(' ')} ${stOpp.title} ${stOpp.creatorEmail} ${stOpp.industry} ${stOppCategories.join(' ')}`.toLowerCase();
                     if (!hay.includes(q))
                         continue;
                 }
@@ -1307,6 +1658,7 @@ class VentureMatchmakingService {
                     suggestionKey: `IO:${inv.id}|SO:${stOpp.id}`,
                     score,
                     reasons,
+                    matchedCategories,
                     dealType: inv.dealType,
                     suggestedAmount: Math.min(Number(inv.maxAmount || inv.targetAmount || 0) || Number(stOpp.targetAmount || 0), Number(stOpp.targetAmount || 0)),
                     investor: {
@@ -1322,6 +1674,7 @@ class VentureMatchmakingService {
                         minTicket: inv.minAmount ? Number(inv.minAmount) : null,
                         maxTicket: inv.maxAmount ? Number(inv.maxAmount) : null,
                         industry: inv.industry,
+                        categories: invCategories,
                         stage: inv.stage,
                         country: inv.locationCountry || inv.creatorCountry || 'Global',
                         tenureMonths: inv.tenureMonths ? Number(inv.tenureMonths) : null,
@@ -1342,6 +1695,7 @@ class VentureMatchmakingService {
                         instrument: stOpp.dealType === 'DEBT_LOAN' ? 'DEBT' : 'EQUITY',
                         fundingTarget: Number(stOpp.targetAmount || 0),
                         industry: stOpp.industry,
+                        categories: stOppCategories,
                         stage: stOpp.stage || 'Seed',
                         country: stOpp.locationCountry || stOpp.creatorCountry || 'Global',
                         pitchDeckUrl: stOpp.documentUrl || null,
@@ -1352,8 +1706,19 @@ class VentureMatchmakingService {
             }
         }
         suggestions.sort((a, b) => b.score - a.score);
+        const total = suggestions.length;
+        const rawLimit = Number(filters?.limit);
+        const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 20;
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+        const rawPage = Number(filters?.page);
+        const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(Math.floor(rawPage), totalPages) : 1;
+        const offset = (page - 1) * limit;
         return {
-            suggestions: suggestions.slice(0, 60),
+            suggestions: suggestions.slice(offset, offset + limit),
+            total,
+            page,
+            limit,
+            totalPages,
             investorProfiles: (investorOpps || []).map((inv) => ({
                 id: inv.id,
                 opportunityCode: inv.opportunityCode,
@@ -1364,6 +1729,7 @@ class VentureMatchmakingService {
                 dealType: inv.dealType,
                 targetAmount: Number(inv.targetAmount || 0),
                 industry: inv.industry,
+                categories: (0, startupCategories_1.parseCategoryList)(inv.categories, inv.industry),
                 stage: inv.stage,
                 country: inv.locationCountry || 'Global',
                 status: inv.status,
@@ -1379,6 +1745,7 @@ class VentureMatchmakingService {
                     dealType: String(st.instrument || '').toUpperCase() === 'DEBT' ? 'DEBT_LOAN' : 'EQUITY_INVESTMENT',
                     fundingTarget: Number(st.fundingTarget || 0),
                     industry: st.industry,
+                    categories: (0, startupCategories_1.parseCategoryList)(listingCatsById.get(String(st.id)), st.industry),
                     stage: st.stage,
                     country: st.country,
                     status: st.status,
@@ -1393,6 +1760,7 @@ class VentureMatchmakingService {
                     dealType: stOpp.dealType,
                     fundingTarget: Number(stOpp.targetAmount || 0),
                     industry: stOpp.industry,
+                    categories: (0, startupCategories_1.parseCategoryList)(stOpp.categories, stOpp.industry),
                     stage: stOpp.stage,
                     country: stOpp.locationCountry || 'Global',
                     status: stOpp.status,
@@ -1453,12 +1821,22 @@ class VentureMatchmakingService {
             invOpp?.dealType ||
             stOpp?.dealType ||
             (stListing?.instrument === 'DEBT' ? 'DEBT_LOAN' : 'EQUITY_INVESTMENT')).toUpperCase();
+        let stListingCategories = [];
+        if (stListing?.id) {
+            const catRows = (await prisma_1.prisma
+                .$queryRawUnsafe(`SELECT categories FROM diw_startup_listings WHERE id = ? LIMIT 1`, stListing.id)
+                .catch(() => []));
+            stListingCategories = (0, startupCategories_1.parseCategoryList)(catRows?.[0]?.categories, stListing.industry);
+        }
         const { score, reasons } = invOpp
             ? this.computeCompatibilityScore(invOpp, {
                 dealType,
                 targetAmount: Number(stListing?.fundingTarget || stOpp?.targetAmount || 0),
                 minAmount: Number(stListing?.minInvestment || stOpp?.minAmount || 0),
                 industry: stListing?.industry || stOpp?.industry || 'General',
+                categories: stListing
+                    ? stListingCategories
+                    : (0, startupCategories_1.parseCategoryList)(stOpp?.categories, stOpp?.industry),
                 stage: stListing?.stage || stOpp?.stage || '',
                 country: stListing?.country || stOpp?.locationCountry || '',
                 tenureMonths: stListing?.lockInMonths || stOpp?.tenureMonths || null,
@@ -1519,7 +1897,7 @@ class VentureMatchmakingService {
         return this.getMatchById(matchId, true);
     }
     /**
-     * ADMIN: List all mediated matches with full hydrated Investor/Lender + Startup profiles & documents
+     * ADMIN: List all mediated matches with full hydrated Investor/Lender + Startup profiles & server-side pagination
      */
     async adminListMatches(filters) {
         await this.ensureSchema();
@@ -1534,15 +1912,32 @@ class VentureMatchmakingService {
             values.push(String(filters.dealType).toUpperCase());
         }
         const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-        const rows = (await prisma_1.prisma.$queryRawUnsafe(`SELECT m.* FROM diw_venture_matches m ${whereClause} ORDER BY m.updatedAt DESC LIMIT 200`, ...values));
+        const rows = (await prisma_1.prisma.$queryRawUnsafe(`SELECT m.* FROM diw_venture_matches m ${whereClause} ORDER BY m.updatedAt DESC`, ...values));
         const hydrated = await this.hydrateMatches(rows, true);
         const q = (filters?.search || '').trim().toLowerCase();
-        const filtered = q
-            ? hydrated.filter((m) => {
-                const hay = `${m.matchCode} ${m.status} ${m.dealType} ${m.investor?.name || ''} ${m.investor?.email || ''} ${m.investor?.opportunityTitle || ''} ${m.startup?.companyName || ''} ${m.startup?.founderEmail || ''} ${m.startup?.industry || ''} ${m.internalNotes || ''}`.toLowerCase();
+        const reqCats = (0, startupCategories_1.parseCategoryList)(filters?.categories || (filters?.category && filters.category !== 'ALL' ? filters.category : undefined));
+        const reqCatSet = new Set(reqCats.map((c) => c.toLowerCase()));
+        let filtered = hydrated;
+        if (reqCatSet.size > 0) {
+            filtered = filtered.filter((m) => {
+                const cats = [...(m.investor?.categories || []), ...(m.startup?.categories || [])].map((c) => c.toLowerCase());
+                return cats.some((c) => reqCatSet.has(c) || Array.from(reqCatSet).some((rc) => c.includes(rc) || rc.includes(c)));
+            });
+        }
+        if (q) {
+            filtered = filtered.filter((m) => {
+                const hay = `${m.matchCode} ${m.status} ${m.dealType} ${m.investor?.name || ''} ${m.investor?.email || ''} ${m.investor?.opportunityTitle || ''} ${(m.investor?.categories || []).join(' ')} ${m.startup?.companyName || ''} ${m.startup?.founderEmail || ''} ${m.startup?.industry || ''} ${(m.startup?.categories || []).join(' ')} ${m.internalNotes || ''}`.toLowerCase();
                 return hay.includes(q);
-            })
-            : hydrated;
+            });
+        }
+        const total = filtered.length;
+        const rawLimit = Number(filters?.limit);
+        const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 20;
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+        const rawPage = Number(filters?.page);
+        const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.min(Math.floor(rawPage), totalPages) : 1;
+        const offset = (page - 1) * limit;
+        const pagedMatches = filtered.slice(offset, offset + limit);
         // Summary status counts across ALL matches
         const allStatusRows = (await prisma_1.prisma.$queryRawUnsafe(`SELECT status, COUNT(*) as cnt FROM diw_venture_matches GROUP BY status`));
         const counts = {
@@ -1563,7 +1958,7 @@ class VentureMatchmakingService {
             if (st in counts)
                 counts[st] = c;
         }
-        return { matches: filtered, counts };
+        return { matches: pagedMatches, counts, total, page, limit, totalPages };
     }
     /**
      * User: View my mediated matches & scheduled meetings (Investor/Lender OR Startup Founder)
@@ -1842,7 +2237,7 @@ class VentureMatchmakingService {
         const userIds = Array.from(new Set(rows.flatMap((r) => [r.investorUserId, r.startupUserId]).filter(Boolean).map(String)));
         const oppIds = Array.from(new Set(rows.flatMap((r) => [r.investorOpportunityId, r.startupOpportunityId]).filter(Boolean).map(String)));
         const listingIds = Array.from(new Set(rows.map((r) => r.startupListingId).filter(Boolean).map(String)));
-        const [users, opps, listings] = await Promise.all([
+        const [users, opps, listings, listingCatRows] = await Promise.all([
             userIds.length
                 ? prisma_1.prisma.user
                     .findMany({
@@ -1861,10 +2256,14 @@ class VentureMatchmakingService {
                 })
                     .catch(() => [])
                 : [],
+            listingIds.length
+                ? prisma_1.prisma.$queryRawUnsafe(`SELECT id, categories FROM diw_startup_listings WHERE id IN (${listingIds.map(() => '?').join(',')})`, ...listingIds).catch(() => [])
+                : [],
         ]);
         const userMap = new Map(users.map((u) => [u.id, u]));
         const oppMap = new Map((opps || []).map((o) => [o.id, o]));
         const listingMap = new Map((listings || []).map((l) => [l.id, l]));
+        const listingCatMap = new Map((listingCatRows || []).map((r) => [String(r.id), r.categories]));
         return rows.map((r) => {
             const invUser = userMap.get(r.investorUserId);
             const stUser = r.startupUserId ? userMap.get(r.startupUserId) : null;
@@ -1938,6 +2337,7 @@ class VentureMatchmakingService {
                     minTicket: invOpp?.minAmount ? Number(invOpp.minAmount) : null,
                     maxTicket: invOpp?.maxAmount ? Number(invOpp.maxAmount) : null,
                     industry: invOpp?.industry || null,
+                    categories: (0, startupCategories_1.parseCategoryList)(invOpp?.categories, invOpp?.industry),
                     stage: invOpp?.stage || null,
                     tenureMonths: invOpp?.tenureMonths ? Number(invOpp.tenureMonths) : null,
                     preferredTerms: invOpp?.preferredTerms || null,
@@ -1953,6 +2353,9 @@ class VentureMatchmakingService {
                     founderEmail: isAdmin ? stUser?.email || stOpp?.contactEmail || '' : 'Mediated via Avora Desk',
                     founderPhone: isAdmin ? stUser?.phone || stOpp?.contactPhone || '' : null,
                     industry: stListing?.industry || stOpp?.industry || 'General',
+                    categories: stListing
+                        ? (0, startupCategories_1.parseCategoryList)(listingCatMap.get(String(stListing.id)), stListing.industry)
+                        : (0, startupCategories_1.parseCategoryList)(stOpp?.categories, stOpp?.industry),
                     stage: stListing?.stage || stOpp?.stage || null,
                     country: stListing?.country || stOpp?.locationCountry || 'Global',
                     fundingTarget: Number(stListing?.fundingTarget || stOpp?.targetAmount || 0),

@@ -303,10 +303,9 @@ app.get(['/health', '/api/health', '/api/v1/health'], (req, res) => {
 app.use('/api/v1', routes);
 app.use('/v1', routes);
 app.use('/api', routes);
-app.use('/', routes);
 
 app.use((req, res) => {
-  res.status(404).json({ success: false, message: `Route not found: ${req.method} ${req.originalUrl}` });
+  res.status(404).json({ success: false, message: 'Resource not found' });
 });
 
 app.use(errorHandler);

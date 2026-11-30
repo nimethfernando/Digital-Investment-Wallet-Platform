@@ -7,9 +7,10 @@ const featureControl_service_1 = require("../services/featureControl.service");
 const router = (0, express_1.Router)();
 // Minimal public & authenticated CMS/Ticket routes
 router.get('/settings', auth_1.optionalAuthenticateToken, cms_controller_1.getSettings);
-router.get('/feature-flags', auth_1.authenticateToken, async (req, res) => {
+router.get('/feature-flags', auth_1.optionalAuthenticateToken, async (req, res) => {
     try {
-        const data = await featureControl_service_1.featureControlService.getAllFeatures();
+        const isAdminOrStaff = req.user?.role === 'ADMIN' || req.user?.role === 'STAFF';
+        const data = await featureControl_service_1.featureControlService.getAllFeatures({ publicSafe: !isAdminOrStaff });
         res.json({ success: true, data });
     }
     catch (err) {

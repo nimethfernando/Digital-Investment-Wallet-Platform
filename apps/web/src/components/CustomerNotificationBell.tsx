@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../lib/api';
+import { api, ADMIN_PORTAL_PATH } from '../lib/api';
 import {
   Bell,
   CheckCheck,
@@ -205,7 +205,7 @@ export const CustomerNotificationBell: React.FC = () => {
             amount: al.amount || null,
             currency: al.currency || null,
             status: al.status || null,
-            actionUrl: `/admin?tab=${encodeURIComponent(al.targetTab || defaultTargetTab)}`,
+            actionUrl: `${ADMIN_PORTAL_PATH}?tab=${encodeURIComponent(al.targetTab || defaultTargetTab)}`,
             actionLabel: 'Open in Admin',
             createdAt: al.requestDate || al.createdDate || new Date().toISOString(),
             isRead: false,
@@ -351,7 +351,7 @@ export const CustomerNotificationBell: React.FC = () => {
     }
     setPopoverOpen(false);
     setLiveToast(null);
-    const targetUrl = item.actionUrl || (isAdmin ? '/admin?tab=alerts' : '/dashboard?tab=notifications');
+    const targetUrl = item.actionUrl || (isAdmin ? `${ADMIN_PORTAL_PATH}?tab=alerts` : '/dashboard?tab=notifications');
     window.dispatchEvent(
       new CustomEvent('avora-notification-navigate', {
         detail: { actionUrl: targetUrl },
@@ -559,7 +559,7 @@ export const CustomerNotificationBell: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setPopoverOpen(false);
-                  router.push(isAdmin ? '/admin?tab=alerts' : '/dashboard?tab=notifications');
+                  router.push(isAdmin ? `${ADMIN_PORTAL_PATH}?tab=alerts` : '/dashboard?tab=notifications');
                 }}
                 className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >

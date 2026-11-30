@@ -9,8 +9,8 @@ const router = Router();
 // Protected: All Global Money Transfer countries, quotes, tracking, and transfer routes require authentication
 router.use(authenticateToken);
 
-router.get('/countries', (req, res) => gmtController.getCountries(req, res));
-router.post('/quote', (req, res, next) => gmtController.calculateQuote(req, res, next));
+router.get('/countries', featureControlService.requireFeature('REMITTANCE', undefined, { skipComplianceCheck: true }), (req, res) => gmtController.getCountries(req, res));
+router.post('/quote', featureControlService.requireFeature('REMITTANCE', undefined, { skipComplianceCheck: true }), (req, res, next) => gmtController.calculateQuote(req, res, next));
 router.get('/track/:code', (req, res, next) => gmtController.trackTransferPublic(req, res, next));
 
 router.post(

@@ -9,15 +9,21 @@ class InvestmentsController {
      */
     async listCampaigns(req, res, next) {
         try {
-            const { industry, countryCode, stage, instrument, search, includeClosedHistory } = req.query;
+            const { industry, category, categories, countryCode, stage, instrument, fundingType, search, sortBy, page, limit, includeClosedHistory, } = req.query;
             const viewerUserId = req.user?.id || req.user?.userId;
-            const [campaigns, filterOptions] = await Promise.all([
-                investments_service_1.investmentsService.listCampaigns({
+            const [result, filterOptions] = await Promise.all([
+                investments_service_1.investmentsService.listCampaignsPaginated({
                     industry,
+                    category,
+                    categories,
                     countryCode,
                     stage,
                     instrument,
+                    fundingType,
                     search,
+                    sortBy,
+                    page,
+                    limit: limit || 12,
                     viewerUserId,
                     includeClosedHistory: includeClosedHistory === 'true',
                 }),
@@ -25,7 +31,18 @@ class InvestmentsController {
             ]);
             res.json({
                 success: true,
-                data: campaigns,
+                data: result.items,
+                count: result.items.length,
+                total: result.total,
+                page: result.page,
+                limit: result.limit,
+                totalPages: result.totalPages,
+                meta: {
+                    total: result.total,
+                    page: result.page,
+                    limit: result.limit,
+                    totalPages: result.totalPages,
+                },
                 categories: filterOptions.categories,
                 instruments: filterOptions.instruments,
             });

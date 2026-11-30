@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../../context/AuthContext';
 import { useLanguage } from '../../../context/LanguageContext';
-import { api, extractErrorMessage } from '../../../lib/api';
+import { api, extractErrorMessage, ADMIN_PORTAL_PATH } from '../../../lib/api';
 import { AvoraBankLogo } from '../../../components/AvoraBankLogo';
 import { Lock, Mail, KeyRound, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 
@@ -73,8 +73,8 @@ export default function LoginPage() {
 
       if (user.mustChangePassword) {
         router.replace('/change-password');
-      } else if (user.role === 'ADMIN') {
-        router.replace('/admin');
+      } else if (user.role === 'ADMIN' || user.role === 'STAFF') {
+        router.replace(ADMIN_PORTAL_PATH);
       } else if (redirectUrl && redirectUrl.startsWith('/')) {
         router.replace(redirectUrl);
       } else {
@@ -108,8 +108,8 @@ export default function LoginPage() {
       // This prevents the browser Back button from returning the user to the login page.
       if (res.user?.mustChangePassword) {
         router.replace('/change-password');
-      } else if (res.user?.role === 'ADMIN') {
-        router.replace('/admin');
+      } else if (res.user?.role === 'ADMIN' || res.user?.role === 'STAFF') {
+        router.replace(ADMIN_PORTAL_PATH);
       } else if (redirectUrl && redirectUrl.startsWith('/')) {
         router.replace(redirectUrl);
       } else {

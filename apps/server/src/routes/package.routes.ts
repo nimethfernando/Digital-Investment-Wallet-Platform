@@ -9,11 +9,11 @@ const router = Router();
 // All package rules, tiers, and investor endpoints require authentication
 router.use(authenticateToken);
 
-router.get('/tiers', (req, res, next) => packageController.getTiers(req, res, next));
-router.get('/', (req, res, next) => packageController.getUserPackages(req, res, next));
+router.get('/tiers', featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true }), (req, res, next) => packageController.getTiers(req, res, next));
+router.get('/', featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) => packageController.getUserPackages(req, res, next));
 router.post(
   '/purchase',
-  featureControlService.requireFeature('FD_PACKAGES', async (req) => {
+  featureControlService.requireFeature('FD_PURCHASE', async (req) => {
     await featureControlService.assertCurrencyEnabled(req.body?.currency);
     await featureControlService.assertGatewayEnabled(req.body?.depositMethod);
   }),
@@ -43,7 +43,7 @@ router.get('/:id/early-redemption/quote', async (req, res, next) => {
   }
 });
 
-router.post('/:id/early-redemption', async (req, res, next) => {
+router.post('/:id/early-redemption', featureControlService.requireFeature('FD_EARLY_REDEMPTION', undefined, { isExistingPendingSettlement: true }), async (req, res, next) => {
   try {
     const data = await fdEarlyRedemptionService.requestEarlyRedemption((req as any).user.id, String(req.params.id), {
       acknowledged: req.body?.acknowledged === true || req.body?.acknowledged === 'true',

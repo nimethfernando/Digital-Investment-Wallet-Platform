@@ -9,6 +9,7 @@ const client_1 = require("@prisma/client");
 const prisma_1 = require("../lib/prisma");
 const ledger_service_1 = require("./ledger.service");
 const notification_provider_1 = require("../adapters/notification/notification.provider");
+const adminActivityStream_service_1 = require("./adminActivityStream.service");
 decimal_js_1.default.set({ precision: 28, rounding: decimal_js_1.default.ROUND_HALF_UP });
 /**
  * Official BNB Smart Chain (BSC Mainnet - Chain ID 56) Constants
@@ -247,6 +248,26 @@ class BscDepositMonitorService {
                 adminNotes: auditNote,
             },
         });
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: depositCode,
+            userId,
+            category: 'DEPOSIT',
+            action: 'DEPOSIT',
+            asset: 'USDT',
+            amount: expectedDec.toFixed(2),
+            fiatValueUsd: expectedDec.toFixed(2),
+            feeAmount: '0.00',
+            feeCurrency: 'USDT',
+            status: 'PENDING',
+            paymentStatus: 'AWAITING_PAYMENT',
+            lifecycleStage: '1/4 BEP-20 Deposit Session Created (Monitoring BSC)',
+            paymentMethod: 'USDT_BEP20',
+            edgeCaseFlag: 'PENDING',
+            summary: `BEP-20 USDT deposit session ${depositCode} created for ${expectedDec.toFixed(2)} USDT (0% Avora deposit fee). Monitoring BSC custody address.`,
+            metadata: { depositId: deposit.id, destinationAddress, expiresAt },
+        })
+            .catch(() => { });
         return this.formatSessionPayload(deposit);
     }
     /**
@@ -400,6 +421,25 @@ class BscDepositMonitorService {
             },
         });
         if (duplicate) {
+            adminActivityStream_service_1.adminActivityStreamService
+                .recordEvent({
+                referenceCode: deposit.depositCode,
+                userId: deposit.userId,
+                userEmail: deposit.user?.email,
+                category: 'DEPOSIT',
+                action: 'DEPOSIT',
+                asset: deposit.currency || 'USDT',
+                amount: deposit.amount.toString(),
+                status: 'DUPLICATE',
+                paymentStatus: 'DUPLICATE_BLOCKED',
+                lifecycleStage: 'Duplicate Blockchain TX Hash Blocked',
+                txHash,
+                paymentMethod: 'USDT_BEP20',
+                edgeCaseFlag: 'DUPLICATE',
+                summary: `Blocked duplicate BSC TX hash ${txHash} on ${deposit.depositCode} (already linked to ${duplicate.depositCode})`,
+                metadata: { existingDepositCode: duplicate.depositCode },
+            })
+                .catch(() => { });
             throw new Error(`Transaction hash ${txHash} is already linked to deposit ${duplicate.depositCode}.`);
         }
         const [receipt, currentBlock] = await Promise.all([
@@ -419,6 +459,25 @@ class BscDepositMonitorService {
                     adminNotes: `${deposit.adminNotes || ''} | On-chain TX ${txHash} failed (status ${receipt.status})`,
                 },
             });
+            adminActivityStream_service_1.adminActivityStreamService
+                .recordEvent({
+                referenceCode: deposit.depositCode,
+                userId: deposit.userId,
+                userEmail: deposit.user?.email,
+                category: 'DEPOSIT',
+                action: 'DEPOSIT',
+                asset: deposit.currency || 'USDT',
+                amount: deposit.amount.toString(),
+                status: 'FAILED',
+                paymentStatus: 'ONCHAIN_REVERTED',
+                lifecycleStage: 'On-Chain Transaction Reverted / Failed',
+                txHash,
+                paymentMethod: 'USDT_BEP20',
+                edgeCaseFlag: 'FAILED',
+                summary: `On-chain BSC transaction ${txHash} reverted for ${deposit.depositCode}`,
+                metadata: { receiptStatus: receipt.status, explorerUrl: this.buildBscExplorerTxUrl(txHash) },
+            })
+                .catch(() => { });
             throw new Error('This transaction failed on BNB Smart Chain (reverted).');
         }
         const targetAddress = (deposit.destinationAddress || (await this.getCustodyBep20Address())).toLowerCase();
@@ -704,6 +763,26 @@ class BscDepositMonitorService {
                 explorerUrl,
             })
                 .catch(() => { });
+            adminActivityStream_service_1.adminActivityStreamService
+                .recordEvent({
+                referenceCode: deposit.depositCode,
+                userId: deposit.userId,
+                userEmail: deposit.user?.email,
+                category: 'DEPOSIT',
+                action: 'DEPOSIT',
+                asset: deposit.currency || 'USDT',
+                amount: event.amountDecimal.toFixed(2),
+                fiatValueUsd: event.amountDecimal.toFixed(2),
+                status: 'PROCESSING',
+                paymentStatus: 'LATE_PAYMENT',
+                lifecycleStage: 'Late On-Chain Payment Detected (Manual Review)',
+                txHash: event.txHash,
+                paymentMethod: 'USDT_BEP20',
+                edgeCaseFlag: 'HIGH_RISK',
+                summary: `Late BEP-20 transfer (${event.amountDecimal.toFixed(2)} USDT) detected after expiry on ${deposit.depositCode}`,
+                metadata: { confirmations: event.confirmations, explorerUrl },
+            })
+                .catch(() => { });
             return false;
         }
         // Case B: Significant amount discrepancy -> MANUAL_REVIEW
@@ -723,6 +802,26 @@ class BscDepositMonitorService {
                     adminNotes: `${deposit.adminNotes || ''} | [AMOUNT MISMATCH - MANUAL REVIEW] Expected ${expectedDec.toFixed(2)} USDT but detected ${event.amountDecimal.toFixed(2)} USDT in TX ${event.txHash}.`,
                 },
             });
+            adminActivityStream_service_1.adminActivityStreamService
+                .recordEvent({
+                referenceCode: deposit.depositCode,
+                userId: deposit.userId,
+                userEmail: deposit.user?.email,
+                category: 'DEPOSIT',
+                action: 'DEPOSIT',
+                asset: deposit.currency || 'USDT',
+                amount: event.amountDecimal.toFixed(2),
+                fiatValueUsd: event.amountDecimal.toFixed(2),
+                status: 'PARTIAL',
+                paymentStatus: 'AMOUNT_MISMATCH',
+                lifecycleStage: `Partial / Mismatched Payment (Expected ${expectedDec.toFixed(2)}, Received ${event.amountDecimal.toFixed(2)})`,
+                txHash: event.txHash,
+                paymentMethod: 'USDT_BEP20',
+                edgeCaseFlag: 'PARTIAL',
+                summary: `Amount mismatch on ${deposit.depositCode}: expected ${expectedDec.toFixed(2)} USDT, received ${event.amountDecimal.toFixed(2)} USDT on-chain`,
+                metadata: { expected: expectedDec.toFixed(2), detected: event.amountDecimal.toFixed(2), explorerUrl },
+            })
+                .catch(() => { });
             return false;
         }
         // Case C: Transaction detected, waiting for required block confirmations
@@ -742,6 +841,26 @@ class BscDepositMonitorService {
                     detectedAt: deposit.detectedAt || now,
                 },
             });
+            adminActivityStream_service_1.adminActivityStreamService
+                .recordEvent({
+                referenceCode: deposit.depositCode,
+                userId: deposit.userId,
+                userEmail: deposit.user?.email,
+                category: 'DEPOSIT',
+                action: 'DEPOSIT',
+                asset: deposit.currency || 'USDT',
+                amount: event.amountDecimal.toFixed(2),
+                fiatValueUsd: event.amountDecimal.toFixed(2),
+                status: 'PROCESSING',
+                paymentStatus: nextStage,
+                lifecycleStage: `2/4 Payment Detected on BSC (${event.confirmations}/${requiredConfs} confirmations)`,
+                txHash: event.txHash,
+                paymentMethod: 'USDT_BEP20',
+                edgeCaseFlag: 'NONE',
+                summary: `BSC transfer detected for ${deposit.depositCode}: ${event.amountDecimal.toFixed(2)} USDT (${event.confirmations}/${requiredConfs} confs)`,
+                metadata: { confirmations: event.confirmations, requiredConfs, explorerUrl },
+            })
+                .catch(() => { });
             return false;
         }
         // Case D: Required confirmations reached -> Automatically confirm & credit user wallet balance!
@@ -795,6 +914,30 @@ class BscDepositMonitorService {
             })
                 .catch(() => { });
         }
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: deposit.depositCode,
+            userId: deposit.userId,
+            userEmail: deposit.user?.email,
+            category: 'DEPOSIT',
+            action: 'DEPOSIT',
+            asset: deposit.currency || 'USDT',
+            amount: event.amountDecimal.toFixed(2),
+            fiatValueUsd: event.amountDecimal.toFixed(2),
+            feeAmount: '0.00',
+            feeCurrency: deposit.currency || 'USDT',
+            status: 'COMPLETED',
+            paymentStatus: 'CONFIRMED',
+            lifecycleStage: `4/4 Confirmed on BSC (${event.confirmations} confs) & Wallet Credited`,
+            balanceAfter: approval.balanceAfter,
+            balanceDelta: `+${event.amountDecimal.toFixed(2)} ${deposit.currency || 'USDT'}`,
+            txHash: event.txHash,
+            paymentMethod: 'USDT_BEP20',
+            edgeCaseFlag: 'NONE',
+            summary: `BEP-20 deposit ${deposit.depositCode} auto-confirmed & credited: +${event.amountDecimal.toFixed(2)} USDT (New Balance: ${approval.balanceAfter})`,
+            metadata: { confirmations: event.confirmations, explorerUrl },
+        })
+            .catch(() => { });
         return true;
     }
 }

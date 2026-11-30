@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { AdminOverviewLiveFeedWidget } from './AdminLiveActivityTab';
 import {
   Users,
   Coins,
@@ -134,6 +135,13 @@ export default function AdminOverviewTab({
         </div>
 
         <div className="flex items-center gap-3 flex-wrap">
+          <button
+            onClick={() => onNavigateTab('live')}
+            className="px-4 py-2 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-black rounded-xl transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
+            <span>Live Activity</span>
+          </button>
           <button
             onClick={() => onNavigateTab('alerts')}
             className={`px-4 py-2 text-xs font-bold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
@@ -270,6 +278,9 @@ export default function AdminOverviewTab({
           </p>
         </button>
       </div>
+
+      {/* Real-Time Platform Transaction Monitor Feed (SSE) */}
+      <AdminOverviewLiveFeedWidget onOpenFullMonitor={() => onNavigateTab('live')} />
 
       {/* Onboarding, KYC & Anti-Spam Security Overview */}
       {secMetrics && (

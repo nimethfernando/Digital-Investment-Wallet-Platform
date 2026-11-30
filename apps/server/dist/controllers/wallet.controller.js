@@ -1385,11 +1385,25 @@ class WalletController {
         try {
             const userId = req.user.id;
             const payload = await this.buildCustomerNotifications(userId);
+            const total = payload.notifications.length;
+            const rawPage = req.query.page ? parseInt(String(req.query.page), 10) : null;
+            const rawLimit = req.query.limit ? parseInt(String(req.query.limit), 10) : null;
+            let pagedNotifications = payload.notifications;
+            let pageNum = 1;
+            let limitNum = Math.max(1, total);
+            let totalPages = 1;
+            if (rawPage || rawLimit) {
+                limitNum = rawLimit && rawLimit > 0 ? Math.min(rawLimit, 100) : 20;
+                totalPages = Math.max(1, Math.ceil(total / limitNum));
+                pageNum = rawPage && rawPage > 0 ? Math.min(rawPage, totalPages) : 1;
+                pagedNotifications = payload.notifications.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+            }
             res.json({
                 success: true,
-                data: payload,
+                data: { ...payload, notifications: pagedNotifications },
                 summary: payload.summary,
-                notifications: payload.notifications,
+                notifications: pagedNotifications,
+                meta: { total, page: pageNum, limit: limitNum, totalPages },
             });
         }
         catch (err) {

@@ -6,9 +6,10 @@ import { usePathname } from 'next/navigation';
 import { useTheme } from '../context/ThemeContext';
 import { useLanguage, languageNames, Language } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { useFeatureControls } from '../context/FeatureControlContext';
 import { AvoraBankLogo } from './AvoraBankLogo';
 import { CustomerNotificationBell } from './CustomerNotificationBell';
-import { api } from '../lib/api';
+import { api, ADMIN_PORTAL_PATH } from '../lib/api';
 import {
   Sun,
   Moon,
@@ -56,6 +57,7 @@ export const Header: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const { language, setLanguage, enabledLanguages, availableLanguages, t } = useLanguage();
   const { user, isAdmin, logout, updateAvailability } = useAuth();
+  const { isFeatureEnabled } = useFeatureControls();
 
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -78,8 +80,8 @@ export const Header: React.FC = () => {
       .catch(() => {});
   }, [user]);
 
-  // Authenticated home destination: Admin goes to /admin, clients to /dashboard, guests to /
-  const homeHref = user ? (isAdmin ? '/admin' : '/dashboard') : '/';
+  // Authenticated home destination: Admin goes to secure Admin Portal, clients to /dashboard, guests to /
+  const homeHref = user ? (isAdmin ? ADMIN_PORTAL_PATH : '/dashboard') : '/';
   const isHomeActive = pathname === homeHref || (!user && pathname === '/');
 
   const closeMenus = () => {
@@ -120,21 +122,29 @@ export const Header: React.FC = () => {
       id: 'banking',
       label: 'Banking & Transfers',
       items: [
-        {
-          href: '/transfer',
-          label: 'Global Money Transfer',
-          description: 'Cross-border bank remittance across 8+ corridors',
-          badge: 'FX Live',
-          icon: Globe,
-        },
-        {
-          href: '/dashboard?tab=transfers',
-          label: 'Account & QR Transfers',
-          description: 'Instant zero-fee internal settlement via QR or AVR ID',
-          badge: 'Instant',
-          icon: QrCode,
-        },
-        ...(virtualCardsEnabled
+        ...(isFeatureEnabled('REMITTANCE')
+          ? [
+              {
+                href: '/transfer',
+                label: 'Global Money Transfer',
+                description: 'Cross-border bank remittance across 8+ corridors',
+                badge: 'FX Live',
+                icon: Globe,
+              },
+            ]
+          : []),
+        ...(isFeatureEnabled('INTERNAL_P2P_TRANSFER')
+          ? [
+              {
+                href: '/dashboard?tab=transfers',
+                label: 'Account & QR Transfers',
+                description: 'Instant zero-fee internal settlement via QR or AVR ID',
+                badge: 'Instant',
+                icon: QrCode,
+              },
+            ]
+          : []),
+        ...(virtualCardsEnabled && isFeatureEnabled('VIRTUAL_CARDS')
           ? [
               {
                 href: '/dashboard?tab=card',
@@ -144,25 +154,54 @@ export const Header: React.FC = () => {
               },
             ]
           : []),
-        {
-          href: '/dashboard?tab=swap',
-          label: 'Avora Pay & Instant Swap',
-          description: 'Multi-currency treasury wallet & real-time FX swap',
-          icon: Wallet,
-        },
+        ...(isFeatureEnabled('INSTANT_SWAP')
+          ? [
+              {
+                href: '/dashboard?tab=swap',
+                label: 'Avora Pay & Instant Swap',
+                description: 'Multi-currency treasury wallet & real-time FX swap',
+                icon: Wallet,
+              },
+            ]
+          : []),
       ],
     },
     {
       id: 'exchange',
       label: 'Exchange & Liquidity',
       items: [
-        {
-          href: '/p2p',
-          label: t('nav.p2p', 'P2P Escrow Marketplace'),
-          description: 'Verified peer-to-peer USDT & local fiat order book',
-          badge: 'Escrow',
-          icon: ArrowRightLeft,
-        },
+        ...(isFeatureEnabled('P2P_TRADING')
+          ? [
+              {
+                href: '/p2p',
+                label: t('nav.p2p', 'P2P Escrow Marketplace'),
+                description: 'Verified peer-to-peer USDT & local fiat order book',
+                badge: 'Escrow',
+                icon: ArrowRightLeft,
+              },
+            ]
+          : []),
+        ...(isFeatureEnabled('OTC_DESK')
+          ? [
+              {
+                href: '/exchange',
+                label: 'Institutional OTC Desk',
+                description: 'High-volume escrow desks & verified local settlement',
+                badge: 'OTC',
+                icon: Building2,
+              },
+            ]
+          : []),
+        ...(isFeatureEnabled('BUY_CRYPTO_ONRAMP')
+          ? [
+              {
+                href: '/buy-crypto',
+                label: 'Buy Crypto Direct',
+                description: 'Direct card, UPI & wire crypto purchasing',
+                icon: Coins,
+              },
+            ]
+          : []),
         {
           href: '/contact',
           label: 'Institutional Support Desk',
@@ -175,27 +214,39 @@ export const Header: React.FC = () => {
       id: 'wealth',
       label: 'Wealth & Markets',
       items: [
-        {
-          href: '/packages',
-          label: t('nav.packages', 'Fixed Deposit Packages'),
-          description: '1.0% monthly institutional yield with 6-month term',
-          badge: '12% APY',
-          icon: Package,
-        },
-        {
-          href: '/investments',
-          label: 'Startups · “I Want to List My Startup”',
-          description: 'Submit your venture for funding or invest in vetted growth startups',
-          badge: 'List Startup',
-          icon: TrendingUp,
-        },
-        {
-          href: '/token',
-          label: 'Avora Token ($AVR)',
-          description: 'Early-access token allocation & Mainnet Genesis roadmap',
-          badge: '$0.10',
-          icon: Coins,
-        },
+        ...(isFeatureEnabled('FD_PACKAGES')
+          ? [
+              {
+                href: '/packages',
+                label: t('nav.packages', 'Fixed Deposit Packages'),
+                description: '1.0% monthly institutional yield with 6-month term',
+                badge: '12% APY',
+                icon: Package,
+              },
+            ]
+          : []),
+        ...(isFeatureEnabled('VENTURE_INVESTMENTS')
+          ? [
+              {
+                href: '/investments',
+                label: 'Startups · “I Want to List My Startup”',
+                description: 'Submit your venture for funding or invest in vetted growth startups',
+                badge: 'List Startup',
+                icon: TrendingUp,
+              },
+            ]
+          : []),
+        ...(isFeatureEnabled('AVR_TOKEN_SALE')
+          ? [
+              {
+                href: '/token',
+                label: 'Avora Token ($AVR)',
+                description: 'Early-access token allocation & Mainnet Genesis roadmap',
+                badge: '$0.10',
+                icon: Coins,
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -235,7 +286,7 @@ export const Header: React.FC = () => {
         },
       ],
     },
-  ];
+  ].filter((g) => !g.items || g.items.length > 0);
 
   const guestNavGroups: NavGroup[] = [
     {
@@ -590,7 +641,7 @@ export const Header: React.FC = () => {
 
                   {isAdmin && (
                     <Link
-                      href="/admin"
+                      href={ADMIN_PORTAL_PATH}
                       className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/40 transition-colors border-t border-slate-100 dark:border-slate-800"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />

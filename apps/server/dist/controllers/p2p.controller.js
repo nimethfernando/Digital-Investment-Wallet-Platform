@@ -74,7 +74,7 @@ class P2PController {
      */
     async getOffers(req, res, next) {
         try {
-            const { side, cryptoCurrency, fiatCurrency, paymentMethod, amount, minCompletion, location, sortBy } = req.query;
+            const { side, cryptoCurrency, fiatCurrency, paymentMethod, amount, minCompletion, location, sortBy, page, limit } = req.query;
             const offers = await p2p_service_1.p2pService.getOffers({
                 side: side,
                 cryptoCurrency: cryptoCurrency,
@@ -85,7 +85,24 @@ class P2PController {
                 location: location,
                 sortBy: sortBy,
             });
-            res.json({ success: true, data: offers });
+            const total = offers.length;
+            const rawPage = page ? parseInt(String(page), 10) : null;
+            const rawLimit = limit ? parseInt(String(limit), 10) : null;
+            let data = offers;
+            let pageNum = 1;
+            let limitNum = Math.max(1, total);
+            let totalPages = 1;
+            if (rawPage || rawLimit) {
+                limitNum = rawLimit && rawLimit > 0 ? Math.min(rawLimit, 100) : 20;
+                totalPages = Math.max(1, Math.ceil(total / limitNum));
+                pageNum = rawPage && rawPage > 0 ? Math.min(rawPage, totalPages) : 1;
+                data = offers.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+            }
+            res.json({
+                success: true,
+                data,
+                meta: { total, page: pageNum, limit: limitNum, totalPages },
+            });
         }
         catch (err) {
             next(err);
@@ -280,9 +297,26 @@ class P2PController {
     async getUserOrders(req, res, next) {
         try {
             const userId = req.user.id;
-            const { filter } = req.query;
+            const { filter, page, limit } = req.query;
             const orders = await p2p_service_1.p2pService.getUserOrders(userId, filter);
-            res.json({ success: true, data: orders });
+            const total = orders.length;
+            const rawPage = page ? parseInt(String(page), 10) : null;
+            const rawLimit = limit ? parseInt(String(limit), 10) : null;
+            let data = orders;
+            let pageNum = 1;
+            let limitNum = Math.max(1, total);
+            let totalPages = 1;
+            if (rawPage || rawLimit) {
+                limitNum = rawLimit && rawLimit > 0 ? Math.min(rawLimit, 100) : 20;
+                totalPages = Math.max(1, Math.ceil(total / limitNum));
+                pageNum = rawPage && rawPage > 0 ? Math.min(rawPage, totalPages) : 1;
+                data = orders.slice((pageNum - 1) * limitNum, pageNum * limitNum);
+            }
+            res.json({
+                success: true,
+                data,
+                meta: { total, page: pageNum, limit: limitNum, totalPages },
+            });
         }
         catch (err) {
             next(err);

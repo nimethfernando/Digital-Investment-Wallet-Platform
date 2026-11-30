@@ -8,9 +8,9 @@ const fdEarlyRedemption_service_1 = require("../services/fdEarlyRedemption.servi
 const router = (0, express_1.Router)();
 // All package rules, tiers, and investor endpoints require authentication
 router.use(auth_1.authenticateToken);
-router.get('/tiers', (req, res, next) => package_controller_1.packageController.getTiers(req, res, next));
-router.get('/', (req, res, next) => package_controller_1.packageController.getUserPackages(req, res, next));
-router.post('/purchase', featureControl_service_1.featureControlService.requireFeature('FD_PACKAGES', async (req) => {
+router.get('/tiers', featureControl_service_1.featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true }), (req, res, next) => package_controller_1.packageController.getTiers(req, res, next));
+router.get('/', featureControl_service_1.featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) => package_controller_1.packageController.getUserPackages(req, res, next));
+router.post('/purchase', featureControl_service_1.featureControlService.requireFeature('FD_PURCHASE', async (req) => {
     await featureControl_service_1.featureControlService.assertCurrencyEnabled(req.body?.currency);
     await featureControl_service_1.featureControlService.assertGatewayEnabled(req.body?.depositMethod);
 }), (req, res, next) => package_controller_1.packageController.purchase(req, res, next));
@@ -37,7 +37,7 @@ router.get('/:id/early-redemption/quote', async (req, res, next) => {
         next(err);
     }
 });
-router.post('/:id/early-redemption', async (req, res, next) => {
+router.post('/:id/early-redemption', featureControl_service_1.featureControlService.requireFeature('FD_EARLY_REDEMPTION', undefined, { isExistingPendingSettlement: true }), async (req, res, next) => {
     try {
         const data = await fdEarlyRedemption_service_1.fdEarlyRedemptionService.requestEarlyRedemption(req.user.id, String(req.params.id), {
             acknowledged: req.body?.acknowledged === true || req.body?.acknowledged === 'true',

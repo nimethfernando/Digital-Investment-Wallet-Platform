@@ -6,6 +6,7 @@ import { authService } from './auth.service';
 import { rateService } from './rate.service';
 import { assertPackageRedemptionEligible } from './package.service';
 import { notificationService } from '../adapters/notification/notification.provider';
+import { adminActivityStreamService } from './adminActivityStream.service';
 
 Decimal.set({ precision: 28, rounding: Decimal.ROUND_HALF_UP });
 
@@ -422,6 +423,30 @@ export class WithdrawalService {
       { requestCode, userId, email: user.email, amount: amountDec.toFixed(4), currency, payoutMethod: params.payoutMethod }
     ).catch(() => {});
 
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: requestCode,
+        userId,
+        userEmail: user.email,
+        userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+        category: 'WITHDRAWAL',
+        action: 'WITHDRAWAL',
+        asset: currency,
+        amount: amountDec.toFixed(4),
+        feeAmount: withdrawalFeeAmount.toFixed(4),
+        feeCurrency: currency,
+        status: 'PENDING',
+        paymentStatus: 'REQUESTED',
+        lifecycleStage: '1/3 Withdrawal Requested — Balance Locked in Pending Settlement',
+        balanceAfter: result.balanceAfter,
+        balanceDelta: `-${amountDec.toFixed(2)} ${currency} (Fee: ${withdrawalFeeAmount.toFixed(2)}, Net Payout: ${netSettlementAmount.toFixed(2)})`,
+        paymentMethod: params.payoutMethod,
+        edgeCaseFlag: 'PENDING',
+        summary: `Withdrawal requested (${requestCode}): ${amountDec.toFixed(2)} ${currency} via ${payoutDesc} • Fee (${feePct}%): ${withdrawalFeeAmount.toFixed(2)} ${currency} • Net: ${netSettlementAmount.toFixed(2)} ${currency}`,
+        metadata: { withdrawalId: result.withdrawal.id, feePct, netSettlementAmount: netSettlementAmount.toFixed(2), payoutMethod: params.payoutMethod },
+      })
+      .catch(() => {});
+
     return result;
   }
 
@@ -660,6 +685,34 @@ export class WithdrawalService {
       `,
     }).catch(() => {});
 
+    let settledDetails: Record<string, any> = {};
+    try {
+      settledDetails = settled.payoutDetails ? JSON.parse(settled.payoutDetails) : {};
+    } catch {}
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: wth.requestCode,
+        userId: wth.userId,
+        userEmail: wth.user?.email,
+        userName: `${wth.user?.firstName || ''} ${wth.user?.lastName || ''}`.trim() || wth.user?.email,
+        category: 'WITHDRAWAL',
+        action: 'WITHDRAWAL',
+        asset: wth.currency,
+        amount: amountDec.toFixed(4),
+        feeAmount: settledDetails.withdrawalFeeAmount ? String(settledDetails.withdrawalFeeAmount) : undefined,
+        feeCurrency: wth.currency,
+        status: 'COMPLETED',
+        paymentStatus: 'SETTLED',
+        lifecycleStage: '3/3 Settled & Payout Dispatched',
+        balanceDelta: `Settled ${amountDec.toFixed(2)} ${wth.currency} (Net: ${settledDetails.netSettlementAmount || amountDec.toFixed(2)} ${wth.currency})`,
+        txHash: settled.settlementReference || settlementReference,
+        paymentMethod: wth.payoutMethod,
+        edgeCaseFlag: 'NONE',
+        summary: `Withdrawal settled (${wth.requestCode}): ${amountDec.toFixed(2)} ${wth.currency} via ${wth.payoutMethod} (Ref/TX: ${settled.settlementReference || settlementReference})`,
+        metadata: { adminUserId, feePct: settledDetails.withdrawalFeePct || 0, netSent: settledDetails.netSettlementAmount },
+      })
+      .catch(() => {});
+
     return settled;
   }
 
@@ -776,7 +829,30 @@ export class WithdrawalService {
           },
         });
 
-        return updatedWth;
+      adminActivityStreamService
+        .recordEvent({
+          referenceCode: wth.requestCode,
+          userId: wth.userId,
+          userEmail: wth.user?.email,
+          userName: `${wth.user?.firstName || ''} ${wth.user?.lastName || ''}`.trim() || wth.user?.email,
+          category: 'WITHDRAWAL',
+          action: 'WITHDRAWAL',
+          asset: wth.currency,
+          amount: amountDec.toFixed(4),
+          status: 'REJECTED',
+          paymentStatus: 'REFUNDED',
+          lifecycleStage: 'Withdrawal Rejected — Funds Returned to Available Balance',
+          balanceBefore: availBal.toFixed(8),
+          balanceAfter: newAvail.toFixed(8),
+          balanceDelta: `+${amountDec.toFixed(2)} ${wth.currency} Refunded`,
+          paymentMethod: wth.payoutMethod,
+          edgeCaseFlag: 'REJECTED',
+          summary: `Withdrawal rejected & refunded (${wth.requestCode}): ${reason}`,
+          metadata: { adminUserId, reason },
+        })
+        .catch(() => {});
+
+      return updatedWth;
       },
       { timeout: 30000, maxWait: 10000 }
     );

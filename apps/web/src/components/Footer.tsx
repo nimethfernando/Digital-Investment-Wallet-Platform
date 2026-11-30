@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { useFeatureControls } from '../context/FeatureControlContext';
 import { MapPin, Phone, Mail, Clock, ShieldAlert, CreditCard, Send, Lock, Sparkles, CheckCircle2 } from 'lucide-react';
 import { AvoraBankLogo } from './AvoraBankLogo';
 import { api, extractErrorMessage } from '../lib/api';
@@ -12,6 +13,7 @@ import { api, extractErrorMessage } from '../lib/api';
 export const Footer: React.FC = () => {
   const { t } = useLanguage();
   const { user } = useAuth();
+  const { isFeatureEnabled } = useFeatureControls();
   const pathname = usePathname();
   const isOnAuthRoute = pathname === '/login' || pathname === '/register';
   const [newsletterEmail, setNewsletterEmail] = useState('');
@@ -136,36 +138,48 @@ export const Footer: React.FC = () => {
                   Banking & Facilities
                 </h4>
                 <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
-                  <li>
-                    <Link href="/transfer" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
-                      Global Remittance Corridors
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/investments" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
-                      Startup Equity Marketplace
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/packages" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
-                      Digital Investment Packages
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/exchange" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
-                      Global OTC Liquidity Desk
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/p2p" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
-                      P2P Trading Board (Escrow)
-                    </Link>
-                  </li>
-                  <li>
-                    <Link href="/token" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
-                      Avora Token ($AVR) Hub
-                    </Link>
-                  </li>
+                  {isFeatureEnabled('REMITTANCE') && (
+                    <li>
+                      <Link href="/transfer" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
+                        Global Remittance Corridors
+                      </Link>
+                    </li>
+                  )}
+                  {isFeatureEnabled('VENTURE_INVESTMENTS') && (
+                    <li>
+                      <Link href="/investments" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
+                        Startup Equity Marketplace
+                      </Link>
+                    </li>
+                  )}
+                  {isFeatureEnabled('FD_PACKAGES') && (
+                    <li>
+                      <Link href="/packages" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
+                        Digital Investment Packages
+                      </Link>
+                    </li>
+                  )}
+                  {isFeatureEnabled('OTC_DESK') && (
+                    <li>
+                      <Link href="/exchange" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
+                        Global OTC Liquidity Desk
+                      </Link>
+                    </li>
+                  )}
+                  {isFeatureEnabled('P2P_TRADING') && (
+                    <li>
+                      <Link href="/p2p" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
+                        P2P Trading Board (Escrow)
+                      </Link>
+                    </li>
+                  )}
+                  {isFeatureEnabled('AVR_TOKEN_SALE') && (
+                    <li>
+                      <Link href="/token" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
+                        Avora Token ($AVR) Hub
+                      </Link>
+                    </li>
+                  )}
                 </ul>
               </div>
 

@@ -4,23 +4,59 @@ import { ventureMatchmakingService } from '../services/ventureMatchmaking.servic
 export class VentureMatchmakingController {
   /**
    * GET /api/v1/investments/dealflow/opportunities
-   * List dealflow opportunities with search & filters
+   * List dealflow opportunities with search, multi-category filters, preference matching & server-side pagination
    */
   async listOpportunities(req: Request, res: Response, next: NextFunction) {
     try {
-      const { intent, dealType, industry, search, status, includeClosedHistory } =
-        req.query as Record<string, string>;
-      const viewerUserId = (req as any).user?.id || (req as any).user?.userId;
-      const list = await ventureMatchmakingService.listOpportunities({
+      const {
         intent,
         dealType,
         industry,
+        category,
+        categories,
+        stage,
+        search,
+        status,
+        includeClosedHistory,
+        matchMyProfile,
+        sortBy,
+        page,
+        limit,
+      } = req.query as Record<string, string>;
+      const viewerUserId = (req as any).user?.id || (req as any).user?.userId;
+      const result = await ventureMatchmakingService.listOpportunitiesPaginated({
+        intent,
+        dealType,
+        industry,
+        category,
+        categories,
+        stage,
         search,
         status,
         includeClosedHistory: includeClosedHistory === 'true',
+        matchMyProfile: matchMyProfile === 'true',
+        sortBy,
+        page,
+        limit,
         viewerUserId,
       });
-      res.json({ success: true, count: list.length, data: list });
+      res.json({
+        success: true,
+        count: result.items.length,
+        total: result.total,
+        page: result.page,
+        limit: result.limit,
+        totalPages: result.totalPages,
+        hasViewerProfiles: result.hasViewerProfiles,
+        availableCategories: result.availableCategories,
+        data: result.items,
+        meta: {
+          total: result.total,
+          page: result.page,
+          limit: result.limit,
+          totalPages: result.totalPages,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -155,18 +191,39 @@ export class VentureMatchmakingController {
    */
   async adminListOpportunities(req: Request, res: Response, next: NextFunction) {
     try {
-      const { intent, dealType, industry, status, visibility, search } =
+      const { intent, dealType, industry, category, categories, stage, status, visibility, search, sortBy, page, limit } =
         req.query as Record<string, string>;
-      const list = await ventureMatchmakingService.listOpportunities({
+      const result = await ventureMatchmakingService.listOpportunitiesPaginated({
         intent,
         dealType,
         industry,
+        category,
+        categories,
+        stage,
         status: status || 'ALL',
         visibility: visibility || 'ALL',
         search,
+        sortBy,
+        page,
+        limit: limit || '20',
         isAdmin: true,
       });
-      res.json({ success: true, count: list.length, data: list });
+      res.json({
+        success: true,
+        count: result.items.length,
+        total: result.total,
+        page: result.page,
+        limit: result.limit,
+        totalPages: result.totalPages,
+        availableCategories: result.availableCategories,
+        data: result.items,
+        meta: {
+          total: result.total,
+          page: result.page,
+          limit: result.limit,
+          totalPages: result.totalPages,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -197,15 +254,34 @@ export class VentureMatchmakingController {
    */
   async adminListApplications(req: Request, res: Response, next: NextFunction) {
     try {
-      const { opportunityId, status, dealType, intent, search } = req.query as Record<string, string>;
-      const list = await ventureMatchmakingService.adminListApplications({
+      const { opportunityId, status, dealType, intent, category, categories, search, page, limit } =
+        req.query as Record<string, string>;
+      const result = await ventureMatchmakingService.adminListApplicationsPaginated({
         opportunityId,
         status,
         dealType,
         intent,
+        category,
+        categories,
         search,
+        page,
+        limit: limit || '20',
       });
-      res.json({ success: true, count: list.length, data: list });
+      res.json({
+        success: true,
+        count: result.items.length,
+        total: result.total,
+        page: result.page,
+        limit: result.limit,
+        totalPages: result.totalPages,
+        data: result.items,
+        meta: {
+          total: result.total,
+          page: result.page,
+          limit: result.limit,
+          totalPages: result.totalPages,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -255,16 +331,29 @@ export class VentureMatchmakingController {
    */
   async adminGetMatchSuggestions(req: Request, res: Response, next: NextFunction) {
     try {
-      const { investorOpportunityId, startupListingId, startupOpportunityId, dealType, search } =
+      const { investorOpportunityId, startupListingId, startupOpportunityId, dealType, category, categories, search, page, limit } =
         req.query as Record<string, string>;
       const data = await ventureMatchmakingService.getAdminMatchSuggestions({
         investorOpportunityId,
         startupListingId,
         startupOpportunityId,
         dealType,
+        category,
+        categories,
         search,
+        page,
+        limit: limit || '20',
       });
-      res.json({ success: true, data });
+      res.json({
+        success: true,
+        data,
+        meta: {
+          total: data.total,
+          page: data.page,
+          limit: data.limit,
+          totalPages: data.totalPages,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -275,9 +364,32 @@ export class VentureMatchmakingController {
    */
   async adminListMatches(req: Request, res: Response, next: NextFunction) {
     try {
-      const { status, dealType, search } = req.query as Record<string, string>;
-      const data = await ventureMatchmakingService.adminListMatches({ status, dealType, search });
-      res.json({ success: true, count: data.matches.length, data: data.matches, counts: data.counts });
+      const { status, dealType, category, categories, search, page, limit } = req.query as Record<string, string>;
+      const data = await ventureMatchmakingService.adminListMatches({
+        status,
+        dealType,
+        category,
+        categories,
+        search,
+        page,
+        limit: limit || '20',
+      });
+      res.json({
+        success: true,
+        count: data.matches.length,
+        total: data.total,
+        page: data.page,
+        limit: data.limit,
+        totalPages: data.totalPages,
+        data: data.matches,
+        counts: data.counts,
+        meta: {
+          total: data.total,
+          page: data.page,
+          limit: data.limit,
+          totalPages: data.totalPages,
+        },
+      });
     } catch (err) {
       next(err);
     }
