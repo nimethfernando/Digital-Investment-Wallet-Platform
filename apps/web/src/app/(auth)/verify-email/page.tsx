@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api, extractErrorMessage } from '../../../lib/api';
@@ -18,42 +18,98 @@ function VerifyEmailContent() {
   const [token, setToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
+  // Strict one-shot guards so React StrictMode & user hydration never fire duplicate verification or resend calls
+  const autoVerifiedTokenRef = useRef<string | null>(null);
+  const autoSentEmailRef = useRef<string | null>(null);
+
   useEffect(() => {
-    const urlEmail = searchParams.get('email') || user?.email || '';
-    const urlToken = searchParams.get('token') || '';
-    if (urlEmail) setEmail(urlEmail);
-    if (urlToken) {
+    if (resendCooldown <= 0) return;
+    const t = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [resendCooldown]);
+
+  useEffect(() => {
+    const urlEmail = (searchParams.get('email') || user?.email || '').trim();
+    const urlToken = (searchParams.get('token') || '').trim();
+    const deliveryWarn = searchParams.get('deliveryWarn');
+    const autoSend = searchParams.get('autosend') === '1';
+
+    if (urlEmail) {
+      setEmail((prev) => prev || urlEmail);
+    }
+
+    if (deliveryWarn === '1') {
+      setError(
+        'Your account was created, but our mail server could not deliver the verification email automatically. Click "Resend Verification Code" below or contact avorabank@gmail.com.'
+      );
+    }
+
+    // 1. One-click email link verification (strictly once per token)
+    if (urlToken && autoVerifiedTokenRef.current !== urlToken) {
+      autoVerifiedTokenRef.current = urlToken;
       setToken(urlToken);
-      handleVerify({ token: urlToken, email: urlEmail });
+      void handleVerify({ token: urlToken, email: urlEmail });
+      return;
+    }
+
+    // 2. Auto-send a fresh 6-digit code once when coming from Dashboard "Verify Email" button
+    if (!urlToken && autoSend && urlEmail && autoSentEmailRef.current !== urlEmail) {
+      autoSentEmailRef.current = urlEmail;
+      void handleResend(urlEmail);
     }
   }, [searchParams, user?.email]);
 
   const handleVerify = async (override?: { token?: string; email?: string; code?: string }) => {
+    const targetEmail = (override?.email ?? email).trim();
+    const targetToken = (override?.token ?? '').trim();
+    const targetCode = (override?.code ?? code).replace(/\D/g, '').trim();
+
+    if (!targetToken && (!targetEmail || targetCode.length < 6)) {
+      setError('Please enter your registered email and the 6-digit verification code.');
+      return;
+    }
+
     setError(null);
     setLoading(true);
     try {
-      const payload = override?.token
-        ? { token: override.token, email: override.email || email }
-        : { email: email.trim(), code: code.trim() };
+      const payload = targetToken
+        ? { token: targetToken, ...(targetEmail ? { email: targetEmail } : {}) }
+        : { email: targetEmail, code: targetCode };
 
       const res = await api.post('/auth/verify-email', payload);
       if (res.data?.success) {
-        if (res.data.token && typeof window !== 'undefined') {
-          localStorage.setItem('avora_token', res.data.token);
-        }
-        if (res.data.user && typeof window !== 'undefined') {
-          localStorage.setItem('avora_user', JSON.stringify(res.data.user));
+        if (typeof window !== 'undefined') {
+          sessionStorage.removeItem('avora_pending_verify_email');
+          if (res.data.token) {
+            localStorage.setItem('avora_token', res.data.token);
+          }
+          if (res.data.user) {
+            localStorage.setItem('avora_user', JSON.stringify(res.data.user));
+          } else {
+            // Ensure cached user immediately reflects emailVerified = true
+            try {
+              const raw = localStorage.getItem('avora_user');
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                parsed.emailVerified = true;
+                localStorage.setItem('avora_user', JSON.stringify(parsed));
+              }
+            } catch {}
+          }
         }
         setSuccess(true);
         setInfoMessage(res.data.message || 'Email verified successfully!');
         await refreshUser().catch(() => {});
         setTimeout(() => {
           window.location.replace('/dashboard');
-        }, 1800);
+        }, 1600);
       }
     } catch (err: any) {
       setError(extractErrorMessage(err, 'Failed to verify email. Please double-check your 6-digit code.'));
@@ -62,8 +118,9 @@ function VerifyEmailContent() {
     }
   };
 
-  const handleResend = async () => {
-    if (!email.trim()) {
+  const handleResend = async (explicitEmail?: string) => {
+    const targetEmail = (explicitEmail ?? email).trim();
+    if (!targetEmail) {
       setError('Enter your registered email address first.');
       return;
     }
@@ -71,10 +128,25 @@ function VerifyEmailContent() {
     setError(null);
     setInfoMessage(null);
     try {
-      const res = await api.post('/auth/resend-verification', { email: email.trim() });
-      setInfoMessage(res.data?.message || 'A fresh 6-digit verification code has been sent to your email.');
+      const res = await api.post('/auth/resend-verification', { email: targetEmail });
+      if (res.data?.alreadyVerified) {
+        setSuccess(true);
+        setInfoMessage(res.data.message || 'Your email address is already verified!');
+        await refreshUser().catch(() => {});
+        setTimeout(() => window.location.replace('/dashboard'), 1500);
+        return;
+      }
+      setInfoMessage(
+        res.data?.message || 'A fresh 6-digit verification code has been sent to your email. Please check your inbox and spam folder.'
+      );
+      setResendCooldown(45);
     } catch (err: any) {
-      setError(extractErrorMessage(err, 'Failed to resend verification email.'));
+      setError(
+        extractErrorMessage(
+          err,
+          'Unable to send verification email right now. Please try again shortly or contact avorabank@gmail.com.'
+        )
+      );
     } finally {
       setResending(false);
     }
@@ -95,7 +167,7 @@ function VerifyEmailContent() {
             Verify Your Email
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Enter the 6-digit code sent to your inbox to activate your account security credentials before proceeding to KYC verification.
+            Enter the 6-digit code sent to your inbox (or click the link in the email) to activate your account security credentials before proceeding to KYC verification.
           </p>
         </div>
 
@@ -158,6 +230,7 @@ function VerifyEmailContent() {
               <input
                 type="text"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={6}
                 required={!token}
                 value={code}
@@ -179,18 +252,29 @@ function VerifyEmailContent() {
             <div className="flex items-center justify-between pt-2 text-xs text-slate-500">
               <button
                 type="button"
-                onClick={handleResend}
-                disabled={resending}
+                onClick={() => handleResend()}
+                disabled={resending || resendCooldown > 0}
                 className="inline-flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${resending ? 'animate-spin' : ''}`} />
-                <span>{resending ? 'Sending...' : 'Resend Verification Code'}</span>
+                <span>
+                  {resending
+                    ? 'Sending...'
+                    : resendCooldown > 0
+                    ? `Resend in ${resendCooldown}s`
+                    : 'Resend Verification Code'}
+                </span>
               </button>
 
               {user ? (
                 <button
                   type="button"
-                  onClick={() => router.replace('/dashboard')}
+                  onClick={() => {
+                    if (typeof window !== 'undefined') {
+                      sessionStorage.removeItem('avora_pending_verify_email');
+                    }
+                    router.replace('/dashboard');
+                  }}
                   className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
                 >
                   Verify later in Dashboard

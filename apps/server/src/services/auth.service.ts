@@ -151,6 +151,19 @@ export class AuthService {
     return updated;
   }
 
+  private resolveSafeClientBaseUrl(requestOrigin?: string): string {
+    const raw = String(requestOrigin || '').trim().replace(/\/+$/, '');
+    if (
+      raw &&
+      (/^https?:\/\/([a-zA-Z0-9-]+\.)*avorabank\.com$/i.test(raw) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw) ||
+        /^https:\/\/[a-zA-Z0-9-]+\.vercel\.app$/i.test(raw))
+    ) {
+      return raw;
+    }
+    return (process.env.CLIENT_URL || 'https://www.avorabank.com').replace(/\/+$/, '');
+  }
+
   async register(data: {
     email: string;
     password: string;
@@ -165,6 +178,7 @@ export class AuthService {
     captchaToken?: string;
     captchaAnswer?: string;
     honeypot?: string;
+    requestOrigin?: string;
   }) {
     await compliancePolicyService.ensureComplianceSchema();
     const policy = await compliancePolicyService.getPolicy();
@@ -287,13 +301,15 @@ export class AuthService {
         .catch(() => {});
     }
 
-    const clientUrl = process.env.CLIENT_URL || 'https://www.avorabank.com';
+    const clientUrl = this.resolveSafeClientBaseUrl(data.requestOrigin);
     const verifyUrl = `${clientUrl}/verify-email?token=${verificationSecretToken}&email=${encodeURIComponent(user.email)}`;
 
-    // Send email verification link & 6-digit code (non-blocking)
-    notificationService.sendEmail({
+    // Await real email delivery (HTTPS API or SMTP) so we accurately report whether the verification email was delivered
+    const emailDelivery = await notificationService.sendEmailDetailed({
       to: user.email,
       subject: 'Welcome to Avora Bank — Verify Your Email Address',
+      awaitDelivery: true,
+      text: `Welcome to Avora Bank! Your 6-digit verification code is ${verificationCode}. Or verify here: ${verifyUrl}`,
       html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; background: #090d16; color: #f8fafc; padding: 32px; border-radius: 16px; border: 1px solid #1e293b;">
           <h2 style="color: #10b981; margin-top: 0;">Verify Your Avora Bank Account</h2>
@@ -308,14 +324,31 @@ export class AuthService {
           <p style="font-size: 11px; color: #64748b;">This code expires in 24 hours. Note: Registration alone does not grant full financial access — KYC verification is required before using protected features.</p>
         </div>
       `,
-    }).catch(() => {});
+    });
+
+    if (!emailDelivery.delivered) {
+      await prisma.adminAuditLog
+        .create({
+          data: {
+            userId: user.id,
+            action: 'EMAIL_VERIFICATION_DELIVERY_FAILED',
+            entity: 'Notification',
+            entityId: user.id,
+            details: `Verification email failed on signup for ${user.email}: ${emailDelivery.error || 'Unknown transport error'}`,
+          },
+        })
+        .catch(() => {});
+    }
 
     const enforceOnLogin = policy.emailVerification.enforceEmailVerificationOnLoginForNewUsers;
     const token = enforceOnLogin ? null : this.generateToken(user.id, user.email, user.role);
 
     return {
       requiresEmailVerification: enforceOnLogin,
-      emailVerificationSent: true,
+      emailVerificationSent: emailDelivery.delivered,
+      emailDeliveryError: emailDelivery.delivered
+        ? undefined
+        : 'Account created, but the verification email could not be delivered right now. Please click Resend on the next screen or contact avorabank@gmail.com.',
       user: {
         id: user.id,
         email: user.email,
@@ -339,8 +372,8 @@ export class AuthService {
   async verifyEmail(params: { email?: string; code?: string; token?: string; ipAddress?: string }) {
     await compliancePolicyService.ensureComplianceSchema();
     const cleanEmail = params.email ? params.email.toLowerCase().trim() : '';
-    const cleanCode = params.code ? params.code.trim() : '';
-    const cleanToken = params.token ? params.token.trim() : '';
+    const cleanCode = params.code ? String(params.code).replace(/[\s-]+/g, '').trim() : '';
+    const cleanToken = params.token ? String(params.token).trim() : '';
 
     if (!cleanToken && (!cleanEmail || !cleanCode)) {
       throw Object.assign(new Error('Verification token or email with 6-digit code is required.'), { statusCode: 400 });
@@ -349,6 +382,10 @@ export class AuthService {
     let user = cleanEmail
       ? await prisma.user.findUnique({ where: { email: cleanEmail } })
       : await prisma.user.findFirst({ where: { emailVerificationToken: { contains: cleanToken } } });
+
+    if (!user && cleanToken) {
+      user = await prisma.user.findFirst({ where: { emailVerificationToken: { contains: cleanToken } } });
+    }
 
     if (!user) {
       throw Object.assign(new Error('Verification record not found or invalid.'), { statusCode: 400 });
@@ -361,6 +398,17 @@ export class AuthService {
         alreadyVerified: true,
         message: 'Your email address is already verified.',
         token: jwtToken,
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          displayName: user.displayName,
+          role: user.role,
+          kycStatus: user.kycStatus,
+          emailVerified: true,
+          twoFactorEnabled: user.twoFactorEnabled,
+        },
       };
     }
 
@@ -380,9 +428,9 @@ export class AuthService {
     }
 
     const tokenMatched = Boolean(cleanToken && parsed.token && cleanToken === parsed.token);
-    const codeMatched = Boolean(cleanCode && parsed.code && cleanCode === parsed.code);
+    const codeMatched = Boolean(cleanCode && parsed.code && cleanCode === String(parsed.code).trim());
     if (!tokenMatched && !codeMatched) {
-      throw Object.assign(new Error('Invalid verification code or token.'), { statusCode: 400 });
+      throw Object.assign(new Error('Invalid verification code or token. Please check the latest email or click Resend.'), { statusCode: 400 });
     }
 
     const updated = await prisma.user.update({
@@ -426,7 +474,7 @@ export class AuthService {
     };
   }
 
-  async resendVerificationEmail(email: string) {
+  async resendVerificationEmail(email: string, requestOrigin?: string) {
     await compliancePolicyService.ensureComplianceSchema();
     const cleanEmail = email.toLowerCase().trim();
     const user = await prisma.user.findUnique({ where: { email: cleanEmail } });
@@ -450,25 +498,56 @@ export class AuthService {
       data: { emailVerificationToken: verificationPayload },
     });
 
-    const clientUrl = process.env.CLIENT_URL || 'https://www.avorabank.com';
+    const clientUrl = this.resolveSafeClientBaseUrl(requestOrigin);
     const verifyUrl = `${clientUrl}/verify-email?token=${verificationSecretToken}&email=${encodeURIComponent(user.email)}`;
 
-    notificationService.sendEmail({
+    const delivery = await notificationService.sendEmailDetailed({
       to: user.email,
       subject: 'Avora Bank — Your Email Verification Code',
+      awaitDelivery: true,
+      text: `Your Avora Bank 6-digit email verification code is ${verificationCode}. Or click this link to verify: ${verifyUrl}`,
       html: `
-        <div style="font-family: sans-serif; padding: 24px; background: #090d16; color: #f8fafc; border-radius: 14px;">
-          <h2 style="color: #10b981;">Email Verification Code</h2>
-          <p>Use the 6-digit verification code below or click the link to verify your Avora Bank account:</p>
-          <p style="font-size: 28px; font-weight: 900; font-family: monospace; letter-spacing: 6px; color: #10b981;">${verificationCode}</p>
-          <p><a href="${verifyUrl}" style="color: #38bdf8;">Verify Email Address &rarr;</a></p>
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 28px; background: #090d16; color: #f8fafc; border-radius: 16px; border: 1px solid #1e293b;">
+          <h2 style="color: #10b981; margin-top: 0;">Avora Bank — Email Verification Code</h2>
+          <p style="color: #cbd5e1; font-size: 14px;">Use the 6-digit verification code below or click the button to verify your Avora Bank account:</p>
+          <div style="margin: 22px 0; padding: 16px; background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; text-align: center;">
+            <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px;">Your 6-Digit Verification Code</div>
+            <div style="font-size: 30px; font-weight: 900; font-family: monospace; letter-spacing: 6px; color: #10b981; margin-top: 6px;">${verificationCode}</div>
+          </div>
+          <div style="text-align: center; margin: 22px 0;">
+            <a href="${verifyUrl}" style="display: inline-block; background: #10b981; color: #090d16; font-weight: 800; padding: 12px 24px; border-radius: 10px; text-decoration: none;">Verify Email Address &rarr;</a>
+          </div>
+          <p style="font-size: 11px; color: #64748b;">This code expires in 24 hours. If you did not request this, you can safely ignore this email.</p>
         </div>
       `,
-    }).catch(() => {});
+    });
+
+    if (!delivery.delivered) {
+      await prisma.adminAuditLog
+        .create({
+          data: {
+            userId: user.id,
+            action: 'EMAIL_VERIFICATION_DELIVERY_FAILED',
+            entity: 'Notification',
+            entityId: user.id,
+            details: `Resend verification email failed for ${user.email}: ${delivery.error || 'Unknown transport error'}`,
+          },
+        })
+        .catch(() => {});
+
+      throw Object.assign(
+        new Error(
+          'Unable to send verification email right now due to mail server connectivity. Please try again in a moment or contact support at avorabank@gmail.com.'
+        ),
+        { statusCode: 503, code: 'EMAIL_DELIVERY_FAILED' }
+      );
+    }
 
     return {
       success: true,
-      message: 'Verification email & 6-digit code dispatched. Please check your inbox.',
+      delivered: true,
+      provider: delivery.provider,
+      message: 'Verification email & 6-digit code sent! Please check your inbox (and Spam/Promotions folder).',
     };
   }
 

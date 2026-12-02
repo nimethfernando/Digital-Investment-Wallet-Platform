@@ -47,9 +47,11 @@ export const register = async (req: Request, res: Response, next: NextFunction) 
   try {
     const data = registerSchema.parse(req.body);
     const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || req.socket.remoteAddress || null;
+    const requestOrigin = (req.headers.origin as string) || undefined;
     const result = await authService.register({
       ...data,
       signupIp: clientIp || undefined,
+      requestOrigin,
     });
     res.status(201).json({ success: true, ...result });
   } catch (err) {
@@ -105,7 +107,8 @@ export const resendVerification = async (req: Request, res: Response, next: Next
     if (!email) {
       return res.status(400).json({ success: false, message: 'Email address is required.' });
     }
-    const result = await authService.resendVerificationEmail(email);
+    const requestOrigin = (req.headers.origin as string) || undefined;
+    const result = await authService.resendVerificationEmail(email, requestOrigin);
     res.json(result);
   } catch (err) {
     next(err);

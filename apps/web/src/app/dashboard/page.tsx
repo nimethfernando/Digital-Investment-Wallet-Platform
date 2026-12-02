@@ -1895,7 +1895,7 @@ function DashboardContent() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {viewedUser.emailVerified === false && (
                   <Link
-                    href={`/verify-email?email=${encodeURIComponent(viewedUser.email)}`}
+                    href={`/verify-email?email=${encodeURIComponent(viewedUser.email)}&autosend=1`}
                     className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-xs"
                   >
                     Verify Email

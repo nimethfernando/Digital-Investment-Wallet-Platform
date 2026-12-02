@@ -19,6 +19,8 @@ services:
         generateValue: true
       - key: CORS_ORIGIN
         value: https://www.avorabank.com,https://avorabank.com
+      - key: CLIENT_URL
+        value: https://www.avorabank.com
       - key: EMAIL_HOST
         value: smtp.gmail.com
       - key: EMAIL_PORT
@@ -29,8 +31,16 @@ services:
         sync: false
       - key: EMAIL_FROM
         value: "Avora Bank <gnbmailsender@gmail.com>"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_WEBHOOK_URL
+        sync: false
+      - key: EMAIL_WEBHOOK_SECRET
+        sync: false
       - key: ADMIN_NOTIFICATION_EMAIL
-        value: gnbmailsender@gmail.com
+        value: avorabank@gmail.com
       - key: RAZORPAY_KEY_ID
         sync: false
       - key: RAZORPAY_KEY_SECRET

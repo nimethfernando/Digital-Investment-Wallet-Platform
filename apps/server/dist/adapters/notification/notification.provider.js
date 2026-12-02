@@ -6,10 +6,26 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.notificationService = exports.SmtpNotificationProvider = void 0;
 const nodemailer_1 = __importDefault(require("nodemailer"));
 const config_1 = require("../../config");
+const prisma_1 = require("../../lib/prisma");
 const REQUIRED_ADMIN_EMAIL = 'avorabank@gmail.com';
+function parseSender(fromRaw) {
+    const match = String(fromRaw || '').match(/^(.*?)\s*<([^>]+)>$/);
+    if (match) {
+        return {
+            name: match[1].replace(/^["']|["']$/g, '').trim() || 'Avora Bank',
+            email: match[2].trim(),
+        };
+    }
+    const clean = String(fromRaw || '').trim();
+    return {
+        name: 'Avora Bank',
+        email: clean.includes('@') ? clean : config_1.config.email.user || 'gnbmailsender@gmail.com',
+    };
+}
 class SmtpNotificationProvider {
-    name = 'SmtpNotificationProvider';
+    name = 'HybridEmailNotificationProvider';
     transporter = null;
+    sslFallbackTransporter = null;
     constructor() {
         const user = config_1.config.email.user;
         const pass = config_1.config.email.pass;
@@ -20,19 +36,76 @@ class SmtpNotificationProvider {
                 host,
                 port,
                 secure: port === 465,
-                auth: {
-                    user,
-                    pass,
-                },
-                connectionTimeout: 10000,
-                greetingTimeout: 10000,
-                socketTimeout: 15000,
+                auth: { user, pass },
+                connectionTimeout: 8000,
+                greetingTimeout: 8000,
+                socketTimeout: 12000,
             });
+            if (port !== 465) {
+                this.sslFallbackTransporter = nodemailer_1.default.createTransport({
+                    host,
+                    port: 465,
+                    secure: true,
+                    auth: { user, pass },
+                    connectionTimeout: 8000,
+                    greetingTimeout: 8000,
+                    socketTimeout: 12000,
+                });
+            }
             console.log(`[NotificationProvider] SMTP initialized successfully with user: ${user} (${host}:${port})`);
         }
         else {
-            console.warn('[NotificationProvider] EMAIL_USER / EMAIL_PASS not set. Emails will be logged to console.');
+            console.warn('[NotificationProvider] EMAIL_USER / EMAIL_PASS not set. Relying on HTTPS email API if configured.');
         }
+        const activeHttps = [];
+        if (config_1.config.email.resendApiKey)
+            activeHttps.push('Resend');
+        if (config_1.config.email.brevoApiKey)
+            activeHttps.push('Brevo');
+        if (config_1.config.email.sendgridApiKey)
+            activeHttps.push('SendGrid');
+        if (config_1.config.email.webhookUrl)
+            activeHttps.push('HTTPS-Webhook');
+        if (activeHttps.length > 0) {
+            console.log(`[NotificationProvider] HTTPS (Port 443) email transport(s) active: ${activeHttps.join(', ')}`);
+        }
+    }
+    /**
+     * Load optional HTTPS email provider keys from env vars or Admin CMS settings (allowing zero-redeploy configuration).
+     */
+    async resolveRuntimeEmailKeys() {
+        let cmsMap = {};
+        try {
+            const rows = await prisma_1.prisma.cmsSetting.findMany({
+                where: {
+                    key: {
+                        in: [
+                            'email_resend_api_key',
+                            'email_resend_from',
+                            'email_brevo_api_key',
+                            'email_sendgrid_api_key',
+                            'email_webhook_url',
+                            'email_webhook_secret',
+                        ],
+                    },
+                },
+            });
+            for (const r of rows) {
+                if (r.value)
+                    cmsMap[r.key] = String(r.value).trim();
+            }
+        }
+        catch {
+            // ignore transient DB read issues
+        }
+        return {
+            resendApiKey: config_1.config.email.resendApiKey || cmsMap.email_resend_api_key || '',
+            resendFrom: config_1.config.email.resendFrom || cmsMap.email_resend_from || '',
+            brevoApiKey: config_1.config.email.brevoApiKey || cmsMap.email_brevo_api_key || '',
+            sendgridApiKey: config_1.config.email.sendgridApiKey || cmsMap.email_sendgrid_api_key || '',
+            webhookUrl: config_1.config.email.webhookUrl || cmsMap.email_webhook_url || '',
+            webhookSecret: config_1.config.email.webhookSecret || cmsMap.email_webhook_secret || '',
+        };
     }
     getAdminRecipients() {
         const rawList = [config_1.config.email.adminNotify, REQUIRED_ADMIN_EMAIL]
@@ -53,26 +126,198 @@ class SmtpNotificationProvider {
     }
     async verifySmtpConnection() {
         const adminRecipients = this.getAdminRecipients();
-        if (!this.transporter) {
-            return { ok: false, user: config_1.config.email.user, adminRecipients, error: 'SMTP transporter not configured' };
+        const keys = await this.resolveRuntimeEmailKeys();
+        const httpsProviders = [];
+        if (keys.resendApiKey)
+            httpsProviders.push('Resend API (HTTPS:443)');
+        if (keys.brevoApiKey)
+            httpsProviders.push('Brevo API (HTTPS:443)');
+        if (keys.sendgridApiKey)
+            httpsProviders.push('SendGrid API (HTTPS:443)');
+        if (keys.webhookUrl)
+            httpsProviders.push('Custom Email Webhook / Apps Script (HTTPS:443)');
+        let smtpOk = false;
+        let smtpErr;
+        if (this.transporter) {
+            try {
+                await Promise.race([
+                    this.transporter.verify(),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('SMTP verify timed out (port may be blocked by host firewall)')), 8000)),
+                ]);
+                smtpOk = true;
+            }
+            catch (err) {
+                smtpErr = err?.message || String(err);
+            }
         }
+        else {
+            smtpErr = 'SMTP transporter not configured';
+        }
+        return {
+            ok: httpsProviders.length > 0 || smtpOk,
+            user: config_1.config.email.user,
+            adminRecipients,
+            httpsProviders,
+            smtpOk,
+            error: httpsProviders.length > 0 || smtpOk ? undefined : smtpErr,
+        };
+    }
+    async trySendViaResend(apiKey, fromRaw, options) {
         try {
-            await this.transporter.verify();
-            return { ok: true, user: config_1.config.email.user, adminRecipients };
+            const toList = options.to
+                .split(/[,;]+/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+            const res = await fetch('https://api.resend.com/emails', {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    from: fromRaw,
+                    to: toList,
+                    subject: options.subject,
+                    html: options.html,
+                    ...(options.text ? { text: options.text } : {}),
+                    ...(options.attachments && options.attachments.length > 0
+                        ? {
+                            attachments: options.attachments.map((att) => ({
+                                filename: att.filename,
+                                content: Buffer.isBuffer(att.content)
+                                    ? att.content.toString('base64')
+                                    : Buffer.from(att.content, 'utf8').toString('base64'),
+                            })),
+                        }
+                        : {}),
+                }),
+                signal: AbortSignal.timeout(10000),
+            });
+            if (!res.ok) {
+                const body = await res.text().catch(() => '');
+                return { delivered: false, provider: 'Resend', error: `HTTP ${res.status}: ${body.slice(0, 220)}` };
+            }
+            return { delivered: true, provider: 'Resend' };
         }
         catch (err) {
-            return { ok: false, user: config_1.config.email.user, adminRecipients, error: err?.message || String(err) };
+            return { delivered: false, provider: 'Resend', error: err?.message || String(err) };
         }
     }
-    async sendEmail(options) {
-        const fromAddress = config_1.config.email.from || `Avora Bank <${config_1.config.email.user || 'gnbmailsender@gmail.com'}>`;
-        console.log(`[NotificationProvider] Email dispatched to ${options.to} - "${options.subject}"`);
-        if ((process.env.NODE_ENV === 'test' && process.env.FORCE_SMTP_TEST !== 'true') || !this.transporter) {
-            return true;
+    async trySendViaBrevo(apiKey, fromRaw, options) {
+        try {
+            const sender = parseSender(fromRaw);
+            const toList = options.to
+                .split(/[,;]+/)
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .map((email) => ({ email }));
+            const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+                method: 'POST',
+                headers: {
+                    'api-key': apiKey,
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                },
+                body: JSON.stringify({
+                    sender: { name: sender.name, email: sender.email },
+                    to: toList,
+                    subject: options.subject,
+                    htmlContent: options.html,
+                    ...(options.text ? { textContent: options.text } : {}),
+                    ...(options.attachments && options.attachments.length > 0
+                        ? {
+                            attachment: options.attachments.map((att) => ({
+                                name: att.filename,
+                                content: Buffer.isBuffer(att.content)
+                                    ? att.content.toString('base64')
+                                    : Buffer.from(att.content, 'utf8').toString('base64'),
+                            })),
+                        }
+                        : {}),
+                }),
+                signal: AbortSignal.timeout(10000),
+            });
+            if (!res.ok) {
+                const body = await res.text().catch(() => '');
+                return { delivered: false, provider: 'Brevo', error: `HTTP ${res.status}: ${body.slice(0, 220)}` };
+            }
+            return { delivered: true, provider: 'Brevo' };
         }
-        const dispatchPromise = (async () => {
+        catch (err) {
+            return { delivered: false, provider: 'Brevo', error: err?.message || String(err) };
+        }
+    }
+    async trySendViaSendGrid(apiKey, fromRaw, options) {
+        try {
+            const sender = parseSender(fromRaw);
+            const toList = options.to
+                .split(/[,;]+/)
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .map((email) => ({ email }));
+            const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    personalizations: [{ to: toList }],
+                    from: { email: sender.email, name: sender.name },
+                    subject: options.subject,
+                    content: [
+                        ...(options.text ? [{ type: 'text/plain', value: options.text }] : []),
+                        { type: 'text/html', value: options.html },
+                    ],
+                }),
+                signal: AbortSignal.timeout(10000),
+            });
+            if (!res.ok) {
+                const body = await res.text().catch(() => '');
+                return { delivered: false, provider: 'SendGrid', error: `HTTP ${res.status}: ${body.slice(0, 220)}` };
+            }
+            return { delivered: true, provider: 'SendGrid' };
+        }
+        catch (err) {
+            return { delivered: false, provider: 'SendGrid', error: err?.message || String(err) };
+        }
+    }
+    async trySendViaWebhook(webhookUrl, webhookSecret, fromRaw, options) {
+        try {
+            const res = await fetch(webhookUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(webhookSecret ? { 'X-Webhook-Secret': webhookSecret } : {}),
+                },
+                body: JSON.stringify({
+                    secret: webhookSecret || undefined,
+                    from: fromRaw,
+                    to: options.to,
+                    subject: options.subject,
+                    html: options.html,
+                    text: options.text || undefined,
+                }),
+                redirect: 'follow',
+                signal: AbortSignal.timeout(12000),
+            });
+            if (!res.ok) {
+                const body = await res.text().catch(() => '');
+                return { delivered: false, provider: 'HTTPS-Webhook', error: `HTTP ${res.status}: ${body.slice(0, 220)}` };
+            }
+            return { delivered: true, provider: 'HTTPS-Webhook' };
+        }
+        catch (err) {
+            return { delivered: false, provider: 'HTTPS-Webhook', error: err?.message || String(err) };
+        }
+    }
+    async trySendViaSmtp(fromAddress, options) {
+        if (!this.transporter) {
+            return { delivered: false, provider: 'SMTP', error: 'SMTP credentials (EMAIL_USER/EMAIL_PASS) not configured' };
+        }
+        const sendWith = async (transporter, label) => {
             try {
-                const emailPromise = this.transporter.sendMail({
+                const mailPromise = transporter.sendMail({
                     from: fromAddress,
                     to: options.to,
                     subject: options.subject,
@@ -80,23 +325,85 @@ class SmtpNotificationProvider {
                     text: options.text,
                     ...(options.attachments && options.attachments.length > 0 ? { attachments: options.attachments } : {}),
                 });
-                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('SMTP connection timed out')), 15000));
-                await Promise.race([emailPromise, timeoutPromise]);
-                return true;
+                const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} connection timed out (host firewall may block outbound SMTP ports 465/587)`)), 10000));
+                await Promise.race([mailPromise, timeoutPromise]);
+                return { delivered: true, provider: label };
             }
-            catch (error) {
-                console.warn('[NotificationProvider] SMTP delivery notice:', error?.message || error);
-                return false;
+            catch (err) {
+                return { delivered: false, provider: label, error: err?.message || String(err) };
             }
-        })();
-        if (process.env.FORCE_SMTP_TEST === 'true') {
-            return await dispatchPromise;
+        };
+        const primary = await sendWith(this.transporter, `SMTP:${config_1.config.email.port || 587}`);
+        if (primary.delivered)
+            return primary;
+        if (this.sslFallbackTransporter) {
+            const fallback = await sendWith(this.sslFallbackTransporter, 'SMTP:465');
+            if (fallback.delivered)
+                return fallback;
+            return {
+                delivered: false,
+                provider: 'SMTP',
+                error: `${primary.error} | SSL:465 fallback: ${fallback.error}`,
+            };
         }
-        // Dispatch asynchronously in background so caller HTTP endpoints NEVER block or hang
+        return primary;
+    }
+    async dispatchNow(options) {
+        const fromAddress = config_1.config.email.from || `Avora Bank <${config_1.config.email.user || 'gnbmailsender@gmail.com'}>`;
+        const keys = await this.resolveRuntimeEmailKeys();
+        const errors = [];
+        // 1. Prefer HTTPS (Port 443) Email Transports first (never blocked on Render Free Tier / Vercel / EC2)
+        if (keys.resendApiKey) {
+            const r = await this.trySendViaResend(keys.resendApiKey, keys.resendFrom || fromAddress, options);
+            if (r.delivered)
+                return r;
+            errors.push(`Resend: ${r.error}`);
+        }
+        if (keys.brevoApiKey) {
+            const r = await this.trySendViaBrevo(keys.brevoApiKey, fromAddress, options);
+            if (r.delivered)
+                return r;
+            errors.push(`Brevo: ${r.error}`);
+        }
+        if (keys.sendgridApiKey) {
+            const r = await this.trySendViaSendGrid(keys.sendgridApiKey, fromAddress, options);
+            if (r.delivered)
+                return r;
+            errors.push(`SendGrid: ${r.error}`);
+        }
+        if (keys.webhookUrl) {
+            const r = await this.trySendViaWebhook(keys.webhookUrl, keys.webhookSecret, fromAddress, options);
+            if (r.delivered)
+                return r;
+            errors.push(`Webhook: ${r.error}`);
+        }
+        // 2. Fallback to SMTP (Port 587 -> Port 465 SSL)
+        const smtpRes = await this.trySendViaSmtp(fromAddress, options);
+        if (smtpRes.delivered)
+            return smtpRes;
+        errors.push(`SMTP: ${smtpRes.error}`);
+        const combinedErr = errors.join(' || ');
+        console.warn(`[NotificationProvider] Email delivery failed to ${options.to}: ${combinedErr}`);
+        return { delivered: false, provider: 'NONE', error: combinedErr };
+    }
+    async sendEmailDetailed(options) {
+        console.log(`[NotificationProvider] Dispatching email to ${options.to} - "${options.subject}"`);
+        if (process.env.NODE_ENV === 'test' && process.env.FORCE_SMTP_TEST !== 'true') {
+            return { delivered: true, provider: 'TEST_MOCK' };
+        }
+        const mustAwait = Boolean(options.awaitDelivery || process.env.FORCE_SMTP_TEST === 'true');
+        if (mustAwait) {
+            return await this.dispatchNow(options);
+        }
+        // Background dispatch for non-blocking notifications
         setImmediate(() => {
-            void dispatchPromise;
+            void this.dispatchNow(options);
         });
-        return true;
+        return { delivered: true, provider: 'QUEUED_ASYNC' };
+    }
+    async sendEmail(options) {
+        const res = await this.sendEmailDetailed(options);
+        return res.delivered;
     }
     async sendAdminAlert(subject, message, meta) {
         const recipients = this.getAdminRecipients();

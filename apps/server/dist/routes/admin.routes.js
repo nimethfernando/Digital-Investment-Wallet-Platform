@@ -181,6 +181,8 @@ router.get('/transactions/lookup', (req, res, next) => admin_controller_1.adminC
 router.get('/audit-logs', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.getAdminAuditLogs(req, res, next));
 // System Controls & Announcement Broadcast
 router.get('/system/status', (req, res, next) => admin_controller_1.adminController.getSystemStatus(req, res, next));
+router.get('/system/email-health', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.getEmailHealth(req, res, next));
+router.post('/system/email-test', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res) => admin_controller_1.adminController.sendTestEmail(req, res));
 router.post('/system/settings', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.updateSystemStatus(req, res, next));
 router.post('/system/self-test', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.runFinancialSelfTest(req, res, next));
 router.get('/system/backup-excel/status', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.getExcelBackupStatus(req, res, next));

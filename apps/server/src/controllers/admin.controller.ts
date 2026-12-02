@@ -9701,6 +9701,48 @@ export class AdminController {
       }
     });
   }
+
+  /**
+   * GET /api/v1/ops-console/system/email-health
+   * Live diagnostics for HTTPS email APIs (Resend/Brevo/SendGrid/Webhook) and SMTP connectivity
+   */
+  async getEmailHealth(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const diag = await notificationService.verifySmtpConnection();
+      res.json({ success: true, data: diag });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * POST /api/v1/ops-console/system/email-test
+   * Send a live test verification email and return exact transport provider or failure diagnostics
+   */
+  async sendTestEmail(req: Request, res: Response) {
+    try {
+      const to = String(req.body?.to || (req as any).user?.email || '').trim();
+      if (!to || !to.includes('@')) {
+        return res.status(400).json({ success: false, message: 'A valid destination email address is required.' });
+      }
+      const result = await notificationService.sendEmailDetailed({
+        to,
+        subject: 'Avora Bank — Live Email Transport Test',
+        awaitDelivery: true,
+        text: `Live email delivery test from Avora Bank at ${new Date().toISOString()}.`,
+        html: `<div style="font-family:sans-serif;padding:20px;background:#090d16;color:#f8fafc;border-radius:12px;"><h3 style="color:#10b981;margin-top:0;">Avora Bank Email Transport Verified</h3><p>This test email was delivered successfully at <code>${new Date().toISOString()}</code>.</p></div>`,
+      });
+      res.status(result.delivered ? 200 : 503).json({
+        success: result.delivered,
+        data: result,
+        message: result.delivered
+          ? `Test email delivered successfully via ${result.provider} to ${to}.`
+          : `Test email delivery failed: ${result.error}`,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err?.message || 'Failed to send test email.' });
+    }
+  }
 }
 
 export const adminController = new AdminController();

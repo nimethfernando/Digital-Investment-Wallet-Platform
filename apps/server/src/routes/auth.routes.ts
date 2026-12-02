@@ -25,7 +25,7 @@ import {
   instantVerifyKyc,
   detectLocation,
 } from '../controllers/auth.controller';
-import { authenticateToken, requireRole } from '../middleware/auth';
+import { authenticateToken, optionalAuthenticateToken, requireRole } from '../middleware/auth';
 import {
   authRateLimiter,
   registerRateLimiter,
@@ -42,7 +42,7 @@ router.get('/detect-location', publicLookupRateLimiter, detectLocation);
 router.get('/check-display-name', publicLookupRateLimiter, checkDisplayName);
 router.post('/register', registerRateLimiter, featureControlService.requireFeature('USER_REGISTRATION'), register);
 router.post('/verify-email', verificationRateLimiter, verifyEmail);
-router.post('/resend-verification', verificationRateLimiter, resendVerification);
+router.post('/resend-verification', verificationRateLimiter, optionalAuthenticateToken, resendVerification);
 router.post('/login', authRateLimiter, login);
 router.post('/forgot-password', authRateLimiter, forgotPassword);
 router.post('/reset-password', authRateLimiter, resetPassword);

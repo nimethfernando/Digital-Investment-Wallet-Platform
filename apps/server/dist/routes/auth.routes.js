@@ -13,7 +13,7 @@ router.get('/detect-location', rate_limiter_1.publicLookupRateLimiter, auth_cont
 router.get('/check-display-name', rate_limiter_1.publicLookupRateLimiter, auth_controller_1.checkDisplayName);
 router.post('/register', rate_limiter_1.registerRateLimiter, featureControl_service_1.featureControlService.requireFeature('USER_REGISTRATION'), auth_controller_1.register);
 router.post('/verify-email', rate_limiter_1.verificationRateLimiter, auth_controller_1.verifyEmail);
-router.post('/resend-verification', rate_limiter_1.verificationRateLimiter, auth_controller_1.resendVerification);
+router.post('/resend-verification', rate_limiter_1.verificationRateLimiter, auth_1.optionalAuthenticateToken, auth_controller_1.resendVerification);
 router.post('/login', rate_limiter_1.authRateLimiter, auth_controller_1.login);
 router.post('/forgot-password', rate_limiter_1.authRateLimiter, auth_controller_1.forgotPassword);
 router.post('/reset-password', rate_limiter_1.authRateLimiter, auth_controller_1.resetPassword);

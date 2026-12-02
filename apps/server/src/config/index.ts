@@ -17,6 +17,12 @@ export const config = {
     port: Number(process.env.EMAIL_PORT) || 587,
     from: process.env.EMAIL_FROM || 'Avora Bank <gnbmailsender@gmail.com>',
     adminNotify: (process.env.ADMIN_NOTIFICATION_EMAIL || 'avorabank@gmail.com').trim(),
+    resendApiKey: (process.env.RESEND_API_KEY || '').trim(),
+    resendFrom: (process.env.RESEND_FROM || '').trim(),
+    brevoApiKey: (process.env.BREVO_API_KEY || '').trim(),
+    sendgridApiKey: (process.env.SENDGRID_API_KEY || '').trim(),
+    webhookUrl: (process.env.EMAIL_WEBHOOK_URL || '').trim(),
+    webhookSecret: (process.env.EMAIL_WEBHOOK_SECRET || '').trim(),
   },
   uploadDir: process.env.UPLOAD_DIR || './uploads',
 };

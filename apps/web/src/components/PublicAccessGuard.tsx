@@ -85,6 +85,12 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
 
     // 1. Authenticated user visiting Login / Register / Forgot Password -> redirect immediately
     if (user && isAuthScreen) {
+      const pendingVerifyEmail =
+        typeof window !== 'undefined' ? sessionStorage.getItem('avora_pending_verify_email') : null;
+      if (pendingVerifyEmail && user.emailVerified === false) {
+        router.replace(`/verify-email?email=${encodeURIComponent(pendingVerifyEmail)}`);
+        return;
+      }
       const searchParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const redirectUrl = searchParams?.get('redirect');
       if (user.mustChangePassword) {

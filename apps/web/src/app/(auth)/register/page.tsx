@@ -62,6 +62,12 @@ export default function RegisterPage() {
 
   useEffect(() => {
     if (!isLoading && user) {
+      const pendingVerifyEmail =
+        typeof window !== 'undefined' ? sessionStorage.getItem('avora_pending_verify_email') : null;
+      if (pendingVerifyEmail && user.emailVerified === false) {
+        router.replace(`/verify-email?email=${encodeURIComponent(pendingVerifyEmail)}`);
+        return;
+      }
       if (user.role === 'ADMIN' || user.role === 'STAFF') {
         router.replace(ADMIN_PORTAL_PATH);
       } else if (redirectParam && !redirectParam.startsWith('/login') && !redirectParam.startsWith('/register')) {
@@ -287,6 +293,10 @@ export default function RegisterPage() {
             ).slice(0, 64)
           : undefined;
 
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('avora_pending_verify_email', emailTrimmed);
+      }
+
       const regRes = await register({
         firstName: firstTrimmed,
         lastName: lastTrimmed,
@@ -303,11 +313,14 @@ export default function RegisterPage() {
         honeypot,
       });
 
-      if (regRes?.requiresEmailVerification || (regRes?.emailVerificationSent && !regRes?.user?.emailVerified)) {
-        router.replace(`/verify-email?email=${encodeURIComponent(emailTrimmed)}`);
+      if (regRes?.requiresEmailVerification || !regRes?.user?.emailVerified) {
+        const warnParam = regRes?.emailVerificationSent === false ? '&deliveryWarn=1' : '';
+        router.replace(`/verify-email?email=${encodeURIComponent(emailTrimmed)}${warnParam}`);
       } else if (redirectParam && !redirectParam.startsWith('/login') && !redirectParam.startsWith('/register')) {
+        if (typeof window !== 'undefined') sessionStorage.removeItem('avora_pending_verify_email');
         router.replace(redirectParam);
       } else {
+        if (typeof window !== 'undefined') sessionStorage.removeItem('avora_pending_verify_email');
         router.replace('/dashboard');
       }
     } catch (err: any) {

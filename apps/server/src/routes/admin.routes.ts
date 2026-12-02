@@ -293,6 +293,8 @@ router.get('/audit-logs', requireRole([Role.ADMIN]), (req, res, next) => adminCo
 
 // System Controls & Announcement Broadcast
 router.get('/system/status', (req, res, next) => adminController.getSystemStatus(req, res, next));
+router.get('/system/email-health', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.getEmailHealth(req, res, next));
+router.post('/system/email-test', requireRole([Role.ADMIN]), (req, res) => adminController.sendTestEmail(req, res));
 router.post('/system/settings', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.updateSystemStatus(req, res, next));
 router.post('/system/self-test', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.runFinancialSelfTest(req, res, next));
 router.get('/system/backup-excel/status', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.getExcelBackupStatus(req, res, next));
