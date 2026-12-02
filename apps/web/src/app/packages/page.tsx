@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureControls } from '../../context/FeatureControlContext';
 import { api } from '../../lib/api';
 import { buildPlatformVariablesFromSettings } from '../../lib/blog-data';
 import {
@@ -31,6 +32,8 @@ export default function PackagesPage() {
   const router = useRouter();
   const { t } = useLanguage();
   const { user } = useAuth();
+  const { isFeatureEnabled } = useFeatureControls();
+  const [hasActiveUpiOptions, setHasActiveUpiOptions] = useState<boolean>(false);
 
   const [selectedAmount, setSelectedAmount] = useState<number>(5000);
   const [selectedTerm, setSelectedTerm] = useState<number>(6); // 3, 6, 12 months
@@ -87,6 +90,39 @@ export default function PackagesPage() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setHasActiveUpiOptions(false);
+      return;
+    }
+    api.get('/wallet/deposit/instructions', { params: { _t: Date.now() } })
+      .then((res) => {
+        const upi = res.data?.data?.upi;
+        const methods = Array.isArray(upi?.methods) ? upi.methods : [];
+        setHasActiveUpiOptions(Boolean(upi?.enabled && methods.length > 0));
+      })
+      .catch(() => setHasActiveUpiOptions(false));
+  }, [user]);
+
+  const depositsAllowed = isFeatureEnabled('DEPOSITS');
+  const upiFundingAvailable = depositsAllowed && isFeatureEnabled('GATEWAY_UPI_IMPS') && hasActiveUpiOptions;
+  const cardFundingAvailable =
+    depositsAllowed && isFeatureEnabled('GATEWAY_RAZORPAY') && isFeatureEnabled('GATEWAY_CARD_PAYMENT');
+  const usdtFundingAvailable =
+    depositsAllowed && isFeatureEnabled('GATEWAY_CRYPTO_ONCHAIN') && isFeatureEnabled('NETWORK_USDT_BEP20');
+  const wireFundingAvailable = depositsAllowed && isFeatureEnabled('GATEWAY_BANK_WIRE');
+
+  useEffect(() => {
+    if (
+      (depositMethod === 'UPI' && !upiFundingAvailable) ||
+      (depositMethod === 'RAZORPAY' && !cardFundingAvailable) ||
+      (depositMethod === 'USDT_TRC20' && !usdtFundingAvailable) ||
+      (depositMethod === 'BANK_WIRE' && !wireFundingAvailable)
+    ) {
+      setDepositMethod('WALLET_BALANCE');
+    }
+  }, [depositMethod, upiFundingAvailable, cardFundingAvailable, usdtFundingAvailable, wireFundingAvailable]);
 
   const vars = buildPlatformVariablesFromSettings(cmsSettings);
   const terms = pkgConfig.availableTerms.map((t) => ({
@@ -390,73 +426,81 @@ export default function PackagesPage() {
               <span className="text-[11px] text-slate-500">Instant 1-Click • 0% Fee</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setDepositMethod('UPI')}
-              className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
-                depositMethod === 'UPI'
-                  ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
-                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-center gap-2 mb-1">
-                <QrCode className="w-4 h-4 text-emerald-600" />
-                <span className="text-xs font-bold text-slate-900 dark:text-white">UPI (India)</span>
-              </div>
-              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                0% Avora Fee • QR &amp; Proof
-              </span>
-            </button>
+            {upiFundingAvailable && (
+              <button
+                type="button"
+                onClick={() => setDepositMethod('UPI')}
+                className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                  depositMethod === 'UPI'
+                    ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <QrCode className="w-4 h-4 text-emerald-600" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">UPI (India)</span>
+                </div>
+                <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                  0% Avora Fee • QR &amp; Proof
+                </span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setDepositMethod('RAZORPAY')}
-              className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
-                depositMethod === 'RAZORPAY'
-                  ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/30 ring-2 ring-blue-500/20'
-                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-center gap-2 mb-1">
-                <CreditCard className="w-4 h-4 text-blue-600" />
-                <span className="text-xs font-bold text-slate-900 dark:text-white">Card Payment</span>
-              </div>
-              <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold">
-                {rzpCommPct.toFixed(1)}% Fee ({rzpGatewayPct.toFixed(1)}% RZP + {rzpSpreadPct.toFixed(1)}% Avora)
-              </span>
-            </button>
+            {cardFundingAvailable && (
+              <button
+                type="button"
+                onClick={() => setDepositMethod('RAZORPAY')}
+                className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                  depositMethod === 'RAZORPAY'
+                    ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/30 ring-2 ring-blue-500/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <CreditCard className="w-4 h-4 text-blue-600" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">Card Payment</span>
+                </div>
+                <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold">
+                  {rzpCommPct.toFixed(1)}% Fee ({rzpGatewayPct.toFixed(1)}% RZP + {rzpSpreadPct.toFixed(1)}% Avora)
+                </span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setDepositMethod('USDT_TRC20')}
-              className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
-                depositMethod === 'USDT_TRC20'
-                  ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
-                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-center gap-2 mb-1">
-                <Smartphone className="w-4 h-4 text-emerald-600" />
-                <span className="text-xs font-bold text-slate-900 dark:text-white">USDT (BEP-20)</span>
-              </div>
-              <span className="text-[11px] text-slate-500">0% Deposit Fee • On-Chain</span>
-            </button>
+            {usdtFundingAvailable && (
+              <button
+                type="button"
+                onClick={() => setDepositMethod('USDT_TRC20')}
+                className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                  depositMethod === 'USDT_TRC20'
+                    ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <Smartphone className="w-4 h-4 text-emerald-600" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">USDT (BEP-20)</span>
+                </div>
+                <span className="text-[11px] text-slate-500">0% Deposit Fee • On-Chain</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setDepositMethod('BANK_WIRE')}
-              className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
-                depositMethod === 'BANK_WIRE'
-                  ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
-                  : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
-              }`}
-            >
-              <div className="flex items-center gap-2 mb-1">
-                <Building className="w-4 h-4 text-emerald-600" />
-                <span className="text-xs font-bold text-slate-900 dark:text-white">Bank Wire / SWIFT</span>
-              </div>
-              <span className="text-[11px] text-slate-500">Institutional Fiat Rail</span>
-            </button>
+            {wireFundingAvailable && (
+              <button
+                type="button"
+                onClick={() => setDepositMethod('BANK_WIRE')}
+                className={`p-3.5 rounded-xl border text-left transition-all flex flex-col justify-between cursor-pointer ${
+                  depositMethod === 'BANK_WIRE'
+                    ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/30 ring-2 ring-emerald-500/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <Building className="w-4 h-4 text-emerald-600" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">Bank Wire / SWIFT</span>
+                </div>
+                <span className="text-[11px] text-slate-500">Institutional Fiat Rail</span>
+              </button>
+            )}
           </div>
 
           {depositMethod === 'UPI' && (

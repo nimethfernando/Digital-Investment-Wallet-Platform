@@ -185,8 +185,9 @@ const getBlogPost = async (req, res, next) => {
     try {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         const slug = req.params.slug;
-        const includeDrafts = req.query.preview === 'true';
-        const raw = req.query.raw === 'true';
+        const isAdminOrStaff = req.user?.role === 'ADMIN' || req.user?.role === 'STAFF';
+        const includeDrafts = isAdminOrStaff && req.query.preview === 'true';
+        const raw = isAdminOrStaff && req.query.raw === 'true';
         let blog = await cms_service_1.cmsService.getBlogPostBySlug(slug, includeDrafts, raw);
         if (!blog)
             return res.status(404).json({ success: false, message: 'Blog post not found' });
@@ -211,37 +212,59 @@ const getBlogPost = async (req, res, next) => {
     }
 };
 exports.getBlogPost = getBlogPost;
-const getBlogBannerMedia = async (req, res, next) => {
+const getBlogBannerMedia = async (req, res, _next) => {
+    const rawSlug = String(req.params.slug || 'market-brief').replace(/\.svg$/i, '');
     try {
-        const rawSlug = String(req.params.slug || '').replace(/\.svg$/i, '');
-        const post = await prisma_1.prisma.blogPost.findUnique({
+        const post = await prisma_1.prisma.blogPost
+            .findUnique({
             where: { slug: rawSlug },
             select: { slug: true, title: true, bannerData: true },
-        });
+        })
+            .catch(() => null);
         const svg = autoContent_service_1.autoContentService.renderBannerSvg(rawSlug, post?.bannerData, post?.title);
         res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache, max-age=0, must-revalidate');
-        res.send(svg);
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+        return res.status(200).send(svg);
     }
     catch (err) {
-        next(err);
+        console.warn('[CMS] Banner SVG fallback invoked for slug:', rawSlug, err);
+        const fallbackSvg = autoContent_service_1.autoContentService.renderBannerSvg(rawSlug, null, 'Avora Institutional Market Briefing');
+        res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('Cache-Control', 'no-cache');
+        return res.status(200).send(fallbackSvg);
     }
 };
 exports.getBlogBannerMedia = getBlogBannerMedia;
-const getBlogMemeMedia = async (req, res, next) => {
+const getBlogMemeMedia = async (req, res, _next) => {
+    const rawSlug = String(req.params.slug || 'market-brief').replace(/\.svg$/i, '');
     try {
-        const rawSlug = String(req.params.slug || '').replace(/\.svg$/i, '');
-        const post = await prisma_1.prisma.blogPost.findUnique({
+        const post = await prisma_1.prisma.blogPost
+            .findUnique({
             where: { slug: rawSlug },
             select: { ticker: true, memeData: true },
-        });
+        })
+            .catch(() => null);
         const svg = autoContent_service_1.autoContentService.renderMemeSvg(post?.memeData, post?.ticker || 'MARKET');
         res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache, max-age=0, must-revalidate');
-        res.send(svg);
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+        return res.status(200).send(svg);
     }
     catch (err) {
-        next(err);
+        console.warn('[CMS] Meme SVG fallback invoked for slug:', rawSlug, err);
+        const fallbackSvg = autoContent_service_1.autoContentService.renderMemeSvg(null, 'MARKET');
+        res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.setHeader('Cache-Control', 'no-cache');
+        return res.status(200).send(fallbackSvg);
     }
 };
 exports.getBlogMemeMedia = getBlogMemeMedia;

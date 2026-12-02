@@ -130,7 +130,9 @@ class P2PController {
             if (!userId) {
                 return res.status(401).json({ success: false, message: 'Authentication required.' });
             }
-            const offers = await p2p_service_1.p2pService.getMyOffers(userId);
+            const fiatCurrency = typeof req.query.fiatCurrency === 'string' ? req.query.fiatCurrency.trim().toUpperCase() : undefined;
+            const includeDisabled = req.query.includeDisabled === 'true';
+            const offers = await p2p_service_1.p2pService.getMyOffers(userId, { fiatCurrency, includeDisabled });
             res.json({ success: true, data: offers });
         }
         catch (err) {

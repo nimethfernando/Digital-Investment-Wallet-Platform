@@ -16,7 +16,7 @@ try {
   if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   }
-  ['documents', 'branding', 'brochures', 'receipts', 'upi-qr'].forEach((sub) => {
+  ['documents', 'branding', 'brochures', 'receipts', 'upi-qr', 'venture-assets', 'ai-covers'].forEach((sub) => {
     const p = path.join(uploadDir, sub);
     if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
   });
@@ -31,6 +31,7 @@ const storage = multer.diskStorage({
     else if (file.fieldname === 'brochure') folder = 'brochures';
     else if (file.fieldname === 'upi_qr') folder = 'upi-qr';
     else if (file.fieldname === 'proof') folder = 'receipts';
+    else if (file.fieldname === 'file' || req.originalUrl?.includes('venture-asset')) folder = 'venture-assets';
 
     cb(null, path.join(uploadDir, folder));
   },

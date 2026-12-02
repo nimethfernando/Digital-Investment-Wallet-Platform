@@ -69,7 +69,9 @@ export class VentureMatchmakingController {
   async getOpportunity(req: Request, res: Response, next: NextFunction) {
     try {
       const viewerUserId = (req as any).user?.id || (req as any).user?.userId;
-      const opp = await ventureMatchmakingService.getOpportunityById(String(req.params.id), viewerUserId);
+      const role = String((req as any).user?.role || '').toUpperCase();
+      const isAdmin = role === 'ADMIN' || role === 'STAFF' || role === 'SUPER_ADMIN';
+      const opp = await ventureMatchmakingService.getOpportunityById(String(req.params.id), viewerUserId, isAdmin);
       res.json({ success: true, data: opp });
     } catch (err) {
       next(err);

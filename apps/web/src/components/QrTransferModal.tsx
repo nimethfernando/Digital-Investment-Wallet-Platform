@@ -178,8 +178,9 @@ export function QrTransferModal({
     }
   };
 
-  // Official external receiving EVM wallet address for USDT deposits
-  const [receivingAddress, setReceivingAddress] = useState<string>('0x18adf8B0DFBaC2C2c6A8EE1c59fF6cdFa74f47Ad');
+  // Official external receiving EVM wallet address for USDT deposits (loaded live from backend, never hardcoded)
+  const [receivingAddress, setReceivingAddress] = useState<string>('');
+  const [loadingReceivingAddress, setLoadingReceivingAddress] = useState<boolean>(false);
 
   // Ensure jsQR universal decoder is loaded (required for iOS Safari / iPhone which lacks native BarcodeDetector)
   const ensureJsQrLoaded = (): Promise<any> => {
@@ -440,15 +441,24 @@ export function QrTransferModal({
     return () => stopCamera();
   }, [isOpen, initialTab, initialRecipient, initialAmount]);
 
-  // Load active receiving address configured by admin
+  // Load active receiving address configured by admin (cache-busted so changes propagate immediately)
   useEffect(() => {
     if (!isOpen) return;
-    api.get('/wallet/deposit/instructions')
+    let active = true;
+    setLoadingReceivingAddress(true);
+    api.get('/wallet/deposit/instructions', { params: { _t: Date.now() } })
       .then((res) => {
-        const addr = res.data?.data?.usdt?.BEP20?.address || res.data?.data?.usdt?.ERC20?.address;
-        if (addr) setReceivingAddress(addr);
+        if (!active) return;
+        const addr = res.data?.data?.usdt?.BEP20?.address || res.data?.data?.usdt?.ERC20?.address || '';
+        setReceivingAddress(addr);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingReceivingAddress(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   // Generate QR Code dynamically using standard HTTPS URL with crisp module size for easy screen-to-phone scanning
@@ -468,6 +478,10 @@ export function QrTransferModal({
         qrContent = `${baseOrigin}/dashboard?payTo=${encodeURIComponent(userAccountNumber)}`;
       }
     } else {
+      if (!receivingAddress) {
+        setQrDataUrl('');
+        return;
+      }
       qrContent = receivingAddress;
     }
 
@@ -883,11 +897,14 @@ export function QrTransferModal({
                     Official Custody Address (BEP-20 / ERC-20)
                   </span>
                   <div className="flex items-center justify-between p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-600 dark:text-slate-300">
-                    <span className="truncate pr-2 font-bold select-all">{receivingAddress}</span>
+                    <span className="truncate pr-2 font-bold select-all">
+                      {receivingAddress || (loadingReceivingAddress ? 'Loading live custody address...' : 'Unavailable — please refresh')}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => handleCopy(receivingAddress, 'address')}
-                      className="shrink-0 px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-emerald-500 font-sans font-bold text-[11px]"
+                      disabled={!receivingAddress}
+                      onClick={() => receivingAddress && handleCopy(receivingAddress, 'address')}
+                      className="shrink-0 px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-emerald-500 disabled:opacity-40 font-sans font-bold text-[11px]"
                     >
                       {copiedAddress ? 'Copied!' : 'Copy'}
                     </button>

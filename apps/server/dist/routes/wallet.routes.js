@@ -20,6 +20,7 @@ router.post('/notifications/read', (req, res, next) => wallet_controller_1.walle
 router.get('/transactions', (req, res, next) => wallet_controller_1.walletController.getTransactions(req, res, next));
 router.get('/deposit/instructions', (req, res, next) => wallet_controller_1.walletController.getDepositInstructions(req, res, next));
 router.post('/deposit/crypto-session', featureControl_service_1.featureControlService.requireFeature('DEPOSITS', async (req) => {
+    await featureControl_service_1.featureControlService.assertFeatureEnabled('GATEWAY_CRYPTO_ONCHAIN');
     await featureControl_service_1.featureControlService.assertCurrencyEnabled(req.body?.currency || 'USDT');
     await featureControl_service_1.featureControlService.assertNetworkEnabled('USDT_BEP20');
 }), (req, res, next) => wallet_controller_1.walletController.createCryptoDepositSession(req, res, next));
@@ -32,6 +33,7 @@ router.post('/deposit', featureControl_service_1.featureControlService.requireFe
 }), (req, res, next) => wallet_controller_1.walletController.submitDeposit(req, res, next));
 router.get('/deposits', (req, res, next) => wallet_controller_1.walletController.getDeposits(req, res, next));
 router.post('/razorpay/create-order', featureControl_service_1.featureControlService.requireFeature('GATEWAY_RAZORPAY', async (req) => {
+    await featureControl_service_1.featureControlService.assertFeatureEnabled('GATEWAY_CARD_PAYMENT');
     if (String(req.body?.purpose || '').toUpperCase().includes('CRYPTO')) {
         await featureControl_service_1.featureControlService.assertFeatureEnabled('BUY_CRYPTO_ONRAMP');
         const checkoutFiat = req.body?.checkoutCurrency || req.body?.currency;

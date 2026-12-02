@@ -1219,6 +1219,7 @@ class AdminController {
     async getReceiverAddresses(req, res, next) {
         try {
             const data = await deposit_service_1.depositService.getReceiverSettings();
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
             res.json({
                 success: true,
                 data,
@@ -1235,6 +1236,7 @@ class AdminController {
         try {
             const adminUserId = req.user.id;
             const updated = await deposit_service_1.depositService.updateReceiverSettings(adminUserId, req.body);
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
             res.json({
                 success: true,
                 message: 'Receiver addresses and bank wire instructions successfully updated.',
@@ -1941,6 +1943,7 @@ class AdminController {
                 'SUBMITTED',
                 'PENDING_REVIEW',
                 'UNDER_REVIEW',
+                'CHANGES_REQUESTED',
                 'APPROVED',
                 'PUBLISHED',
                 'ACTIVE',
@@ -1952,6 +1955,18 @@ class AdminController {
             if (status && validLifecycleStatuses.includes(String(status).toUpperCase())) {
                 const normSt = String(status).toUpperCase();
                 updateData.status = normSt === 'ACTIVE' ? 'PUBLISHED' : normSt;
+            }
+            // If publishing a listing whose campaign deadline has already passed, auto-extend by 90 days
+            // so the listing stays live on /investments instead of immediately re-expiring on the next fetch.
+            let deadlineAutoExtendedTo = null;
+            const effectiveTargetStatus = String(updateData.status || listing.status || '').toUpperCase();
+            const effectiveDeadline = updateData.deadline !== undefined ? updateData.deadline : listing.deadline;
+            if (effectiveTargetStatus === 'PUBLISHED' &&
+                effectiveDeadline &&
+                !isNaN(new Date(effectiveDeadline).getTime()) &&
+                new Date(effectiveDeadline).getTime() <= Date.now()) {
+                deadlineAutoExtendedTo = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+                updateData.deadline = deadlineAutoExtendedTo;
             }
             // Update Listing
             const updatedListing = await prisma_1.prisma.startupListing.update({
@@ -2112,10 +2127,13 @@ class AdminController {
             });
             res.json({
                 success: true,
-                message: `Updated ${updatedListing.companyName} (${Number(updatedListing.performancePct) >= 0 ? '+' : ''}${Number(updatedListing.performancePct).toFixed(2)}% performance, Valuation $${newValuation.toLocaleString()}).`,
+                message: `Updated ${updatedListing.companyName} (${Number(updatedListing.performancePct) >= 0 ? '+' : ''}${Number(updatedListing.performancePct).toFixed(2)}% performance, Valuation $${newValuation.toLocaleString()}).${deadlineAutoExtendedTo
+                    ? ` Expired campaign deadline was automatically extended to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)}.`
+                    : ''}`,
                 data: {
                     listing: updatedListing,
                     gainPct: Number(updatedListing.performancePct).toFixed(2),
+                    deadlineAutoExtendedTo,
                 },
             });
         }
@@ -4221,11 +4239,17 @@ class AdminController {
             const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
             const id = String(req.params.id);
             const { companyName, status, valuation, fundingTarget, verifiedFundsRaised, minInvestment, investorCount, stage, instrument, country, countryCode, city, industry, dueDiligenceStatus, dueDiligenceSummary, pitchOverview, tagline, logoUrl, lockInMonths, maturityDate, startDate, deadline, expectedReturnPct, performancePct, termsAndNotes, supportingDocuments, registrationDetails, officialLinks, contactInfo, financialHighlights, riskFactors, problemSolution, businessModel, marketOpportunity, pitchDeckUrl, } = req.body;
+            const existingListing = await prisma_1.prisma.startupListing.findUnique({ where: { id } });
+            if (!existingListing) {
+                return res.status(404).json({ success: false, message: 'Startup listing not found' });
+            }
             const updateData = {};
             if (companyName !== undefined && companyName !== '')
                 updateData.companyName = String(companyName).trim();
-            if (status)
-                updateData.status = status;
+            if (status) {
+                const normSt = String(status).trim().toUpperCase();
+                updateData.status = normSt === 'ACTIVE' ? 'PUBLISHED' : normSt;
+            }
             if (stage)
                 updateData.stage = stage;
             if (instrument)
@@ -4299,6 +4323,17 @@ class AdminController {
             if (supportingDocuments !== undefined) {
                 updateData.supportingDocuments =
                     typeof supportingDocuments === 'string' ? supportingDocuments : JSON.stringify(supportingDocuments);
+            }
+            // Prevent immediate re-expiration when Admin publishes a listing whose deadline is in the past
+            let deadlineAutoExtendedTo = null;
+            const targetStatusForPublish = String(updateData.status || existingListing.status || '').toUpperCase();
+            const targetDeadlineForPublish = updateData.deadline !== undefined ? updateData.deadline : existingListing.deadline;
+            if (targetStatusForPublish === 'PUBLISHED' &&
+                targetDeadlineForPublish &&
+                !isNaN(new Date(targetDeadlineForPublish).getTime()) &&
+                new Date(targetDeadlineForPublish).getTime() <= Date.now()) {
+                deadlineAutoExtendedTo = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+                updateData.deadline = deadlineAutoExtendedTo;
             }
             const updated = await prisma_1.prisma.startupListing.update({
                 where: { id },
@@ -4463,8 +4498,13 @@ class AdminController {
             });
             res.json({
                 success: true,
-                message: `Startup listing ${updated.companyName} updated successfully`,
+                message: finalSt === 'PUBLISHED'
+                    ? deadlineAutoExtendedTo
+                        ? `Startup listing "${updated.companyName}" published live on /investments! (Past deadline auto-extended by 90 days to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)})`
+                        : `Startup listing "${updated.companyName}" published live on /investments!`
+                    : `Startup listing "${updated.companyName}" updated successfully`,
                 data: updated,
+                deadlineAutoExtendedTo,
             });
         }
         catch (err) {
@@ -4536,9 +4576,19 @@ class AdminController {
         try {
             const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
             const id = String(req.params.id);
+            const existing = await prisma_1.prisma.startupListing.findUnique({ where: { id } });
+            if (!existing) {
+                return res.status(404).json({ success: false, message: 'Startup listing not found' });
+            }
+            const restoreData = { status: 'PUBLISHED' };
+            let deadlineAutoExtendedTo = null;
+            if (existing.deadline && new Date(existing.deadline).getTime() <= Date.now()) {
+                deadlineAutoExtendedTo = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+                restoreData.deadline = deadlineAutoExtendedTo;
+            }
             const listing = await prisma_1.prisma.startupListing.update({
                 where: { id },
-                data: { status: 'PUBLISHED' },
+                data: restoreData,
             });
             await prisma_1.prisma.adminAuditLog.create({
                 data: {
@@ -4546,13 +4596,16 @@ class AdminController {
                     action: 'RESTORE_STARTUP_LISTING',
                     entity: 'StartupListing',
                     entityId: id,
-                    details: `Restored startup portfolio ${listing.companyName} from Deleted List to Active Portfolios`,
+                    details: `Restored startup portfolio ${listing.companyName} from Deleted List to Active Portfolios${deadlineAutoExtendedTo ? ` (past deadline extended to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)})` : ''}`,
                 },
             });
             res.json({
                 success: true,
-                message: `Startup portfolio "${listing.companyName}" restored to Active Portfolios`,
+                message: deadlineAutoExtendedTo
+                    ? `Startup portfolio "${listing.companyName}" restored & published live (past deadline extended to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)})`
+                    : `Startup portfolio "${listing.companyName}" restored & published live on /investments`,
                 data: listing,
+                deadlineAutoExtendedTo,
             });
         }
         catch (err) {
@@ -5410,6 +5463,42 @@ class AdminController {
                 success: true,
                 message: `Successfully updated ${updated.length} P2P Country, Currency, and Payment Rail Corridors.`,
                 data: updated,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * GET /api/v1/admin/p2p/priority-desk
+     * Retrieve Admin manual USDT Buy/Sell prices, available liquidity, min/max order range, and live escrow usage
+     */
+    async getP2PPriorityDeskConfig(req, res, next) {
+        try {
+            const data = await p2p_service_1.p2pService.getPriorityDeskAdminView();
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+            res.json({
+                success: true,
+                data,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * POST /api/v1/admin/p2p/priority-desk
+     * Save Admin manual USDT Buy/Sell prices, available liquidity, and min/max order limits for a Priority Desk corridor
+     */
+    async updateP2PPriorityDeskConfig(req, res, next) {
+        try {
+            const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
+            const data = await p2p_service_1.p2pService.savePriorityDeskConfig(adminUserId, req.body || {});
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+            res.json({
+                success: true,
+                message: 'Avora Priority P2P Desk pricing, liquidity, and order range updated and synced live.',
+                data,
             });
         }
         catch (err) {

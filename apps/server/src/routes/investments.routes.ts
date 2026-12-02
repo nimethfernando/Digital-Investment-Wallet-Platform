@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { investmentsController } from '../controllers/investments.controller';
 import { ventureMatchmakingController } from '../controllers/ventureMatchmaking.controller';
-import { authenticateToken } from '../middleware/auth';
+import { authenticateToken, optionalAuthenticateToken } from '../middleware/auth';
 import { featureControlService } from '../services/featureControl.service';
 
 const router = Router();
@@ -13,20 +13,27 @@ const requireDealflowRead = featureControlService.requireFeature('LENDER_INVESTO
   skipComplianceCheck: true,
 });
 
-// Protected: All marketplace campaigns, dealflow opportunities, fee calculation, investor & founder routes require authentication
-router.use(authenticateToken);
+// Public / Guest-preview read-only browse endpoints (optional auth enriches watchlist & matched-only access)
+router.get('/campaigns', optionalAuthenticateToken, requireVentureRead, (req, res, next) =>
+  investmentsController.listCampaigns(req, res, next)
+);
+router.get('/campaigns/:slug', optionalAuthenticateToken, requireVentureRead, (req, res, next) =>
+  investmentsController.getCampaign(req, res, next)
+);
+router.post('/fee-quote', optionalAuthenticateToken, requireVentureRead, (req, res, next) =>
+  investmentsController.calculateFee(req, res, next)
+);
 
-router.get('/campaigns', requireVentureRead, (req, res, next) => investmentsController.listCampaigns(req, res, next));
-router.get('/campaigns/:slug', requireVentureRead, (req, res, next) => investmentsController.getCampaign(req, res, next));
-router.post('/fee-quote', requireVentureRead, (req, res, next) => investmentsController.calculateFee(req, res, next));
-
-// Browse Capital & Dealflow Matchmaking Opportunities
-router.get('/dealflow/opportunities', requireDealflowRead, (req, res, next) =>
+// Browse Capital & Dealflow Matchmaking Opportunities (public published CLIENT_DEALFLOW + matched for signed-in users)
+router.get('/dealflow/opportunities', optionalAuthenticateToken, requireDealflowRead, (req, res, next) =>
   ventureMatchmakingController.listOpportunities(req, res, next)
 );
-router.get('/dealflow/opportunities/:id', requireDealflowRead, (req, res, next) =>
+router.get('/dealflow/opportunities/:id', optionalAuthenticateToken, requireDealflowRead, (req, res, next) =>
   ventureMatchmakingController.getOpportunity(req, res, next)
 );
+
+// Protected: All capital commitments, applications, watchlist, inquiries, portfolio dashboards & dealflow actions require sign-in
+router.use(authenticateToken);
 router.post(
   '/invest',
   featureControlService.requireFeature('STARTUP_INVEST'),

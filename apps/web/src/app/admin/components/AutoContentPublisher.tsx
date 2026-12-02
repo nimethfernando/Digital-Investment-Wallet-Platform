@@ -7,6 +7,7 @@ import {
   formatBlogDate,
   buildPlatformVariablesFromSettings,
   interpolatePlatformTokens,
+  handleBlogCoverImageError,
 } from '../../../lib/blog-data';
 import {
   Sparkles,
@@ -1465,6 +1466,7 @@ export default function AutoContentPublisher({
                       <img
                         src={thumbUrl}
                         alt={p.title}
+                        onError={(e) => handleBlogCoverImageError(e.currentTarget, p.slug, resolveMediaUrl)}
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -1723,6 +1725,7 @@ export default function AutoContentPublisher({
                     <img
                       src={resolveMediaUrl(formCoverImage) || formCoverImage}
                       alt="Cover preview"
+                      onError={(e) => handleBlogCoverImageError(e.currentTarget, formSlug || null, resolveMediaUrl)}
                       className="w-full h-full object-cover"
                     />
                   </div>

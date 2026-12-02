@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
 import { api, extractErrorMessage, resolveMediaUrl } from '../lib/api';
 import { getExplorerInfo } from '../lib/blockchain';
+import { useFeatureControls } from '../context/FeatureControlContext';
 import {
   X,
   Copy,
@@ -47,6 +48,23 @@ interface UpiMethodItem {
   currency: string;
   minDeposit: number;
   depositFeePercent: number;
+  isActive: boolean;
+  isDefault: boolean;
+}
+
+interface BankWireAccountItem {
+  id: string;
+  label: string;
+  bankName: string;
+  beneficiaryName: string;
+  accountNumberOrIban: string;
+  swiftOrBic: string;
+  routingOrIfsc: string;
+  currency: string;
+  country: string;
+  branchAddress: string;
+  instructions: string;
+  minDeposit: number;
   isActive: boolean;
   isDefault: boolean;
 }
@@ -161,10 +179,37 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   initialRail = 'USDT',
   intendedPackageCode,
 }) => {
+  const { isFeatureEnabled, getFeature } = useFeatureControls();
   const [selectedRail, setSelectedRail] = useState<DepositRail>(initialRail);
-  const [selectedBankCurrency, setSelectedBankCurrency] = useState<'USD' | 'EUR'>('USD');
+  const [selectedBankCurrency, setSelectedBankCurrency] = useState<string>('ALL');
+  const [bankAccounts, setBankAccounts] = useState<BankWireAccountItem[]>([]);
+  const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>('');
   const [bep20Config, setBep20Config] = useState<NetworkConfig>(INITIAL_BEP20_META);
   const [bankWire, setBankWire] = useState(DEFAULT_BANK_WIRE);
+  const [instructionsLoaded, setInstructionsLoaded] = useState<boolean>(false);
+  const [railGates, setRailGates] = useState<{
+    depositsEnabled: boolean;
+    depositsDisabledReason: string | null;
+    usdtEnabled: boolean;
+    usdtDisabledReason: string | null;
+    upiGatewayEnabled: boolean;
+    upiDisabledReason: string | null;
+    cardsEnabled: boolean;
+    cardsDisabledReason: string | null;
+    bankWireEnabled: boolean;
+    bankWireDisabledReason: string | null;
+  }>({
+    depositsEnabled: true,
+    depositsDisabledReason: null,
+    usdtEnabled: true,
+    usdtDisabledReason: null,
+    upiGatewayEnabled: true,
+    upiDisabledReason: null,
+    cardsEnabled: true,
+    cardsDisabledReason: null,
+    bankWireEnabled: true,
+    bankWireDisabledReason: null,
+  });
   const [razorpayConfig, setRazorpayConfig] = useState({
     commissionPercent: 5.0,
     gatewayFeePercent: 3.0,
@@ -216,17 +261,44 @@ export const DepositModal: React.FC<DepositModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     api
-      .get('/wallet/deposit/instructions')
+      .get('/wallet/deposit/instructions', { params: { _t: Date.now() } })
       .then((res) => {
         if (res.data?.success && res.data?.data) {
           if (res.data.data.usdt?.BEP20) {
+            const liveBep20Address = String(res.data.data.usdt.BEP20.address || '').trim();
             setBep20Config((prev) => ({
               ...prev,
               ...res.data.data.usdt.BEP20,
             }));
+            // If Admin updated the BEP-20 custody address, clear any unpaid in-memory QR session pointing to the old address
+            if (liveBep20Address) {
+              setCryptoSession((prev) => {
+                if (
+                  prev &&
+                  prev.trackingStatus === 'AWAITING_PAYMENT' &&
+                  prev.destinationAddress &&
+                  prev.destinationAddress.trim().toLowerCase() !== liveBep20Address.toLowerCase()
+                ) {
+                  return null;
+                }
+                return prev;
+              });
+            }
           }
           if (res.data.data.bankWire) {
-            setBankWire(res.data.data.bankWire);
+            const bw = res.data.data.bankWire;
+            setBankWire(bw);
+            const rawAccounts: BankWireAccountItem[] = Array.isArray(bw.accounts)
+              ? bw.accounts.filter((a: BankWireAccountItem) => a.isActive && Boolean(a.accountNumberOrIban))
+              : [];
+            setBankAccounts(rawAccounts);
+            if (rawAccounts.length > 0) {
+              setSelectedBankAccountId((prev) =>
+                rawAccounts.some((a) => a.id === prev) ? prev : rawAccounts[0].id
+              );
+            } else {
+              setSelectedBankAccountId('');
+            }
           }
           if (res.data.data.razorpay) {
             const rzp = res.data.data.razorpay;
@@ -239,8 +311,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
               keyId: rzp.keyId || null,
             });
           }
-          if (res.data.data.upi && Array.isArray(res.data.data.upi.methods)) {
-            const activeList: UpiMethodItem[] = res.data.data.upi.methods.filter(
+          if (res.data.data.upi) {
+            const rawMethods = Array.isArray(res.data.data.upi.methods) ? res.data.data.upi.methods : [];
+            const activeList: UpiMethodItem[] = rawMethods.filter(
               (m: UpiMethodItem) => m.isActive && Boolean(m.upiId)
             );
             setUpiMethods(activeList);
@@ -252,13 +325,88 @@ export const DepositModal: React.FC<DepositModalProps> = ({
               setSelectedUpiId('');
             }
           }
+          setRailGates({
+            depositsEnabled: res.data.data.depositsEnabled !== false,
+            depositsDisabledReason: res.data.data.depositsDisabledReason || null,
+            usdtEnabled: res.data.data.usdt?.BEP20?.enabled !== false,
+            usdtDisabledReason: res.data.data.usdt?.BEP20?.disabledReason || null,
+            upiGatewayEnabled: res.data.data.upi?.gatewayEnabled !== false && res.data.data.upi?.disabledByAdmin !== true,
+            upiDisabledReason: res.data.data.upi?.disabledReason || null,
+            cardsEnabled: res.data.data.razorpay?.enabled !== false && res.data.data.razorpay?.disabledByAdmin !== true,
+            cardsDisabledReason: res.data.data.razorpay?.disabledReason || null,
+            bankWireEnabled:
+              res.data.data.bankWire?.gatewayEnabled !== false &&
+              res.data.data.bankWire?.disabledByAdmin !== true,
+            bankWireDisabledReason: res.data.data.bankWire?.disabledReason || null,
+          });
+          setInstructionsLoaded(true);
         }
       })
       .catch(() => {});
   }, [isOpen]);
 
+  const depositsFeatureEnabled = isFeatureEnabled('DEPOSITS') && railGates.depositsEnabled;
+  const isUsdtRailEnabled =
+    depositsFeatureEnabled &&
+    isFeatureEnabled('GATEWAY_CRYPTO_ONCHAIN') &&
+    isFeatureEnabled('NETWORK_USDT_BEP20') &&
+    railGates.usdtEnabled;
+  const isUpiGatewayFeatureEnabled =
+    depositsFeatureEnabled &&
+    isFeatureEnabled('GATEWAY_UPI_IMPS') &&
+    railGates.upiGatewayEnabled;
+  // Hide UPI tab immediately when disabled in Admin Feature Controls OR when Admin has 0 active UPI options
+  const isUpiRailVisible =
+    isUpiGatewayFeatureEnabled && (!instructionsLoaded ? false : upiMethods.length > 0);
+  const isCardsRailEnabled =
+    depositsFeatureEnabled &&
+    isFeatureEnabled('GATEWAY_RAZORPAY') &&
+    isFeatureEnabled('GATEWAY_CARD_PAYMENT') &&
+    railGates.cardsEnabled;
+  const isBankWireGatewayFeatureEnabled =
+    depositsFeatureEnabled &&
+    isFeatureEnabled('GATEWAY_BANK_WIRE') &&
+    railGates.bankWireEnabled;
+  const isBankWireRailEnabled =
+    isBankWireGatewayFeatureEnabled && (!instructionsLoaded || bankAccounts.length > 0);
+
+  // Auto-switch away from any rail that is disabled by Admin or has no active UPI methods
+  useEffect(() => {
+    if (!isOpen) return;
+    const isCurrentAllowed =
+      (selectedRail === 'USDT' && isUsdtRailEnabled) ||
+      (selectedRail === 'UPI' && isUpiRailVisible) ||
+      ((selectedRail === 'RAZORPAY' || (selectedRail as string) === 'CARDS') && isCardsRailEnabled) ||
+      (selectedRail === 'BANK_WIRE' && isBankWireRailEnabled);
+
+    if (!isCurrentAllowed) {
+      if (isUsdtRailEnabled) setSelectedRail('USDT');
+      else if (isCardsRailEnabled) setSelectedRail('RAZORPAY');
+      else if (isBankWireRailEnabled) setSelectedRail('BANK_WIRE');
+      else if (isUpiRailVisible) setSelectedRail('UPI');
+    }
+  }, [
+    isOpen,
+    selectedRail,
+    isUsdtRailEnabled,
+    isUpiRailVisible,
+    isCardsRailEnabled,
+    isBankWireRailEnabled,
+  ]);
+
   const activeUpiMethod =
     upiMethods.find((m) => m.id === selectedUpiId) || upiMethods[0] || null;
+
+  const bankCurrencies = Array.from(new Set(bankAccounts.map((a) => (a.currency || 'USD').toUpperCase())));
+  const filteredBankAccounts =
+    selectedBankCurrency === 'ALL'
+      ? bankAccounts
+      : bankAccounts.filter((a) => (a.currency || 'USD').toUpperCase() === selectedBankCurrency);
+  const activeBankAccount =
+    filteredBankAccounts.find((a) => a.id === selectedBankAccountId) ||
+    filteredBankAccounts[0] ||
+    bankAccounts[0] ||
+    null;
 
   // Generate dynamic UPI QR Code when no uploaded QR image is configured
   const resolvedUpiDeepLink = React.useMemo(() => {
@@ -595,14 +743,21 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
+    if (!activeBankAccount) {
+      setErrorMsg('No active bank account is currently available. Please select another payment method.');
+      return;
+    }
+
     const amt = parseFloat(depositAmount);
     if (isNaN(amt) || amt <= 0) {
       setErrorMsg('Please enter a valid deposit amount.');
       return;
     }
-    if (amt < bankWire.minDeposit) {
+    const minBankAmt = activeBankAccount.minDeposit || bankWire.minDeposit || 500;
+    const targetBankCur = (activeBankAccount.currency || 'USD').toUpperCase();
+    if (amt < minBankAmt) {
       setErrorMsg(
-        `Minimum deposit amount for Bank Wire is ${bankWire.minDeposit} ${selectedBankCurrency}.`
+        `Minimum deposit amount for ${activeBankAccount.label} is ${minBankAmt} ${targetBankCur}.`
       );
       return;
     }
@@ -611,8 +766,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     try {
       const res = await api.post('/wallet/deposit', {
         amount: amt,
-        currency: selectedBankCurrency,
+        currency: targetBankCur,
         depositMethod: 'BANK_WIRE',
+        bankAccountId: activeBankAccount.id,
         txHashOrRef: wireRef.trim() || undefined,
         proofUrl: proofUrl.trim() || undefined,
         intendedPackageCode: intendedPackageCode || undefined,
@@ -838,59 +994,81 @@ export const DepositModal: React.FC<DepositModalProps> = ({
           </div>
         ) : (
           <div className="space-y-5">
-            {/* Asset / Rail Toggle */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 gap-1 border border-slate-200 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setSelectedRail('USDT')}
-                className={`py-2.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  selectedRail === 'USDT'
-                    ? 'bg-emerald-600 text-white shadow-md'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                }`}
-              >
-                <Coins className="w-3.5 h-3.5 shrink-0" />
-                <span>USDT (BEP-20)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedRail('UPI');
-                  if (depositAmount === '1000') setDepositAmount('5000');
-                }}
-                className={`py-2.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  selectedRail === 'UPI'
-                    ? 'bg-emerald-600 text-white shadow-md'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                }`}
-              >
-                <QrCode className="w-3.5 h-3.5 shrink-0" />
-                <span>UPI (0% Fee)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedRail('RAZORPAY')}
-                className={`py-2.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  selectedRail === 'RAZORPAY' || (selectedRail as string) === 'CARDS'
-                    ? 'bg-blue-600 text-white shadow-md'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                }`}
-              >
-                <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                <span>CARDS ({razorpayConfig.commissionPercent}% Fee)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedRail('BANK_WIRE')}
-                className={`py-2.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  selectedRail === 'BANK_WIRE'
-                    ? 'bg-emerald-600 text-white shadow-md'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                }`}
-              >
-                <Building2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Bank Wire</span>
-              </button>
+            {!depositsFeatureEnabled || (!isUsdtRailEnabled && !isUpiRailVisible && !isCardsRailEnabled && !isBankWireRailEnabled) ? (
+              <div className="p-6 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-500/30 text-center space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                <AlertTriangle className="w-7 h-7 text-amber-500 mx-auto" />
+                <div className="font-bold text-sm text-slate-900 dark:text-white">
+                  Deposits Temporarily Paused by Administration
+                </div>
+                <p>
+                  {railGates.depositsDisabledReason ||
+                    getFeature('DEPOSITS')?.reason ||
+                    'All deposit rails are temporarily disabled for operational maintenance. Please try again shortly.'}
+                </p>
+              </div>
+            ) : (
+            <>
+            {/* Asset / Rail Toggle (dynamically hides rails disabled by Admin Feature Controls or inactive UPI) */}
+            <div className="flex flex-wrap sm:flex-nowrap p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 gap-1 border border-slate-200 dark:border-slate-700">
+              {isUsdtRailEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedRail('USDT')}
+                  className={`flex-1 min-w-[110px] py-2.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    selectedRail === 'USDT'
+                      ? 'bg-emerald-600 text-white shadow-md'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  <Coins className="w-3.5 h-3.5 shrink-0" />
+                  <span>USDT (BEP-20)</span>
+                </button>
+              )}
+              {isUpiRailVisible && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRail('UPI');
+                    if (depositAmount === '1000') setDepositAmount('5000');
+                  }}
+                  className={`flex-1 min-w-[110px] py-2.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    selectedRail === 'UPI'
+                      ? 'bg-emerald-600 text-white shadow-md'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  <QrCode className="w-3.5 h-3.5 shrink-0" />
+                  <span>UPI (0% Fee)</span>
+                </button>
+              )}
+              {isCardsRailEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedRail('RAZORPAY')}
+                  className={`flex-1 min-w-[110px] py-2.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    selectedRail === 'RAZORPAY' || (selectedRail as string) === 'CARDS'
+                      ? 'bg-blue-600 text-white shadow-md'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                  <span>CARDS ({razorpayConfig.commissionPercent}% Fee)</span>
+                </button>
+              )}
+              {isBankWireRailEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedRail('BANK_WIRE')}
+                  className={`flex-1 min-w-[110px] py-2.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    selectedRail === 'BANK_WIRE'
+                      ? 'bg-emerald-600 text-white shadow-md'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                  }`}
+                >
+                  <Building2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Bank Wire</span>
+                </button>
+              )}
             </div>
 
             {errorMsg && (
@@ -1462,7 +1640,19 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                   </span>
                 </div>
 
-                {upiMethods.length === 0 || !activeUpiMethod ? (
+                {!isUpiGatewayFeatureEnabled ? (
+                  <div className="p-6 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-500/30 text-center space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                    <AlertTriangle className="w-6 h-6 text-amber-500 mx-auto" />
+                    <div className="font-bold text-slate-800 dark:text-slate-200">
+                      UPI Payments Disabled by Administration
+                    </div>
+                    <p>
+                      {railGates.upiDisabledReason ||
+                        getFeature('GATEWAY_UPI_IMPS')?.reason ||
+                        'UPI deposits are currently disabled by Administration. Please use USDT (BEP-20), Cards, or Bank Wire.'}
+                    </p>
+                  </div>
+                ) : upiMethods.length === 0 || !activeUpiMethod ? (
                   <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center space-y-2 text-xs text-slate-500">
                     <AlertTriangle className="w-6 h-6 text-amber-500 mx-auto" />
                     <div className="font-bold text-slate-800 dark:text-slate-200">
@@ -1769,97 +1959,283 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                 </button>
               </form>
             ) : (
-              /* ================= BANK WIRE TRANSFER ================= */
+              /* ================= BANK WIRE TRANSFER (MULTI-BANK SELECTOR) ================= */
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedBankCurrency('USD')}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold transition-all ${
-                      selectedBankCurrency === 'USD'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    USD ($) Account
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedBankCurrency('EUR')}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold transition-all ${
-                      selectedBankCurrency === 'EUR'
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    EUR (€) Account
-                  </button>
-                </div>
-
-                <div className="p-4 sm:p-5 rounded-3xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                  <div>
-                    <span className="text-slate-400 text-[10px] block">Beneficiary Name</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                      {bankWire.beneficiary || 'Avora Bank'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 text-[10px] block">Bank Name</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                      {bankWire.bankName || 'Avora Bank (Bank of Georgia)'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 text-[10px] block">Account Number / IBAN</span>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="font-mono font-bold text-slate-900 dark:text-white select-all">
-                        {selectedBankCurrency === 'EUR'
-                          ? (bankWire as any).eur?.iban || 'GE71BG0000000613184450'
-                          : (bankWire as any).usd?.iban ||
-                            bankWire.iban ||
-                            'GE51BG0000000613125640'}
-                      </span>
+                {bankAccounts.length === 0 ? (
+                  <div className="p-6 rounded-3xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center space-y-2 text-xs">
+                    <AlertTriangle className="w-7 h-7 text-amber-500 mx-auto" />
+                    <div className="font-bold text-slate-900 dark:text-white">
+                      No Active Bank Accounts Configured
                     </div>
+                    <p className="text-slate-500 dark:text-slate-400">
+                      Bank wire receiving accounts are currently being updated by Administration. Please use USDT (BEP-20), UPI, or Cards.
+                    </p>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    {/* Currency Filter Pills (when multiple currencies are configured) */}
+                    {bankCurrencies.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedBankCurrency('ALL')}
+                          className={`py-1.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                            selectedBankCurrency === 'ALL'
+                              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          All ({bankAccounts.length})
+                        </button>
+                        {bankCurrencies.map((cur) => {
+                          const count = bankAccounts.filter((a) => (a.currency || 'USD').toUpperCase() === cur).length;
+                          return (
+                            <button
+                              key={cur}
+                              type="button"
+                              onClick={() => {
+                                setSelectedBankCurrency(cur);
+                                const firstMatch = bankAccounts.find((a) => (a.currency || 'USD').toUpperCase() === cur);
+                                if (firstMatch) setSelectedBankAccountId(firstMatch.id);
+                              }}
+                              className={`py-1.5 px-3 rounded-xl text-xs font-bold font-mono transition-all cursor-pointer ${
+                                selectedBankCurrency === cur
+                                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                            >
+                              {cur} ({count})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
-                <form onSubmit={handleBankWireSubmit} className="space-y-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Wire Amount ({selectedBankCurrency})
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={bankWire.minDeposit}
-                      required
-                      value={depositAmount}
-                      onChange={(e) => setDepositAmount(e.target.value)}
-                      className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-base font-bold outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Bank Transfer Reference / UTR Number
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={wireRef}
-                      onChange={(e) => setWireRef(e.target.value)}
-                      placeholder="e.g. UTR-98241029 or SWIFT Wire Ref"
-                      className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-xs outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={submitting || !depositAmount || !wireRef.trim()}
-                    className="w-full py-3.5 rounded-2xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/20 disabled:opacity-50 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    {submitting ? 'Submitting...' : 'Submit Wire Notification'}
-                  </button>
-                </form>
+                    {/* Selectable Active Bank Account Cards */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                        <span>Choose Receiving Bank Account ({filteredBankAccounts.length} available)</span>
+                        <span className="text-emerald-600 dark:text-emerald-400">Select most convenient</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 max-h-48 overflow-y-auto pr-0.5">
+                        {filteredBankAccounts.map((acc) => {
+                          const isSelected = activeBankAccount?.id === acc.id;
+                          return (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              onClick={() => setSelectedBankAccountId(acc.id)}
+                              className={`w-full text-left p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                                isSelected
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-500 ring-1 ring-emerald-500/40 shadow-sm'
+                                  : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-300 font-mono text-[10px] font-black border border-blue-500/30">
+                                    {acc.currency}
+                                  </span>
+                                  <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                    {acc.label || acc.bankName}
+                                  </span>
+                                  {acc.country && (
+                                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                                      • {acc.country}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                  {acc.bankName} • Min {acc.minDeposit} {acc.currency}
+                                </div>
+                              </div>
+                              <div
+                                className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
+                                  isSelected
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : 'border-slate-300 dark:border-slate-700'
+                                }`}
+                              >
+                                {isSelected && <Check className="w-3 h-3" />}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Selected Bank Account Details */}
+                    {activeBankAccount && (
+                      <div className="p-4 sm:p-5 rounded-3xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+                          <div className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <Building2 className="w-4 h-4 text-blue-500 shrink-0" />
+                            <span>{activeBankAccount.label || activeBankAccount.bankName}</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-mono text-[10px] font-bold">
+                            {activeBankAccount.currency}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-slate-400 text-[10px] block">Beneficiary Name</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200 select-all">
+                              {activeBankAccount.beneficiaryName}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(activeBankAccount.beneficiaryName, 'bank-beneficiary')}
+                            className="p-1.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-500 cursor-pointer shrink-0"
+                            title="Copy beneficiary name"
+                          >
+                            {copiedField === 'bank-beneficiary' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+
+                        <div>
+                          <span className="text-slate-400 text-[10px] block">Bank Name</span>
+                          <span className="font-bold text-slate-800 dark:text-slate-200">
+                            {activeBankAccount.bankName}
+                            {activeBankAccount.country ? ` (${activeBankAccount.country})` : ''}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-slate-400 text-[10px] block">Account Number / IBAN</span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white select-all break-all">
+                              {activeBankAccount.accountNumberOrIban}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(activeBankAccount.accountNumberOrIban, 'bank-iban')}
+                            className="p-1.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-500 cursor-pointer shrink-0"
+                            title="Copy account number / IBAN"
+                          >
+                            {copiedField === 'bank-iban' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+
+                        {activeBankAccount.swiftOrBic && (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="text-slate-400 text-[10px] block">SWIFT / BIC Code</span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white select-all">
+                                {activeBankAccount.swiftOrBic}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(activeBankAccount.swiftOrBic, 'bank-swift')}
+                              className="p-1.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-500 cursor-pointer shrink-0"
+                              title="Copy SWIFT / BIC"
+                            >
+                              {copiedField === 'bank-swift' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        )}
+
+                        {activeBankAccount.routingOrIfsc && (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="text-slate-400 text-[10px] block">IFSC / Routing / Sort Code</span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white select-all">
+                                {activeBankAccount.routingOrIfsc}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(activeBankAccount.routingOrIfsc, 'bank-routing')}
+                              className="p-1.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-500 cursor-pointer shrink-0"
+                              title="Copy IFSC / Routing Code"
+                            >
+                              {copiedField === 'bank-routing' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        )}
+
+                        {activeBankAccount.branchAddress && (
+                          <div>
+                            <span className="text-slate-400 text-[10px] block">Branch / Bank Address</span>
+                            <span className="text-slate-700 dark:text-slate-300">{activeBankAccount.branchAddress}</span>
+                          </div>
+                        )}
+
+                        {activeBankAccount.instructions && (
+                          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400">
+                            {activeBankAccount.instructions}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleBankWireSubmit} className="space-y-3.5">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Transfer Amount ({activeBankAccount?.currency || 'USD'}) — Min {activeBankAccount?.minDeposit || bankWire.minDeposit} {activeBankAccount?.currency || 'USD'}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min={activeBankAccount?.minDeposit || bankWire.minDeposit}
+                          required
+                          value={depositAmount}
+                          onChange={(e) => setDepositAmount(e.target.value)}
+                          className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-base font-bold outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Bank Transfer Reference / UTR Number
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={wireRef}
+                          onChange={(e) => setWireRef(e.target.value)}
+                          placeholder="e.g. UTR-98241029 or SWIFT Wire Ref"
+                          className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-xs outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Upload Wire Receipt / Transfer Proof (Optional)
+                        </label>
+                        <label className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-400 cursor-pointer hover:border-emerald-500">
+                          <span className="truncate">
+                            {uploadingProof
+                              ? 'Uploading receipt...'
+                              : proofFileName || (proofUrl ? 'Receipt uploaded ✓' : 'Attach bank transfer screenshot or PDF')}
+                          </span>
+                          <span className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-[10px] shrink-0">
+                            Browse
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf"
+                            onChange={handleProofFileChange}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={submitting || uploadingProof || !depositAmount || !wireRef.trim() || !activeBankAccount}
+                        className="w-full py-3.5 rounded-2xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/20 disabled:opacity-50 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        {submitting
+                          ? 'Submitting...'
+                          : `Submit Wire Notification (${activeBankAccount?.bankName || 'Bank Wire'})`}
+                      </button>
+                    </form>
+                  </>
+                )}
               </div>
+            )}
+            </>
             )}
           </div>
         )}

@@ -19,6 +19,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureControls } from '../../context/FeatureControlContext';
 import { api, extractErrorMessage } from '../../lib/api';
 import { DepositModal } from '../../components/DepositModal';
 
@@ -248,17 +249,49 @@ export default function BuyCryptoPage() {
     }
   };
 
+  const { isFeatureEnabled } = useFeatureControls();
+  const [hasActiveUpiOptions, setHasActiveUpiOptions] = useState<boolean>(false);
+  const [instructionsLoaded, setInstructionsLoaded] = useState<boolean>(false);
+
   useEffect(() => {
-    api.get('/wallet/deposit/instructions')
+    api.get('/wallet/deposit/instructions', { params: { _t: Date.now() } })
       .then((res) => {
         const rzp = res.data?.data?.razorpay;
         if (rzp) {
           if (rzp.commissionPercent !== undefined) setRazorpayCommPct(Number(rzp.commissionPercent));
           if (rzp.gatewayFeePercent !== undefined) setRazorpayGatewayPct(Number(rzp.gatewayFeePercent));
         }
+        const upi = res.data?.data?.upi;
+        const methods = Array.isArray(upi?.methods) ? upi.methods : [];
+        setHasActiveUpiOptions(Boolean(upi?.enabled && methods.length > 0));
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        setHasActiveUpiOptions(false);
+      })
+      .finally(() => setInstructionsLoaded(true));
+  }, [user]);
+
+  const isFlagOn = (key: string) => {
+    if (!isFeatureEnabled(key)) return false;
+    const item = featureMap[key];
+    if (item && (item.effectiveEnabled === false || item.enabled === false)) return false;
+    return true;
+  };
+  const upiBuyAvailable = isFlagOn('DEPOSITS') && isFlagOn('GATEWAY_UPI_IMPS') && instructionsLoaded && hasActiveUpiOptions;
+  const cardsBuyAvailable = isFlagOn('GATEWAY_RAZORPAY') && isFlagOn('GATEWAY_CARD_PAYMENT');
+  const wireBuyAvailable = isFlagOn('DEPOSITS') && isFlagOn('GATEWAY_BANK_WIRE');
+
+  useEffect(() => {
+    const currentAllowed =
+      (paymentMethod === 'upi' && upiBuyAvailable) ||
+      (paymentMethod === 'wire' && wireBuyAvailable) ||
+      (paymentMethod !== 'upi' && paymentMethod !== 'wire' && cardsBuyAvailable);
+    if (!currentAllowed) {
+      if (cardsBuyAvailable) setPaymentMethod('razorpay');
+      else if (wireBuyAvailable) setPaymentMethod('wire');
+      else if (upiBuyAvailable) setPaymentMethod('upi');
+    }
+  }, [paymentMethod, upiBuyAvailable, cardsBuyAvailable, wireBuyAvailable]);
 
   const handleQuickAmount = (val: number) => {
     setFiatAmount(val.toString());
@@ -665,101 +698,109 @@ export default function BuyCryptoPage() {
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('upi')}
-                className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                  paymentMethod === 'upi'
-                    ? 'border-2 border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                }`}
-              >
-                <QrCode className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                <div>
-                  <div className="text-xs font-bold">UPI (India)</div>
-                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">0% Avora Fee</div>
-                </div>
-              </button>
+              {upiBuyAvailable && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('upi')}
+                  className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                    paymentMethod === 'upi'
+                      ? 'border-2 border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
+                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  <QrCode className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                  <div>
+                    <div className="text-xs font-bold">UPI (India)</div>
+                    <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">0% Avora Fee</div>
+                  </div>
+                </button>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('razorpay')}
-                className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                  paymentMethod === 'razorpay'
-                    ? 'border-2 border-blue-600 bg-blue-50/80 dark:bg-blue-950/60 text-slate-900 dark:text-white shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                }`}
-              >
-                <CreditCard className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                <div>
-                  <div className="text-xs font-bold">CARDS</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Visa • MC • RuPay</div>
-                </div>
-              </button>
+              {cardsBuyAvailable && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('razorpay')}
+                    className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                      paymentMethod === 'razorpay'
+                        ? 'border-2 border-blue-600 bg-blue-50/80 dark:bg-blue-950/60 text-slate-900 dark:text-white shadow-sm'
+                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    <CreditCard className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                    <div>
+                      <div className="text-xs font-bold">CARDS</div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Visa • MC • RuPay</div>
+                    </div>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('card')}
-                className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                  paymentMethod === 'card'
-                    ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                }`}
-              >
-                <CreditCard className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                <div>
-                  <div className="text-xs font-bold">Credit/Debit</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Visa / MC</div>
-                </div>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('card')}
+                    className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                      paymentMethod === 'card'
+                        ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
+                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    <CreditCard className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                    <div>
+                      <div className="text-xs font-bold">Credit/Debit</div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Visa / MC</div>
+                    </div>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('apple_pay')}
-                className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                  paymentMethod === 'apple_pay'
-                    ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                }`}
-              >
-                <Smartphone className="w-5 h-5 text-indigo-500 dark:text-indigo-400" />
-                <div>
-                  <div className="text-xs font-bold">Apple Pay</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">1-Touch Pay</div>
-                </div>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('apple_pay')}
+                    className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                      paymentMethod === 'apple_pay'
+                        ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
+                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    <Smartphone className="w-5 h-5 text-indigo-500 dark:text-indigo-400" />
+                    <div>
+                      <div className="text-xs font-bold">Apple Pay</div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">1-Touch Pay</div>
+                    </div>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('google_pay')}
-                className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                  paymentMethod === 'google_pay'
-                    ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                }`}
-              >
-                <Zap className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                <div>
-                  <div className="text-xs font-bold">Google Pay</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Card Wallet</div>
-                </div>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('google_pay')}
+                    className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                      paymentMethod === 'google_pay'
+                        ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
+                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
+                    }`}
+                  >
+                    <Zap className="w-5 h-5 text-amber-500 dark:text-amber-400" />
+                    <div>
+                      <div className="text-xs font-bold">Google Pay</div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Card Wallet</div>
+                    </div>
+                  </button>
+                </>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('wire')}
-                className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                  paymentMethod === 'wire'
-                    ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                }`}
-              >
-                <Landmark className="w-5 h-5 text-blue-500 dark:text-blue-400" />
-                <div>
-                  <div className="text-xs font-bold">Bank Wire</div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">SEPA / SWIFT</div>
-                </div>
-              </button>
+              {wireBuyAvailable && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('wire')}
+                  className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                    paymentMethod === 'wire'
+                      ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
+                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  <Landmark className="w-5 h-5 text-blue-500 dark:text-blue-400" />
+                  <div>
+                    <div className="text-xs font-bold">Bank Wire</div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">SEPA / SWIFT</div>
+                  </div>
+                </button>
+              )}
             </div>
           </div>
 

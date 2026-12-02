@@ -145,9 +145,47 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
 
 export const P2P_CORRIDORS_CONFIG_KEY = 'p2p_corridors_config';
 export const P2P_CORRIDORS_INDIA_ONLY_MIGRATION_KEY = 'p2p_corridors_india_only_v1';
+export const P2P_PRIORITY_DESK_CONFIG_KEY = 'p2p_priority_desk_config';
+
+export interface P2PPriorityDeskConfig {
+  fiatCurrency: string;
+  countryCode: string;
+  countryName: string;
+  cryptoCurrency: string;
+  enabled: boolean;
+  pricingMode: 'MANUAL' | 'AUTO_SPOT';
+  buyPrice: number;
+  sellPrice: number;
+  buyAvailableUsdt: number;
+  sellAvailableUsdt: number;
+  minOrderUsdt: number;
+  maxOrderUsdt: number;
+  paymentMethods: string[];
+  buyTerms: string;
+  sellTerms: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export function getPriorityDeskOfferCodes(fiatCurrency: string): { buyCode: string; sellCode: string } {
+  const cur = String(fiatCurrency || 'INR').trim().toUpperCase();
+  return {
+    buyCode: cur === 'LKR' ? 'OFF-LKR-BUY-01' : `OFF-${cur}-01`,
+    sellCode: `OFF-${cur}-SELL-01`,
+  };
+}
+
+function makeP2PValidationError(message: string, statusCode = 400, code = 'P2P_VALIDATION_ERROR'): Error {
+  const err: any = new Error(message);
+  err.statusCode = statusCode;
+  err.status = statusCode;
+  err.code = code;
+  return err;
+}
 
 export class P2PService {
   private schemaAndOffersEnsured = false;
+  private institutionalPayeesEnsured = false;
   private lastDefaultOffersSyncAt = 0;
   private readonly DEFAULT_OFFERS_SYNC_TTL_MS = 5 * 60 * 1000;
 
@@ -270,7 +308,514 @@ export class P2PService {
       },
     }).catch(() => {});
 
+    // Sync Priority Desk offer OPEN/PAUSED status immediately when corridors or priorityDeskEnabled flags change
+    const priorityConfigs = await this.getPriorityDeskConfigs().catch(() => ({} as Record<string, P2PPriorityDeskConfig>));
+    for (const c of validated) {
+      const cur = String(c.primaryCurrency || '').toUpperCase();
+      if (!cur) continue;
+      const codes = getPriorityDeskOfferCodes(cur);
+      const deskCfg = priorityConfigs[cur];
+      const shouldBeOpen = c.enabled && c.priorityDeskEnabled && (deskCfg ? deskCfg.enabled : true);
+      await prisma.p2POffer
+        .updateMany({
+          where: { offerCode: { in: [codes.buyCode, codes.sellCode] }, status: { in: [P2POfferStatus.OPEN, P2POfferStatus.PAUSED] } },
+          data: { status: shouldBeOpen ? P2POfferStatus.OPEN : P2POfferStatus.PAUSED },
+        })
+        .catch(() => {});
+    }
+
     return validated;
+  }
+
+  /**
+   * Load persisted Admin manual Priority P2P Desk configurations keyed by fiatCurrency (e.g. INR, AED, LKR).
+   */
+  async getPriorityDeskConfigs(): Promise<Record<string, P2PPriorityDeskConfig>> {
+    try {
+      const setting = await prisma.cmsSetting.findUnique({
+        where: { key: P2P_PRIORITY_DESK_CONFIG_KEY },
+      });
+      if (setting?.value) {
+        const parsed = JSON.parse(setting.value);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, P2PPriorityDeskConfig>;
+        }
+      }
+    } catch {
+      // ignore malformed JSON and fall back to live offer defaults
+    }
+    return {};
+  }
+
+  /**
+   * Build the full Admin control view for Avora Priority P2P Desk across corridors:
+   * combines saved manual config, live DB offers (remaining available balance), active locked escrow orders, and spot rates.
+   */
+  async getPriorityDeskAdminView() {
+    await this.ensureP2PReady();
+    const [corridors, savedConfigs, liveRates, treasuryUser] = await Promise.all([
+      this.getCorridorConfigs(),
+      this.getPriorityDeskConfigs(),
+      rateService.getLiveRates().catch(() => null),
+      prisma.user.findUnique({ where: { email: 'treasury@avorabank.com' }, select: { id: true } }),
+    ]);
+
+    const spotMap: Record<string, number> = {
+      INR: 93.96,
+      LKR: 332.68,
+      AED: 3.6725,
+      GEL: 2.593,
+      EUR: 0.909,
+      USD: 1.0,
+      GBP: 0.79,
+    };
+    if (liveRates?.rates) {
+      for (const [k, v] of Object.entries(liveRates.rates)) {
+        const n = Number(v);
+        if (Number.isFinite(n) && n > 0) spotMap[k.toUpperCase()] = n;
+      }
+    }
+
+    const offerCodes: string[] = [];
+    for (const c of corridors) {
+      const cur = String(c.primaryCurrency || '').toUpperCase();
+      if (!cur) continue;
+      const codes = getPriorityDeskOfferCodes(cur);
+      offerCodes.push(codes.buyCode, codes.sellCode);
+    }
+
+    const [offers, activeOrders, treasuryWallet] = await Promise.all([
+      prisma.p2POffer.findMany({
+        where: { offerCode: { in: offerCodes } },
+      }),
+      prisma.p2POrder.findMany({
+        where: {
+          status: {
+            in: [
+              P2POrderStatus.PENDING,
+              P2POrderStatus.ACCEPTED,
+              P2POrderStatus.PENDING_PAYMENT,
+              P2POrderStatus.PAYMENT_SENT,
+              P2POrderStatus.SELLER_CONFIRMING,
+              P2POrderStatus.DISPUTED,
+            ],
+          },
+          offer: { offerCode: { in: offerCodes } },
+        },
+        select: {
+          fiatCurrency: true,
+          cryptoAmount: true,
+          offer: { select: { side: true, offerCode: true } },
+        },
+      }),
+      treasuryUser
+        ? prisma.walletBalance.findFirst({
+            where: { wallet: { userId: treasuryUser.id }, currency: 'USDT' },
+            select: { availableBalance: true, lockedPrincipal: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const offerByCode = new Map(offers.map((o) => [o.offerCode, o]));
+    const lockedByKey = new Map<string, number>();
+    const activeCountByKey = new Map<string, number>();
+    for (const ord of activeOrders) {
+      const key = `${String(ord.fiatCurrency || '').toUpperCase()}_${ord.offer?.side || 'BUY'}`;
+      lockedByKey.set(key, (lockedByKey.get(key) || 0) + Number(ord.cryptoAmount || 0));
+      activeCountByKey.set(key, (activeCountByKey.get(key) || 0) + 1);
+    }
+
+    const desks = corridors.map((corridor) => {
+      const cur = String(corridor.primaryCurrency || 'INR').toUpperCase();
+      const codes = getPriorityDeskOfferCodes(cur);
+      const buyOffer = offerByCode.get(codes.buyCode);
+      const sellOffer = offerByCode.get(codes.sellCode);
+      const saved = savedConfigs[cur];
+      const spot = spotMap[cur] || 1;
+
+      const buyPrice = saved?.buyPrice
+        ? Number(saved.buyPrice)
+        : buyOffer
+        ? Number(buyOffer.price)
+        : Number((spot * 1.004).toFixed(2));
+      const sellPrice = saved?.sellPrice
+        ? Number(saved.sellPrice)
+        : sellOffer
+        ? Number(sellOffer.price)
+        : Number((spot * 0.996).toFixed(2));
+
+      const liveBuyAvailableUsdt = buyOffer ? Number(buyOffer.availableAmount) : Number(saved?.buyAvailableUsdt ?? 1000);
+      const liveSellAvailableUsdt = sellOffer ? Number(sellOffer.availableAmount) : Number(saved?.sellAvailableUsdt ?? 1000);
+      const buyTotalUsdt = buyOffer ? Number(buyOffer.totalAmount) : Number(saved?.buyAvailableUsdt ?? 1000);
+      const sellTotalUsdt = sellOffer ? Number(sellOffer.totalAmount) : Number(saved?.sellAvailableUsdt ?? 1000);
+
+      const defaultMinUsdt = buyOffer && buyPrice > 0
+        ? Math.max(1, Number((Number(buyOffer.minLimit) / buyPrice).toFixed(2)))
+        : 50;
+      const defaultMaxUsdt = buyOffer && buyPrice > 0
+        ? Math.min(liveBuyAvailableUsdt || 1000, Number((Number(buyOffer.maxLimit) / buyPrice).toFixed(2)))
+        : Math.min(1000, liveBuyAvailableUsdt || 1000);
+
+      const minOrderUsdt = saved?.minOrderUsdt !== undefined ? Number(saved.minOrderUsdt) : defaultMinUsdt;
+      const maxOrderUsdt = saved?.maxOrderUsdt !== undefined ? Number(saved.maxOrderUsdt) : Math.max(minOrderUsdt, defaultMaxUsdt);
+
+      const effectiveBuyMaxUsdt = Number(Math.max(0, Math.min(maxOrderUsdt, liveBuyAvailableUsdt)).toFixed(4));
+      const effectiveSellMaxUsdt = Number(Math.max(0, Math.min(maxOrderUsdt, liveSellAvailableUsdt)).toFixed(4));
+
+      const buyLockedEscrowUsdt = Number((lockedByKey.get(`${cur}_BUY`) || 0).toFixed(4));
+      const sellLockedEscrowUsdt = Number((lockedByKey.get(`${cur}_SELL`) || 0).toFixed(4));
+
+      return {
+        fiatCurrency: cur,
+        countryCode: corridor.countryCode,
+        countryName: corridor.countryName,
+        flag: corridor.flag,
+        corridorEnabled: corridor.enabled,
+        priorityDeskEnabled: corridor.priorityDeskEnabled,
+        cryptoCurrency: 'USDT',
+        enabled: saved ? Boolean(saved.enabled) : Boolean(corridor.enabled && corridor.priorityDeskEnabled),
+        pricingMode: saved?.pricingMode || 'AUTO_SPOT',
+        spotRate: Number(spot.toFixed(4)),
+        buyPrice: Number(buyPrice.toFixed(2)),
+        sellPrice: Number(sellPrice.toFixed(2)),
+        spreadFiat: Number((buyPrice - sellPrice).toFixed(2)),
+        spreadPct: sellPrice > 0 ? Number((((buyPrice - sellPrice) / sellPrice) * 100).toFixed(2)) : 0,
+        buyAvailableUsdt: Number(liveBuyAvailableUsdt.toFixed(4)),
+        sellAvailableUsdt: Number(liveSellAvailableUsdt.toFixed(4)),
+        buyTotalUsdt: Number(buyTotalUsdt.toFixed(4)),
+        sellTotalUsdt: Number(sellTotalUsdt.toFixed(4)),
+        buyLockedEscrowUsdt,
+        sellLockedEscrowUsdt,
+        activeBuyOrderCount: activeCountByKey.get(`${cur}_BUY`) || 0,
+        activeSellOrderCount: activeCountByKey.get(`${cur}_SELL`) || 0,
+        minOrderUsdt: Number(minOrderUsdt.toFixed(4)),
+        maxOrderUsdt: Number(maxOrderUsdt.toFixed(4)),
+        effectiveBuyMaxUsdt,
+        effectiveSellMaxUsdt,
+        buyRangeFiat: {
+          min: Number((minOrderUsdt * buyPrice).toFixed(2)),
+          max: Number((effectiveBuyMaxUsdt * buyPrice).toFixed(2)),
+        },
+        sellRangeFiat: {
+          min: Number((minOrderUsdt * sellPrice).toFixed(2)),
+          max: Number((effectiveSellMaxUsdt * sellPrice).toFixed(2)),
+        },
+        buyOfferCode: codes.buyCode,
+        sellOfferCode: codes.sellCode,
+        buyOfferStatus: buyOffer?.status || 'NOT_CREATED',
+        sellOfferStatus: sellOffer?.status || 'NOT_CREATED',
+        paymentMethods:
+          saved?.paymentMethods?.length
+            ? saved.paymentMethods
+            : buyOffer
+            ? this.safeParsePaymentMethods(buyOffer.paymentMethods)
+            : corridor.allowedPaymentMethods,
+        buyTerms:
+          saved?.buyTerms ||
+          buyOffer?.paymentTerms ||
+          'Avora Priority P2P Desk instant settlement. Pay from your verified account; escrow releases immediately upon confirmation.',
+        sellTerms:
+          saved?.sellTerms ||
+          sellOffer?.paymentTerms ||
+          'Avora Priority P2P Desk fast local bank / UPI payout within 10 minutes of USDT escrow lock.',
+        hasManualConfig: Boolean(saved),
+        updatedAt: saved?.updatedAt || buyOffer?.updatedAt?.toISOString() || null,
+        updatedBy: saved?.updatedBy || null,
+      };
+    });
+
+    return {
+      desks,
+      treasuryUsdtWallet: {
+        availableBalance: Number(treasuryWallet?.availableBalance || 0),
+        lockedPrincipal: Number(treasuryWallet?.lockedPrincipal || 0),
+      },
+      serverTime: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Save Admin manual USDT Buy/Sell prices, Available Liquidity, Minimum Order, Maximum Order,
+   * and Transaction Range for an Avora Priority P2P Desk corridor and sync directly to live P2P offers.
+   */
+  async savePriorityDeskConfig(
+    adminUserId: string,
+    input: {
+      fiatCurrency?: string;
+      enabled?: boolean;
+      pricingMode?: 'MANUAL' | 'AUTO_SPOT';
+      buyPrice?: number | string;
+      sellPrice?: number | string;
+      buyAvailableUsdt?: number | string;
+      sellAvailableUsdt?: number | string;
+      minOrderUsdt?: number | string;
+      maxOrderUsdt?: number | string;
+      paymentMethods?: string[];
+      buyTerms?: string;
+      sellTerms?: string;
+    }
+  ) {
+    await this.ensureP2PReady();
+
+    const fiatCurrency = String(input.fiatCurrency || 'INR').trim().toUpperCase();
+    if (!/^[A-Z]{3,5}$/.test(fiatCurrency)) {
+      throw makeP2PValidationError('Valid fiat currency code (e.g. INR, AED, USD) is required.', 400);
+    }
+
+    const corridors = await this.getCorridorConfigs();
+    const corridor = corridors.find((c) => String(c.primaryCurrency || '').toUpperCase() === fiatCurrency);
+    if (!corridor) {
+      throw makeP2PValidationError(`No P2P corridor found for currency ${fiatCurrency}.`, 404);
+    }
+
+    const pricingMode: 'MANUAL' | 'AUTO_SPOT' =
+      String(input.pricingMode || 'MANUAL').toUpperCase() === 'AUTO_SPOT' ? 'AUTO_SPOT' : 'MANUAL';
+    const enabled = input.enabled !== false;
+
+    const liveRates = await rateService.getLiveRates().catch(() => null);
+    const liveSpot = Number(liveRates?.rates?.[fiatCurrency]) || (fiatCurrency === 'INR' ? 93.96 : 1);
+
+    const buyPrice =
+      pricingMode === 'AUTO_SPOT'
+        ? Number((liveSpot * 1.004).toFixed(2))
+        : Number(input.buyPrice);
+    const sellPrice =
+      pricingMode === 'AUTO_SPOT'
+        ? Number((liveSpot * 0.996).toFixed(2))
+        : Number(input.sellPrice);
+
+    if (!Number.isFinite(buyPrice) || buyPrice <= 0) {
+      throw makeP2PValidationError('USDT Buy Price must be a positive number greater than 0.', 400);
+    }
+    if (!Number.isFinite(sellPrice) || sellPrice <= 0) {
+      throw makeP2PValidationError('USDT Sell Price must be a positive number greater than 0.', 400);
+    }
+
+    const buyAvailableUsdt = Number(input.buyAvailableUsdt);
+    const sellAvailableUsdt =
+      input.sellAvailableUsdt !== undefined && input.sellAvailableUsdt !== ''
+        ? Number(input.sellAvailableUsdt)
+        : buyAvailableUsdt;
+
+    if (!Number.isFinite(buyAvailableUsdt) || buyAvailableUsdt < 0) {
+      throw makeP2PValidationError('Available Buy Liquidity (USDT) must be 0 or greater.', 400);
+    }
+    if (!Number.isFinite(sellAvailableUsdt) || sellAvailableUsdt < 0) {
+      throw makeP2PValidationError('Available Sell Capacity (USDT) must be 0 or greater.', 400);
+    }
+
+    const minOrderUsdt = Number(input.minOrderUsdt);
+    const maxOrderUsdt = Number(input.maxOrderUsdt);
+
+    if (!Number.isFinite(minOrderUsdt) || minOrderUsdt <= 0) {
+      throw makeP2PValidationError('Minimum Order amount (USDT) must be greater than 0.', 400);
+    }
+    if (!Number.isFinite(maxOrderUsdt) || maxOrderUsdt < minOrderUsdt) {
+      throw makeP2PValidationError(
+        `Maximum Order (${Number.isFinite(maxOrderUsdt) ? maxOrderUsdt : 0} USDT) must be greater than or equal to Minimum Order (${minOrderUsdt} USDT).`,
+        400
+      );
+    }
+
+    if (buyAvailableUsdt > 0 && buyAvailableUsdt < minOrderUsdt) {
+      throw makeP2PValidationError(
+        `Buy Available Liquidity (${buyAvailableUsdt} USDT) cannot be less than Minimum Order (${minOrderUsdt} USDT). Set liquidity to 0 to pause Buy orders or increase liquidity.`,
+        400
+      );
+    }
+    if (sellAvailableUsdt > 0 && sellAvailableUsdt < minOrderUsdt) {
+      throw makeP2PValidationError(
+        `Sell Available Capacity (${sellAvailableUsdt} USDT) cannot be less than Minimum Order (${minOrderUsdt} USDT). Set capacity to 0 to pause Sell orders or increase capacity.`,
+        400
+      );
+    }
+
+    const highestConfiguredAvail = Math.max(buyAvailableUsdt, sellAvailableUsdt);
+    if (highestConfiguredAvail > 0 && maxOrderUsdt > highestConfiguredAvail + 0.0001) {
+      throw makeP2PValidationError(
+        `Maximum Order (${maxOrderUsdt.toFixed(2)} USDT) cannot exceed the available liquidity limit (${highestConfiguredAvail.toFixed(2)} USDT).`,
+        400
+      );
+    }
+
+    const paymentMethods = Array.isArray(input.paymentMethods) && input.paymentMethods.length > 0
+      ? Array.from(new Set(input.paymentMethods.map((m) => String(m || '').trim()).filter(Boolean)))
+      : corridor.allowedPaymentMethods.length > 0
+      ? corridor.allowedPaymentMethods
+      : ['UPI', 'IMPS', 'Bank Transfer'];
+
+    const buyTerms =
+      String(input.buyTerms || '').trim() ||
+      `Avora Priority P2P Desk (${fiatCurrency}): Min ${minOrderUsdt} USDT – Max ${Math.min(maxOrderUsdt, buyAvailableUsdt)} USDT. Instant 15-min escrow release.`;
+    const sellTerms =
+      String(input.sellTerms || '').trim() ||
+      `Avora Priority P2P Desk (${fiatCurrency}): Min ${minOrderUsdt} USDT – Max ${Math.min(maxOrderUsdt, sellAvailableUsdt)} USDT. Fast verified payout.`;
+
+    const existingConfigs = await this.getPriorityDeskConfigs();
+    const updatedConfig: P2PPriorityDeskConfig = {
+      fiatCurrency,
+      countryCode: corridor.countryCode,
+      countryName: corridor.countryName,
+      cryptoCurrency: 'USDT',
+      enabled,
+      pricingMode,
+      buyPrice: Number(buyPrice.toFixed(2)),
+      sellPrice: Number(sellPrice.toFixed(2)),
+      buyAvailableUsdt: Number(buyAvailableUsdt.toFixed(4)),
+      sellAvailableUsdt: Number(sellAvailableUsdt.toFixed(4)),
+      minOrderUsdt: Number(minOrderUsdt.toFixed(4)),
+      maxOrderUsdt: Number(maxOrderUsdt.toFixed(4)),
+      paymentMethods,
+      buyTerms,
+      sellTerms,
+      updatedAt: new Date().toISOString(),
+      updatedBy: adminUserId,
+    };
+
+    const nextConfigs = {
+      ...existingConfigs,
+      [fiatCurrency]: updatedConfig,
+    };
+
+    await prisma.cmsSetting.upsert({
+      where: { key: P2P_PRIORITY_DESK_CONFIG_KEY },
+      update: {
+        value: JSON.stringify(nextConfigs),
+        description: 'Avora Priority P2P Desk Manual Buy/Sell Prices, Liquidity Caps & Order Range Controls',
+        group: 'P2P',
+      },
+      create: {
+        key: P2P_PRIORITY_DESK_CONFIG_KEY,
+        value: JSON.stringify(nextConfigs),
+        description: 'Avora Priority P2P Desk Manual Buy/Sell Prices, Liquidity Caps & Order Range Controls',
+        group: 'P2P',
+      },
+    });
+
+    // Ensure treasury institutional maker exists and holds enough USDT backing for configured buyAvailableUsdt
+    let treasuryUser = await prisma.user.findUnique({ where: { email: 'treasury@avorabank.com' } });
+    if (!treasuryUser) {
+      await this.ensureInstitutionalPayees();
+      treasuryUser =
+        (await prisma.user.findUnique({ where: { email: 'treasury@avorabank.com' } })) ||
+        (await prisma.user.findFirst());
+    }
+    if (!treasuryUser) {
+      throw makeP2PValidationError('Institutional treasury account could not be resolved.', 500);
+    }
+
+    if (buyAvailableUsdt > 0) {
+      const treasuryWallet = await ledgerService.ensureWallet(treasuryUser.id);
+      const usdtBal = await prisma.walletBalance.findUnique({
+        where: { walletId_currency: { walletId: treasuryWallet.id, currency: 'USDT' } },
+      });
+      const currentTreasuryUsdt = Number(usdtBal?.availableBalance || 0);
+      if (currentTreasuryUsdt < buyAvailableUsdt) {
+        await prisma.walletBalance.upsert({
+          where: { walletId_currency: { walletId: treasuryWallet.id, currency: 'USDT' } },
+          update: { availableBalance: new Decimal(buyAvailableUsdt).toFixed(8) },
+          create: {
+            walletId: treasuryWallet.id,
+            currency: 'USDT',
+            availableBalance: new Decimal(buyAvailableUsdt).toFixed(8),
+            lockedPrincipal: '0.00000000',
+          },
+        });
+      }
+    }
+
+    const codes = getPriorityDeskOfferCodes(fiatCurrency);
+    const effectiveBuyMaxUsdt = Math.min(maxOrderUsdt, buyAvailableUsdt);
+    const effectiveSellMaxUsdt = Math.min(maxOrderUsdt, sellAvailableUsdt);
+
+    const buyMinFiat = new Decimal(minOrderUsdt).times(updatedConfig.buyPrice).toFixed(2);
+    const buyMaxFiat = new Decimal(Math.max(effectiveBuyMaxUsdt, 0)).times(updatedConfig.buyPrice).toFixed(2);
+    const sellMinFiat = new Decimal(minOrderUsdt).times(updatedConfig.sellPrice).toFixed(2);
+    const sellMaxFiat = new Decimal(Math.max(effectiveSellMaxUsdt, 0)).times(updatedConfig.sellPrice).toFixed(2);
+
+    const buyStatus =
+      enabled && corridor.enabled && corridor.priorityDeskEnabled && buyAvailableUsdt >= minOrderUsdt
+        ? P2POfferStatus.OPEN
+        : P2POfferStatus.PAUSED;
+    const sellStatus =
+      enabled && corridor.enabled && corridor.priorityDeskEnabled && sellAvailableUsdt >= minOrderUsdt
+        ? P2POfferStatus.OPEN
+        : P2POfferStatus.PAUSED;
+
+    await Promise.all([
+      prisma.p2POffer.upsert({
+        where: { offerCode: codes.buyCode },
+        update: {
+          userId: treasuryUser.id,
+          price: new Decimal(updatedConfig.buyPrice).toFixed(2),
+          totalAmount: new Decimal(buyAvailableUsdt).toFixed(8),
+          availableAmount: new Decimal(buyAvailableUsdt).toFixed(8),
+          minLimit: buyMinFiat,
+          maxLimit: buyMaxFiat,
+          paymentMethods: JSON.stringify(paymentMethods),
+          paymentTerms: buyTerms,
+          status: buyStatus,
+        },
+        create: {
+          offerCode: codes.buyCode,
+          userId: treasuryUser.id,
+          side: P2PSide.BUY,
+          cryptoCurrency: 'USDT',
+          fiatCurrency,
+          price: new Decimal(updatedConfig.buyPrice).toFixed(2),
+          totalAmount: new Decimal(buyAvailableUsdt).toFixed(8),
+          availableAmount: new Decimal(buyAvailableUsdt).toFixed(8),
+          minLimit: buyMinFiat,
+          maxLimit: buyMaxFiat,
+          paymentMethods: JSON.stringify(paymentMethods),
+          paymentTerms: buyTerms,
+          status: buyStatus,
+        },
+      }),
+      prisma.p2POffer.upsert({
+        where: { offerCode: codes.sellCode },
+        update: {
+          userId: treasuryUser.id,
+          price: new Decimal(updatedConfig.sellPrice).toFixed(2),
+          totalAmount: new Decimal(sellAvailableUsdt).toFixed(8),
+          availableAmount: new Decimal(sellAvailableUsdt).toFixed(8),
+          minLimit: sellMinFiat,
+          maxLimit: sellMaxFiat,
+          paymentMethods: JSON.stringify(paymentMethods),
+          paymentTerms: sellTerms,
+          status: sellStatus,
+        },
+        create: {
+          offerCode: codes.sellCode,
+          userId: treasuryUser.id,
+          side: P2PSide.SELL,
+          cryptoCurrency: 'USDT',
+          fiatCurrency,
+          price: new Decimal(updatedConfig.sellPrice).toFixed(2),
+          totalAmount: new Decimal(sellAvailableUsdt).toFixed(8),
+          availableAmount: new Decimal(sellAvailableUsdt).toFixed(8),
+          minLimit: sellMinFiat,
+          maxLimit: sellMaxFiat,
+          paymentMethods: JSON.stringify(paymentMethods),
+          paymentTerms: sellTerms,
+          status: sellStatus,
+        },
+      }),
+    ]);
+
+    await prisma.adminAuditLog
+      .create({
+        data: {
+          userId: adminUserId,
+          action: 'UPDATE_P2P_PRIORITY_DESK_CONFIG',
+          entity: 'P2P_PRIORITY_DESK',
+          entityId: fiatCurrency,
+          details: `Updated Avora Priority P2P Desk (${fiatCurrency}): Mode=${pricingMode}, Enabled=${enabled}, Buy=${updatedConfig.buyPrice}, Sell=${updatedConfig.sellPrice}, BuyAvail=${buyAvailableUsdt} USDT, SellAvail=${sellAvailableUsdt} USDT, Range=${minOrderUsdt}-${maxOrderUsdt} USDT.`,
+        },
+      })
+      .catch(() => {});
+
+    return this.getPriorityDeskAdminView();
   }
 
   private async ensureColumns(tableName: string, columns: Array<[string, string]>) {
@@ -663,7 +1208,8 @@ export class P2PService {
   /**
    * Ensure institutional payee & liquidity accounts exist so saved payees, QR transfers, and P2P offers always resolve
    */
-  async ensureInstitutionalPayees() {
+  async ensureInstitutionalPayees(force = false) {
+    if (this.institutionalPayeesEnsured && !force) return;
     const payees = [
       {
         email: 'treasury@avorabank.com',
@@ -728,6 +1274,7 @@ export class P2PService {
         // Ignore race condition
       }
     }
+    this.institutionalPayeesEnsured = true;
   }
 
   /**
@@ -1304,20 +1851,84 @@ export class P2PService {
       },
     ];
 
+    const [corridors, priorityConfigs] = await Promise.all([
+      this.getCorridorConfigs(),
+      this.getPriorityDeskConfigs(),
+    ]);
+    const corridorByCur = new Map(
+      corridors.map((c) => [String(c.primaryCurrency || '').toUpperCase(), c])
+    );
+
     for (const d of defaults) {
-      const isDefaultEnabledCorridor = d.fiatCurrency === 'INR';
+      const cur = String(d.fiatCurrency || '').toUpperCase();
+      const corridor = corridorByCur.get(cur);
+      const isCorridorOpen = corridor ? corridor.enabled && corridor.priorityDeskEnabled : cur === 'INR';
+      const manualCfg = priorityConfigs[cur];
+
+      if (manualCfg) {
+        // Admin has configured Priority Desk settings for this corridor:
+        // NEVER overwrite manual price, available liquidity, total liquidity, min/max limits, or pause state!
+        const existingOffer = await prisma.p2POffer
+          .findUnique({ where: { offerCode: d.offerCode } })
+          .catch(() => null);
+
+        if (!existingOffer) {
+          const isBuy = d.side === P2PSide.BUY;
+          const cfgPrice = manualCfg.pricingMode === 'AUTO_SPOT'
+            ? Number(d.price)
+            : isBuy
+            ? manualCfg.buyPrice
+            : manualCfg.sellPrice;
+          const cfgAvail = isBuy ? manualCfg.buyAvailableUsdt : manualCfg.sellAvailableUsdt;
+          const effMax = Math.min(manualCfg.maxOrderUsdt, cfgAvail);
+          await prisma.p2POffer
+            .create({
+              data: {
+                ...d,
+                price: new Decimal(cfgPrice).toFixed(2),
+                totalAmount: new Decimal(cfgAvail).toFixed(8),
+                availableAmount: new Decimal(cfgAvail).toFixed(8),
+                minLimit: new Decimal(manualCfg.minOrderUsdt).times(cfgPrice).toFixed(2),
+                maxLimit: new Decimal(Math.max(effMax, 0)).times(cfgPrice).toFixed(2),
+                paymentMethods: JSON.stringify(manualCfg.paymentMethods || []),
+                paymentTerms: isBuy ? manualCfg.buyTerms : manualCfg.sellTerms,
+                status:
+                  manualCfg.enabled && isCorridorOpen && cfgAvail >= manualCfg.minOrderUsdt
+                    ? P2POfferStatus.OPEN
+                    : P2POfferStatus.PAUSED,
+              },
+            })
+            .catch(() => {});
+        } else if (manualCfg.pricingMode === 'AUTO_SPOT') {
+          // Only refresh spot-derived price & fiat equivalents; preserve live availableAmount and Admin USDT limits
+          const freshAvail = Number(existingOffer.availableAmount || 0);
+          const effMax = Math.min(manualCfg.maxOrderUsdt, freshAvail);
+          await prisma.p2POffer
+            .update({
+              where: { offerCode: d.offerCode },
+              data: {
+                price: d.price,
+                minLimit: new Decimal(manualCfg.minOrderUsdt).times(d.price).toFixed(2),
+                maxLimit: new Decimal(Math.max(effMax, 0)).times(d.price).toFixed(2),
+              },
+            })
+            .catch(() => {});
+        }
+        continue;
+      }
+
       await prisma.p2POffer
         .upsert({
           where: { offerCode: d.offerCode },
           update: {
-            status: isDefaultEnabledCorridor ? P2POfferStatus.OPEN : P2POfferStatus.PAUSED,
+            status: isCorridorOpen ? P2POfferStatus.OPEN : P2POfferStatus.PAUSED,
             userId: d.userId,
             price: d.price,
             minLimit: d.minLimit,
           },
           create: {
             ...d,
-            status: isDefaultEnabledCorridor ? P2POfferStatus.OPEN : P2POfferStatus.PAUSED,
+            status: isCorridorOpen ? P2POfferStatus.OPEN : P2POfferStatus.PAUSED,
           },
         })
         .catch(() => {});
@@ -1411,80 +2022,126 @@ export class P2PService {
     });
 
     const makerIds = offers.map((o) => o.userId);
-    const statsMap = await computeUserP2PStatsMap(makerIds);
+    const [statsMap, priorityConfigs] = await Promise.all([
+      computeUserP2PStatsMap(makerIds),
+      this.getPriorityDeskConfigs(),
+    ]);
     const now = new Date();
 
-    let mapped = offers.map((o) => {
-      const stats = statsMap.get(o.userId);
-      const accountAgeDays = Math.max(
-        1,
-        Math.floor((Date.now() - new Date(o.user.createdAt).getTime()) / (1000 * 60 * 60 * 24))
-      );
-      const isActiveSponsored = Boolean(o.isSponsored && o.promotedUntil && new Date(o.promotedUntil) > now);
-      const activeTierSpec = isActiveSponsored && o.promotionTier ? P2P_PROMOTION_TIERS[o.promotionTier] : undefined;
-      const offerFiatUpper = (o.fiatCurrency || '').toUpperCase();
-      const isPriorityDesk =
-        (o.user.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(o.user.email)) &&
-        offerFiatUpper === 'INR' &&
-        priorityDeskCurrencies.has(offerFiatUpper);
-      const traderName = isPriorityDesk
-        ? 'Avora Priority P2P Desk'
-        : `${o.user.firstName || 'Avora'} ${o.user.lastName || 'Trader'}`.trim();
-      return {
-        id: o.id,
-        offerCode: o.offerCode,
-        side: o.side,
-        cryptoCurrency: o.cryptoCurrency,
-        fiatCurrency: o.fiatCurrency,
-        price: new Decimal(o.price.toString()).toFixed(2),
-        priceNum: Number(o.price),
-        totalAmount: formatCryptoAmount(o.totalAmount, o.cryptoCurrency),
-        availableAmount: formatCryptoAmount(o.availableAmount, o.cryptoCurrency),
-        minLimit: new Decimal(o.minLimit.toString()).toFixed(2),
-        maxLimit: new Decimal(o.maxLimit.toString()).toFixed(2),
-        paymentMethods: this.safeParsePaymentMethods(o.paymentMethods),
-        paymentTerms: o.paymentTerms,
-        paymentDetailsLocked: Boolean(o.paymentDetails),
-        locationCountry: o.locationCountry || o.user.country || null,
-        locationCity: o.locationCity || null,
-        isPriorityDesk,
-        isSponsored: isActiveSponsored,
-        promotionTier: isActiveSponsored ? o.promotionTier : null,
-        promotionPriority: isActiveSponsored ? Number(o.promotionPriority || activeTierSpec?.priority || 1) : 0,
-        promotionBadgeLabel: isActiveSponsored ? (activeTierSpec?.badgeLabel || 'Sponsored') : null,
-        promotedUntil: isActiveSponsored && o.promotedUntil ? new Date(o.promotedUntil).toISOString() : null,
-        status: o.status,
-        trader: {
-          id: o.user.id,
-          name: traderName,
-          displayName: isPriorityDesk ? 'AvoraPriorityDesk' : o.user.displayName || null,
-          accountNumber: generateAvoraAccountNumber(o.user.id),
-          avatar: isPriorityDesk ? 'A' : (o.user.displayName || o.user.firstName || o.user.email || 'T')[0].toUpperCase(),
-          isVerified: isPriorityDesk ? true : o.user.kycStatus === 'APPROVED',
-          isP2pMerchant: isPriorityDesk ? true : Boolean(o.user.isP2pMerchant),
-          isInstitutional: isPriorityDesk ? true : isInstitutionalDeskEmail(o.user.email),
+    let mapped = offers
+      .filter((o) => {
+        const availNum = Number(o.availableAmount || 0);
+        if (!Number.isFinite(availNum) || availNum <= 0) return false;
+        const offerFiatUpper = (o.fiatCurrency || '').toUpperCase();
+        const isDesk =
+          (o.user.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(o.user.email)) &&
+          priorityDeskCurrencies.has(offerFiatUpper);
+        const deskCfg = isDesk ? priorityConfigs[offerFiatUpper] : undefined;
+        if (deskCfg) {
+          if (!deskCfg.enabled) return false;
+          if (availNum + 0.0001 < deskCfg.minOrderUsdt) return false;
+        }
+        return true;
+      })
+      .map((o) => {
+        const stats = statsMap.get(o.userId);
+        const accountAgeDays = Math.max(
+          1,
+          Math.floor((Date.now() - new Date(o.user.createdAt).getTime()) / (1000 * 60 * 60 * 24))
+        );
+        const isActiveSponsored = Boolean(o.isSponsored && o.promotedUntil && new Date(o.promotedUntil) > now);
+        const activeTierSpec = isActiveSponsored && o.promotionTier ? P2P_PROMOTION_TIERS[o.promotionTier] : undefined;
+        const offerFiatUpper = (o.fiatCurrency || '').toUpperCase();
+        const isPriorityDesk =
+          (o.user.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(o.user.email)) &&
+          priorityDeskCurrencies.has(offerFiatUpper);
+        const deskCfg = isPriorityDesk ? priorityConfigs[offerFiatUpper] : undefined;
+        const traderName = isPriorityDesk
+          ? 'Avora Priority P2P Desk'
+          : `${o.user.firstName || 'Avora'} ${o.user.lastName || 'Trader'}`.trim();
+
+        const priceNum = Number(o.price);
+        const availableNum = Number(o.availableAmount);
+        const rawMinFiat = Number(o.minLimit);
+        const rawMaxFiat = Number(o.maxLimit);
+
+        const minOrderUsdt = deskCfg
+          ? Number(deskCfg.minOrderUsdt)
+          : priceNum > 0
+          ? Number((rawMinFiat / priceNum).toFixed(4))
+          : 0;
+        const configuredMaxUsdt = deskCfg
+          ? Number(deskCfg.maxOrderUsdt)
+          : priceNum > 0
+          ? Number((rawMaxFiat / priceNum).toFixed(4))
+          : availableNum;
+        const effectiveMaxUsdt = Number(Math.max(0, Math.min(configuredMaxUsdt, availableNum)).toFixed(4));
+        const effectiveMinFiat = deskCfg
+          ? Number((minOrderUsdt * priceNum).toFixed(2))
+          : Number(rawMinFiat.toFixed(2));
+        const effectiveMaxFiat = Number(
+          Math.max(0, Math.min(deskCfg ? effectiveMaxUsdt * priceNum : rawMaxFiat, availableNum * priceNum)).toFixed(2)
+        );
+
+        return {
+          id: o.id,
+          offerCode: o.offerCode,
+          side: o.side,
+          cryptoCurrency: o.cryptoCurrency,
+          fiatCurrency: o.fiatCurrency,
+          price: new Decimal(o.price.toString()).toFixed(2),
+          priceNum,
+          totalAmount: formatCryptoAmount(o.totalAmount, o.cryptoCurrency),
+          availableAmount: formatCryptoAmount(o.availableAmount, o.cryptoCurrency),
+          minLimit: effectiveMinFiat.toFixed(2),
+          maxLimit: effectiveMaxFiat.toFixed(2),
+          minOrderUsdt,
+          maxOrderUsdt: configuredMaxUsdt,
+          effectiveMaxUsdt,
+          pricingMode: deskCfg?.pricingMode || null,
+          paymentMethods: this.safeParsePaymentMethods(o.paymentMethods),
+          paymentTerms: o.paymentTerms,
+          paymentDetailsLocked: Boolean(o.paymentDetails),
+          locationCountry: o.locationCountry || o.user.country || null,
+          locationCity: o.locationCity || null,
           isPriorityDesk,
-          isOnline: true,
-          isOffline: false,
-          availabilityUpdatedAt: o.user.availabilityUpdatedAt || null,
-          credibilityLevel: isPriorityDesk ? 'TITANIUM' : ((o.user as any).credibilityLevel || stats?.credibilityLevel || 'BRONZE'),
-          memberSince: isPriorityDesk ? 'Member since 3 years' : ((o.user as any).customMemberSince || stats?.memberSince || computeHumanTenure(o.user.createdAt)),
-          credibilityNote: (o.user as any).credibilityNote || stats?.credibilityNote || null,
-          completionRate: isPriorityDesk ? '100% (Instant Priority Desk)' : (stats?.completionRate ?? 'New Trader'),
-          completionRatePct: isPriorityDesk ? 100 : (stats?.completionRatePct ?? null),
-          cancellationRatePct: isPriorityDesk ? 0 : (stats?.cancellationRatePct ?? 0),
-          totalOrders: isPriorityDesk ? 999 : ((o.user as any).customCompletedOrders !== null && (o.user as any).customCompletedOrders !== undefined ? Number((o.user as any).customCompletedOrders) : (stats?.totalOrders ?? 0)),
-          completedOrders: isPriorityDesk ? 999 : ((o.user as any).customCompletedOrders !== null && (o.user as any).customCompletedOrders !== undefined ? Number((o.user as any).customCompletedOrders) : (stats?.completedOrders ?? 0)),
-          avgRating: isPriorityDesk ? 5.0 : ((o.user as any).customRating ? Number((o.user as any).customRating) : (stats?.avgRating ?? null)),
-          reviewCount: isPriorityDesk ? 250 : (stats?.reviewCount ?? 0),
-          reputationScore: isPriorityDesk ? 100 : (stats?.reputationScore ?? 95),
-          reputationTier: isPriorityDesk ? 'ELITE' : (stats?.reputationTier ?? 'STANDARD'),
-          hasDisputeWarning: false,
-          accountAgeDays,
-        },
-        createdAt: o.createdAt,
-      };
-    });
+          isSponsored: isActiveSponsored,
+          promotionTier: isActiveSponsored ? o.promotionTier : null,
+          promotionPriority: isActiveSponsored ? Number(o.promotionPriority || activeTierSpec?.priority || 1) : 0,
+          promotionBadgeLabel: isActiveSponsored ? (activeTierSpec?.badgeLabel || 'Sponsored') : null,
+          promotedUntil: isActiveSponsored && o.promotedUntil ? new Date(o.promotedUntil).toISOString() : null,
+          status: o.status,
+          trader: {
+            id: o.user.id,
+            name: traderName,
+            displayName: isPriorityDesk ? 'AvoraPriorityDesk' : o.user.displayName || null,
+            accountNumber: generateAvoraAccountNumber(o.user.id),
+            avatar: isPriorityDesk ? 'A' : (o.user.displayName || o.user.firstName || o.user.email || 'T')[0].toUpperCase(),
+            isVerified: isPriorityDesk ? true : o.user.kycStatus === 'APPROVED',
+            isP2pMerchant: isPriorityDesk ? true : Boolean(o.user.isP2pMerchant),
+            isInstitutional: isPriorityDesk ? true : isInstitutionalDeskEmail(o.user.email),
+            isPriorityDesk,
+            isOnline: true,
+            isOffline: false,
+            availabilityUpdatedAt: o.user.availabilityUpdatedAt || null,
+            credibilityLevel: isPriorityDesk ? 'TITANIUM' : ((o.user as any).credibilityLevel || stats?.credibilityLevel || 'BRONZE'),
+            memberSince: isPriorityDesk ? 'Member since 3 years' : ((o.user as any).customMemberSince || stats?.memberSince || computeHumanTenure(o.user.createdAt)),
+            credibilityNote: (o.user as any).credibilityNote || stats?.credibilityNote || null,
+            completionRate: isPriorityDesk ? '100% (Instant Priority Desk)' : (stats?.completionRate ?? 'New Trader'),
+            completionRatePct: isPriorityDesk ? 100 : (stats?.completionRatePct ?? null),
+            cancellationRatePct: isPriorityDesk ? 0 : (stats?.cancellationRatePct ?? 0),
+            totalOrders: isPriorityDesk ? 999 : ((o.user as any).customCompletedOrders !== null && (o.user as any).customCompletedOrders !== undefined ? Number((o.user as any).customCompletedOrders) : (stats?.totalOrders ?? 0)),
+            completedOrders: isPriorityDesk ? 999 : ((o.user as any).customCompletedOrders !== null && (o.user as any).customCompletedOrders !== undefined ? Number((o.user as any).customCompletedOrders) : (stats?.completedOrders ?? 0)),
+            avgRating: isPriorityDesk ? 5.0 : ((o.user as any).customRating ? Number((o.user as any).customRating) : (stats?.avgRating ?? null)),
+            reviewCount: isPriorityDesk ? 250 : (stats?.reviewCount ?? 0),
+            reputationScore: isPriorityDesk ? 100 : (stats?.reputationScore ?? 95),
+            reputationTier: isPriorityDesk ? 'ELITE' : (stats?.reputationTier ?? 'STANDARD'),
+            hasDisputeWarning: false,
+            accountAgeDays,
+          },
+          createdAt: o.createdAt,
+        };
+      });
 
     if (filters.paymentMethod && String(filters.paymentMethod).trim() && String(filters.paymentMethod).toUpperCase() !== 'ALL') {
       const target = String(filters.paymentMethod).trim().toLowerCase();
@@ -1727,16 +2384,41 @@ export class P2PService {
   }
 
   /**
-   * List authenticated provider's own P2P Offers (OPEN & PAUSED)
+   * List authenticated provider's own P2P Offers (OPEN & PAUSED),
+   * strictly filtered by selected fiatCurrency and enabled corridors unless includeDisabled=true.
    */
-  async getMyOffers(userId: string) {
+  async getMyOffers(
+    userId: string,
+    filters?: { fiatCurrency?: string; includeDisabled?: boolean }
+  ) {
     await this.ensureP2PReady();
 
+    const corridors = await this.getCorridorConfigs();
+    const enabledCurrencies = new Set(
+      corridors
+        .filter((c) => c.enabled)
+        .flatMap((c) => [c.primaryCurrency, ...(c.supportedCurrencies || [])])
+        .map((cur) => String(cur || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+
+    const where: any = {
+      userId,
+      status: { in: [P2POfferStatus.OPEN, P2POfferStatus.PAUSED] },
+    };
+
+    const reqFiat = filters?.fiatCurrency ? filters.fiatCurrency.trim().toUpperCase() : '';
+    if (reqFiat && reqFiat !== 'ALL') {
+      if (!filters?.includeDisabled && !enabledCurrencies.has(reqFiat)) {
+        return [];
+      }
+      where.fiatCurrency = reqFiat;
+    } else if (!filters?.includeDisabled) {
+      where.fiatCurrency = { in: Array.from(enabledCurrencies) };
+    }
+
     const offers = await prisma.p2POffer.findMany({
-      where: {
-        userId,
-        status: { in: [P2POfferStatus.OPEN, P2POfferStatus.PAUSED] },
-      },
+      where,
       include: {
         _count: { select: { orders: true } },
       },
@@ -1747,12 +2429,14 @@ export class P2PService {
     return offers.map((o) => {
       const isActiveSponsored = Boolean(o.isSponsored && o.promotedUntil && new Date(o.promotedUntil) > now);
       const activeTierSpec = isActiveSponsored && o.promotionTier ? P2P_PROMOTION_TIERS[o.promotionTier] : undefined;
+      const fiatUpper = String(o.fiatCurrency || '').toUpperCase();
       return {
         id: o.id,
         offerCode: o.offerCode,
         side: o.side,
         cryptoCurrency: o.cryptoCurrency,
         fiatCurrency: o.fiatCurrency,
+        corridorEnabled: enabledCurrencies.has(fiatUpper),
         price: new Decimal(o.price.toString()).toFixed(2),
         totalAmount: formatCryptoAmount(o.totalAmount, o.cryptoCurrency),
         availableAmount: formatCryptoAmount(o.availableAmount, o.cryptoCurrency),
@@ -2381,14 +3065,17 @@ export class P2PService {
     });
 
     if (!offer || offer.status !== P2POfferStatus.OPEN) {
-      throw new Error('Trade offer is no longer available or was closed');
+      throw makeP2PValidationError('Trade offer is no longer available or was closed', 400, 'P2P_OFFER_UNAVAILABLE');
     }
     if (offer.user.status !== 'ACTIVE' || offer.user.p2pBlocked) {
-      throw new Error('This trader is currently unavailable on the P2P desk');
+      throw makeP2PValidationError('This trader is currently unavailable on the P2P desk', 400, 'P2P_TRADER_UNAVAILABLE');
     }
 
     // Strict Country / Corridor Availability Enforcement
-    const corridorsForOrder = await this.getCorridorConfigs();
+    const [corridorsForOrder, priorityConfigsForOrder] = await Promise.all([
+      this.getCorridorConfigs(),
+      this.getPriorityDeskConfigs(),
+    ]);
     const offerFiatUpper = String(offer.fiatCurrency || '').toUpperCase();
     const activeCorridorForOrder = corridorsForOrder.find(
       (c) => c.enabled && String(c.primaryCurrency || '').toUpperCase() === offerFiatUpper
@@ -2398,6 +3085,7 @@ export class P2PService {
         `P2P Not Available: P2P trading is not currently available for the ${offerFiatUpper} market corridor. Only explicitly enabled country corridors (such as India / INR) are open for P2P trading.`
       );
       err.status = 403;
+      err.statusCode = 403;
       err.code = 'P2P_COUNTRY_NOT_AVAILABLE';
       throw err;
     }
@@ -2405,34 +3093,84 @@ export class P2PService {
     await featureControlService.assertP2pCurrencyEnabled(offer.fiatCurrency);
     await featureControlService.assertCurrencyEnabled(offer.cryptoCurrency);
 
-    const cryptoAmountDec = new Decimal(params.cryptoAmount.toString());
-    if (cryptoAmountDec.lessThanOrEqualTo(0)) {
-      throw new Error('Trade amount must be strictly greater than 0');
+    const parsedCryptoNum = Number(params.cryptoAmount);
+    if (!Number.isFinite(parsedCryptoNum) || parsedCryptoNum <= 0) {
+      throw makeP2PValidationError('Trade amount must be a valid number strictly greater than 0.', 400);
     }
+    const cryptoAmountDec = new Decimal(parsedCryptoNum.toString());
 
     const offerAvailDec = new Decimal(offer.availableAmount.toString());
-    if (cryptoAmountDec.greaterThan(offerAvailDec.plus(new Decimal('0.0001')))) {
-      throw new Error(
-        `Requested amount (${cryptoAmountDec.toFixed(2)} ${offer.cryptoCurrency}) exceeds offer available liquidity (${offerAvailDec.toFixed(2)} ${offer.cryptoCurrency}).`
+    if (offerAvailDec.lessThanOrEqualTo(0)) {
+      throw makeP2PValidationError(
+        `This offer has no remaining ${offer.cryptoCurrency} liquidity available.`,
+        400,
+        'P2P_LIQUIDITY_EXHAUSTED'
       );
     }
 
     const priceDec = new Decimal(offer.price.toString());
-    const fiatAmountDec = params.fiatAmount
-      ? new Decimal(params.fiatAmount.toString())
-      : cryptoAmountDec.times(priceDec);
+    // Authoritative server-side fiat computation (never trust client-supplied fiatAmount overrides)
+    const fiatAmountDec = new Decimal(cryptoAmountDec.times(priceDec).toFixed(2));
 
-    const minLimitDec = new Decimal(offer.minLimit.toString());
-    const rawMaxLimitDec = new Decimal(offer.maxLimit.toString());
-    const fullOfferFiatMax = offerAvailDec.times(priceDec);
-    const maxLimitDec =
-      minLimitDec.equals(50) && rawMaxLimitDec.equals(1000) && fullOfferFiatMax.greaterThan(2000)
-        ? fullOfferFiatMax
-        : rawMaxLimitDec;
-    if (fiatAmountDec.plus('0.05').lessThan(minLimitDec) || fiatAmountDec.minus('0.05').greaterThan(maxLimitDec)) {
-      throw new Error(
-        `Order total must be within merchant limits (${minLimitDec.toFixed(2)} - ${maxLimitDec.toFixed(2)} ${offer.fiatCurrency}).`
-      );
+    const isPriorityDeskOffer =
+      (offer.user.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(offer.user.email)) &&
+      Boolean(activeCorridorForOrder.priorityDeskEnabled);
+    const deskCfgForOrder = isPriorityDeskOffer ? priorityConfigsForOrder[offerFiatUpper] : undefined;
+
+    if (deskCfgForOrder) {
+      if (!deskCfgForOrder.enabled) {
+        throw makeP2PValidationError(
+          `Avora Priority P2P Desk (${offerFiatUpper}) is currently paused by Administration.`,
+          400,
+          'P2P_PRIORITY_DESK_PAUSED'
+        );
+      }
+      const deskMinUsdt = new Decimal(deskCfgForOrder.minOrderUsdt);
+      const deskMaxUsdt = new Decimal(deskCfgForOrder.maxOrderUsdt);
+      const effectiveMaxUsdt = Decimal.min(deskMaxUsdt, offerAvailDec);
+
+      if (cryptoAmountDec.plus('0.0001').lessThan(deskMinUsdt)) {
+        throw makeP2PValidationError(
+          `Order amount (${cryptoAmountDec.toFixed(2)} ${offer.cryptoCurrency}) is below the minimum order limit of ${deskMinUsdt.toFixed(2)} ${offer.cryptoCurrency} (${deskMinUsdt.times(priceDec).toFixed(2)} ${offer.fiatCurrency}).`,
+          400,
+          'P2P_BELOW_MIN_LIMIT'
+        );
+      }
+      if (cryptoAmountDec.minus('0.0001').greaterThan(offerAvailDec)) {
+        throw makeP2PValidationError(
+          `Requested amount (${cryptoAmountDec.toFixed(2)} ${offer.cryptoCurrency}) exceeds available liquidity (${offerAvailDec.toFixed(2)} ${offer.cryptoCurrency}). Maximum currently available: ${effectiveMaxUsdt.toFixed(2)} ${offer.cryptoCurrency}.`,
+          400,
+          'P2P_EXCEEDS_LIQUIDITY'
+        );
+      }
+      if (cryptoAmountDec.minus('0.0001').greaterThan(deskMaxUsdt)) {
+        throw makeP2PValidationError(
+          `Order amount (${cryptoAmountDec.toFixed(2)} ${offer.cryptoCurrency}) exceeds the maximum order limit of ${deskMaxUsdt.toFixed(2)} ${offer.cryptoCurrency} (${deskMaxUsdt.times(priceDec).toFixed(2)} ${offer.fiatCurrency}).`,
+          400,
+          'P2P_EXCEEDS_MAX_LIMIT'
+        );
+      }
+    } else {
+      if (cryptoAmountDec.greaterThan(offerAvailDec.plus(new Decimal('0.0001')))) {
+        throw makeP2PValidationError(
+          `Requested amount (${cryptoAmountDec.toFixed(2)} ${offer.cryptoCurrency}) exceeds offer available liquidity (${offerAvailDec.toFixed(2)} ${offer.cryptoCurrency}).`,
+          400,
+          'P2P_EXCEEDS_LIQUIDITY'
+        );
+      }
+      const minLimitDec = new Decimal(offer.minLimit.toString());
+      const rawMaxLimitDec = new Decimal(offer.maxLimit.toString());
+      const fullOfferFiatMax = offerAvailDec.times(priceDec);
+      const effectiveFiatMax = Decimal.min(rawMaxLimitDec, fullOfferFiatMax);
+      if (fiatAmountDec.plus('0.05').lessThan(minLimitDec) || fiatAmountDec.minus('0.05').greaterThan(effectiveFiatMax)) {
+        const minUsdtHint = priceDec.greaterThan(0) ? minLimitDec.div(priceDec).toFixed(2) : '0.00';
+        const maxUsdtHint = priceDec.greaterThan(0) ? effectiveFiatMax.div(priceDec).toFixed(2) : '0.00';
+        throw makeP2PValidationError(
+          `Order total (${fiatAmountDec.toFixed(2)} ${offer.fiatCurrency} / ${cryptoAmountDec.toFixed(2)} ${offer.cryptoCurrency}) must be within allowed range (${minLimitDec.toFixed(2)} – ${effectiveFiatMax.toFixed(2)} ${offer.fiatCurrency} | ${minUsdtHint} – ${maxUsdtHint} ${offer.cryptoCurrency}).`,
+          400,
+          'P2P_OUT_OF_RANGE'
+        );
+      }
     }
 
     const offerMethods = this.safeParsePaymentMethods(offer.paymentMethods);
@@ -2441,7 +3179,7 @@ export class P2PService {
       const requested = params.selectedPaymentMethod.trim();
       const matched = offerMethods.find((m) => m.toLowerCase() === requested.toLowerCase());
       if (!matched) {
-        throw new Error(`Payment method "${requested}" is not accepted by this offer.`);
+        throw makeP2PValidationError(`Payment method "${requested}" is not accepted by this offer.`, 400);
       }
       chosenMethod = matched;
     }
@@ -2518,18 +3256,44 @@ export class P2PService {
       ? new Decimal(cryptoAmountDec.times(platformFeePctDec.div(100)).toFixed(8))
       : new Decimal(0);
 
-    // 2. Execute atomic Escrow Lock on seller's wallet + reserve offer liquidity
+    // 2. Execute atomic Row-Lock on Offer Liquidity + Escrow Lock on seller's wallet
     const order = await prisma.$transaction(
       async (tx) => {
+        // Atomic row lock on offer prevents concurrent overselling beyond available liquidity
+        const lockedOfferRows = await tx.$queryRawUnsafe<
+          Array<{ id: string; availableAmount: any; status: string }>
+        >(
+          'SELECT `id`, `availableAmount`, `status` FROM `diw_p2p_offers` WHERE `id` = ? FOR UPDATE',
+          offer.id
+        );
+        const lockedOffer = lockedOfferRows?.[0];
+        if (!lockedOffer || lockedOffer.status !== P2POfferStatus.OPEN) {
+          throw makeP2PValidationError(
+            'Trade offer is no longer open or was just filled by another order.',
+            400,
+            'P2P_OFFER_UNAVAILABLE'
+          );
+        }
+        const freshAvail = new Decimal(lockedOffer.availableAmount.toString());
+        if (cryptoAmountDec.minus('0.0001').greaterThan(freshAvail)) {
+          throw makeP2PValidationError(
+            `Requested amount (${cryptoAmountDec.toFixed(2)} ${cryptoCur}) exceeds remaining available liquidity (${freshAvail.toFixed(2)} ${cryptoCur}).`,
+            400,
+            'P2P_EXCEEDS_LIQUIDITY'
+          );
+        }
+
         const sellerBal = await ledgerService.lockWalletBalance(tx, sellerWallet.id, cryptoCur);
 
         const sellerAvail = new Decimal(sellerBal.availableBalance.toString());
         if (sellerAvail.lessThan(cryptoAmountDec)) {
           const isTakerSelling = sellerId === takerUserId;
-          throw new Error(
+          throw makeP2PValidationError(
             isTakerSelling
               ? `Insufficient ${cryptoCur} in your wallet for escrow lock (${sellerAvail.toFixed(2)} ${cryptoCur} available, ${cryptoAmountDec.toFixed(2)} required). Convert USD to ${cryptoCur} via Instant Swap (/dashboard?tab=swap) or deposit ${cryptoCur} before selling.`
-              : `This merchant currently has insufficient ${cryptoCur} available for escrow lock (${sellerAvail.toFixed(2)} ${cryptoCur} available, ${cryptoAmountDec.toFixed(2)} required). Please try another trader or a smaller amount.`
+              : `This merchant currently has insufficient ${cryptoCur} available for escrow lock (${sellerAvail.toFixed(2)} ${cryptoCur} available, ${cryptoAmountDec.toFixed(2)} required). Please try another trader or a smaller amount.`,
+            400,
+            'P2P_INSUFFICIENT_ESCROW'
           );
         }
 
@@ -2568,18 +3332,15 @@ export class P2PService {
           ],
         });
 
-        const freshOffer = await tx.p2POffer.findUnique({ where: { id: offer.id } });
-        if (freshOffer) {
-          const freshAvail = new Decimal(freshOffer.availableAmount.toString());
-          const rem = Decimal.max(new Decimal(0), freshAvail.minus(cryptoAmountDec));
-          await tx.p2POffer.update({
-            where: { id: offer.id },
-            data: {
-              availableAmount: rem.toFixed(8),
-              status: rem.lessThanOrEqualTo(0) ? P2POfferStatus.FILLED : P2POfferStatus.OPEN,
-            },
-          });
-        }
+        const rem = Decimal.max(new Decimal(0), freshAvail.minus(cryptoAmountDec));
+        const nextStatus = rem.lessThanOrEqualTo(0) ? P2POfferStatus.FILLED : P2POfferStatus.OPEN;
+        await tx.p2POffer.update({
+          where: { id: offer.id },
+          data: {
+            availableAmount: rem.toFixed(8),
+            status: nextStatus,
+          },
+        });
 
         const initialStatus = isInstitutionalCounterparty
           ? P2POrderStatus.PENDING_PAYMENT

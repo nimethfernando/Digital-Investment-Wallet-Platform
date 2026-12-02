@@ -539,7 +539,7 @@ export class InvestmentsService {
   /**
    * Get single startup campaign by slug
    */
-  async getCampaignBySlug(slug: string, userId?: string) {
+  async getCampaignBySlug(slug: string, userId?: string, isAdmin = false) {
     await this.ensureVentureSchema();
     const campaign = await prisma.startupListing.findUnique({
       where: { slug },
@@ -553,15 +553,9 @@ export class InvestmentsService {
     });
 
     if (!campaign) {
-      throw new Error('Startup funding opportunity not found.');
-    }
-
-    let isWatchlisted = false;
-    if (userId) {
-      const w = await prisma.investmentWatchlist.findUnique({
-        where: { userId_listingId: { userId, listingId: campaign.id } },
-      });
-      isWatchlisted = Boolean(w);
+      const err: any = new Error('Startup funding opportunity not found.');
+      err.status = 404;
+      throw err;
     }
 
     const metaRows = (await prisma
@@ -577,6 +571,39 @@ export class InvestmentsService {
       )
       .catch(() => [])) as any[];
     const extraMeta = metaRows?.[0] || {};
+
+    const normStatus = String(campaign.status || '').toUpperCase();
+    const normVis = String(extraMeta?.visibility || 'CLIENT_DEALFLOW').toUpperCase();
+    const isFounder = Boolean(userId && campaign.fundSeekerUserId && campaign.fundSeekerUserId === userId);
+
+    let hasCommitment = false;
+    if (userId) {
+      const commit = await prisma.investmentCommitment
+        .findFirst({ where: { investorUserId: userId, listingId: campaign.id }, select: { id: true } })
+        .catch(() => null);
+      hasCommitment = Boolean(commit);
+    }
+
+    if (!isAdmin && !isFounder) {
+      if (!['PUBLISHED', 'CLOSED', 'EXPIRED'].includes(normStatus)) {
+        const err: any = new Error('This startup offering is not currently published for public viewing.');
+        err.status = 404;
+        throw err;
+      }
+      if (normVis === 'MATCHED_ONLY' && !hasCommitment) {
+        const err: any = new Error('This startup offering is restricted to matched investors.');
+        err.status = 403;
+        throw err;
+      }
+    }
+
+    let isWatchlisted = false;
+    if (userId) {
+      const w = await prisma.investmentWatchlist.findUnique({
+        where: { userId_listingId: { userId, listingId: campaign.id } },
+      });
+      isWatchlisted = Boolean(w);
+    }
 
     return {
       ...this.formatCampaign({ ...campaign, ...extraMeta }),

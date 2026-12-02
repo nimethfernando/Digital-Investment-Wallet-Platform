@@ -144,7 +144,7 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       if (!req.file) return res.status(400).json({ success: false, message: 'No asset file uploaded' });
-      const url = getUploadPath('documents', req.file.filename);
+      const url = getUploadPath('venture-assets', req.file.filename);
       await persistUploadedAsset({
         urlPath: url,
         filePath: req.file.path,

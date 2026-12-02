@@ -46,16 +46,33 @@ export const resolveMediaUrl = (url?: string | null): string => {
     : false;
 
   // Strip any accidental localhost:5000 origin if running on a live domain
-  let cleanUrl = url;
+  let cleanUrl = url.trim();
   if (isBrowser && !isLocalHost) {
     cleanUrl = cleanUrl.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, '');
   }
+
+  // Legacy /brand/ paths that do not exist in public/ -> map to real static brand marks
+  if (cleanUrl === '/brand/logo-light.svg') return '/logo-avora-bank-emerald.svg';
+  if (cleanUrl === '/brand/logo-dark.svg') return '/logo-avora-bank-gold.svg';
 
   if (/^(data:|blob:)/i.test(cleanUrl)) return cleanUrl;
   if (/^https?:\/\//i.test(cleanUrl)) return cleanUrl;
 
   if (!cleanUrl.startsWith('/')) {
     cleanUrl = `/${cleanUrl}`;
+  }
+
+  // Keep Next.js frontend public static files on the frontend origin (never rewrite to Render backend)
+  const isFrontendStaticAsset =
+    cleanUrl.startsWith('/images/') ||
+    cleanUrl.startsWith('/downloads/') ||
+    cleanUrl.startsWith('/logo-') ||
+    cleanUrl.startsWith('/avora-') ||
+    cleanUrl.startsWith('/favicon') ||
+    cleanUrl === '/icon.png' ||
+    cleanUrl === '/apple-touch-icon.png';
+  if (isFrontendStaticAsset) {
+    return cleanUrl;
   }
 
   // If running in browser in production (e.g. on www.avorabank.com),
@@ -74,7 +91,9 @@ export const resolveMediaUrl = (url?: string | null): string => {
   const isProtectedUpload =
     cleanUrl.startsWith('/uploads/') &&
     !cleanUrl.startsWith('/uploads/branding/') &&
-    !cleanUrl.startsWith('/uploads/brochures/');
+    !cleanUrl.startsWith('/uploads/brochures/') &&
+    !cleanUrl.startsWith('/uploads/ai-covers/') &&
+    !cleanUrl.startsWith('/uploads/venture-assets/');
 
   if (isBrowser && isProtectedUpload && !/[?&]token=/.test(resolved)) {
     const token = localStorage.getItem('avora_token') || localStorage.getItem('nexis_token');

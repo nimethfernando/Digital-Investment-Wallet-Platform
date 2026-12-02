@@ -414,6 +414,7 @@ export default function InvestmentsMarketplacePage() {
   });
 
   const [watchlistIds, setWatchlistIds] = useState<Set<string>>(new Set());
+  const [campaignsError, setCampaignsError] = useState<string | null>(null);
   const [availableCategories, setAvailableCategories] = useState<string[]>([...STARTUP_CATEGORIES]);
   const [availableInstruments, setAvailableInstruments] = useState<string[]>([
     'SAFE',
@@ -426,6 +427,7 @@ export default function InvestmentsMarketplacePage() {
   // Load Campaigns (Server-Side Paginated & Category Filtered)
   const fetchCampaigns = async (overrideSearch?: string, overridePage?: number) => {
     setLoading(true);
+    setCampaignsError(null);
     try {
       const targetPage = overridePage ?? campaignsPage;
       const res = await api.get('/investments/campaigns', {
@@ -467,6 +469,7 @@ export default function InvestmentsMarketplacePage() {
       }
     } catch (e) {
       console.warn('Failed to load campaigns', e);
+      setCampaignsError(extractErrorMessage(e, 'Unable to load startup offerings right now. Please retry.'));
     } finally {
       setLoading(false);
     }
@@ -474,7 +477,7 @@ export default function InvestmentsMarketplacePage() {
 
   useEffect(() => {
     fetchCampaigns();
-  }, [industryFilter, countryFilter, instrumentFilter, fundingTypeFilter, sortBy, campaignsPage, campaignsPageSize]);
+  }, [industryFilter, countryFilter, instrumentFilter, fundingTypeFilter, sortBy, campaignsPage, campaignsPageSize, user?.id]);
 
   useEffect(() => {
     api.get('/cms/settings')
@@ -863,7 +866,7 @@ export default function InvestmentsMarketplacePage() {
             }`}
           >
             <Award className="w-4 h-4 text-emerald-500" />
-            <span>Curated Startup Portfolio ({campaigns.length})</span>
+            <span>Curated Startup Portfolio ({campaignsTotal})</span>
           </button>
           <button
             type="button"
@@ -999,27 +1002,71 @@ export default function InvestmentsMarketplacePage() {
         <div className="p-16 text-center text-xs text-slate-500">
           Loading verified startup offerings...
         </div>
-      ) : campaigns.length === 0 ? (
-        <div className="p-14 text-center rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-          <Building2 className="w-10 h-10 text-slate-400 mx-auto" />
-          <p className="text-sm font-bold text-slate-700 dark:text-slate-300">No offerings match your current filters</p>
-          <button
-            type="button"
-            onClick={() => {
-              setIndustryFilter('ALL');
-              setCountryFilter('ALL');
-              setInstrumentFilter('ALL');
-              setFundingTypeFilter('ALL');
-              setSortBy('most_funded');
-              setSearchQuery('');
-              setCampaignsPage(1);
-              fetchCampaigns('', 1);
-            }}
-            className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
-          >
-            Reset Filters
-          </button>
+      ) : campaignsError ? (
+        <div className="p-12 text-center rounded-3xl bg-white dark:bg-slate-900 border border-rose-500/30 space-y-3">
+          <AlertCircle className="w-10 h-10 text-rose-500 mx-auto" />
+          <p className="text-sm font-bold text-slate-800 dark:text-white">Unable to load startup offerings</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">{campaignsError}</p>
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => fetchCampaigns()}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+            >
+              Retry
+            </button>
+            {!user && (
+              <Link
+                href="/login?redirect=/investments"
+                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Sign In
+              </Link>
+            )}
+          </div>
         </div>
+      ) : campaigns.length === 0 ? (
+        (() => {
+          const hasActiveFilters =
+            industryFilter !== 'ALL' ||
+            countryFilter !== 'ALL' ||
+            instrumentFilter !== 'ALL' ||
+            fundingTypeFilter !== 'ALL' ||
+            Boolean(searchQuery.trim());
+          return (
+            <div className="p-14 text-center rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+              <Building2 className="w-10 h-10 text-slate-400 mx-auto" />
+              <p className="text-sm font-bold text-slate-700 dark:text-slate-300">
+                {hasActiveFilters
+                  ? 'No offerings match your current filters'
+                  : 'No published startup offerings are live right now'}
+              </p>
+              {!hasActiveFilters && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                  Only approved and published startups with active fundraising windows appear here. Check the Venture &amp; Lending Dealflow Desk or check back soon.
+                </p>
+              )}
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIndustryFilter('ALL');
+                    setCountryFilter('ALL');
+                    setInstrumentFilter('ALL');
+                    setFundingTypeFilter('ALL');
+                    setSortBy('most_funded');
+                    setSearchQuery('');
+                    setCampaignsPage(1);
+                    fetchCampaigns('', 1);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              )}
+            </div>
+          );
+        })()
       ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-8">
         {campaigns.map((c) => (
@@ -1077,6 +1124,9 @@ export default function InvestmentsMarketplacePage() {
                       <img
                         src={resolveMediaUrl(c.logoUrl)}
                         alt={c.companyName}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
                         className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                       />
                     )}
@@ -1291,6 +1341,9 @@ export default function InvestmentsMarketplacePage() {
                   <img
                     src={resolveMediaUrl(selectedCampaign.logoUrl)}
                     alt={selectedCampaign.companyName}
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
                     className="w-12 h-12 rounded-2xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                   />
                 ) : (

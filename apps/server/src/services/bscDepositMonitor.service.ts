@@ -220,6 +220,7 @@ export class BscDepositMonitorService {
     await this.markExpiredSessions();
 
     // Check if this user already has an active AWAITING_PAYMENT session for the exact same base amount
+    // AND the current custody destination address (never reuse a session pointing to a previous wallet address).
     const baseDec = new Decimal(baseAmountNum).toDecimalPlaces(2);
     const existingUserSession = await prisma.depositRequest.findFirst({
       where: {
@@ -235,7 +236,17 @@ export class BscDepositMonitorService {
     });
 
     if (existingUserSession) {
-      return this.formatSessionPayload(existingUserSession);
+      const existingDest = (existingUserSession.destinationAddress || '').trim().toLowerCase();
+      if (existingDest && existingDest === destinationAddress.toLowerCase()) {
+        return this.formatSessionPayload(existingUserSession);
+      }
+      // Custody address was updated by Admin — expire stale unpaid session so fresh QR uses the new address
+      await prisma.depositRequest
+        .update({
+          where: { id: existingUserSession.id },
+          data: { trackingStatus: 'EXPIRED', expiresAt: now },
+        })
+        .catch(() => {});
     }
 
     // Disambiguate concurrent active sessions sharing the single custody address:

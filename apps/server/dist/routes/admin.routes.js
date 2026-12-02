@@ -154,10 +154,12 @@ router.get('/dealflow/matches', (0, auth_1.requireRole)([client_1.Role.ADMIN, cl
 router.post('/dealflow/matches', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminCreateMatch(req, res, next));
 router.patch('/dealflow/matches/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminUpdateMatch(req, res, next));
 router.post('/dealflow/matches/:id/contact', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminContactMatchParties(req, res, next));
-// P2P Escrow, Corridors, Onboarding Applications & Dispute Resolution
+// P2P Escrow, Corridors, Priority Desk Pricing/Liquidity, Onboarding Applications & Dispute Resolution
 router.post('/p2p/assign-merchant', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.assignP2PMerchant(req, res, next));
 router.get('/p2p/corridors', (req, res, next) => admin_controller_1.adminController.getP2PCorridors(req, res, next));
 router.post('/p2p/corridors', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.updateP2PCorridors(req, res, next));
+router.get('/p2p/priority-desk', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.getP2PPriorityDeskConfig(req, res, next));
+router.post('/p2p/priority-desk', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.updateP2PPriorityDeskConfig(req, res, next));
 router.get('/p2p/applications', (req, res, next) => admin_controller_1.adminController.getP2PApplications(req, res, next));
 router.post('/p2p/applications/:id/review', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.reviewP2PApplication(req, res, next));
 router.patch('/p2p/applications/:id/documents', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.updateP2PApplicationDocuments(req, res, next));

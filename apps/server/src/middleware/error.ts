@@ -36,7 +36,14 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
       statusCode = 401;
     } else if (message.includes('suspended') || message.includes('locked')) {
       statusCode = 403;
-    } else if (message.includes('required') || message.includes('not found') || message.includes('expired')) {
+    } else if (
+      message.includes('required') ||
+      message.includes('not found') ||
+      message.includes('expired') ||
+      message.startsWith('Invalid ') ||
+      message.includes('Must be a ') ||
+      message.includes('Must start with ')
+    ) {
       statusCode = 400;
     } else {
       statusCode = 500;

@@ -1377,6 +1377,14 @@ export class VentureMatchmakingService {
     if (data.expiresAt !== undefined) {
       expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
     }
+    if (
+      ['PUBLISHED', 'ACTIVE', 'MATCHED'].includes(nextStatus) &&
+      expiresAt &&
+      !isNaN(expiresAt.getTime()) &&
+      expiresAt.getTime() <= now.getTime()
+    ) {
+      expiresAt = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
+    }
 
     const nextTitle =
       data.title !== undefined && String(data.title).trim() ? String(data.title).trim() : existing.title;
@@ -1705,7 +1713,10 @@ export class VentureMatchmakingService {
       opportunityCode: r.opportunityCode,
       userId: r.userId,
       creatorName: creatorFullName,
-      creatorEmail: r.creatorEmail || r.contactEmail || 'Confidential Member',
+      creatorEmail:
+        context?.isAdmin || r.userId === viewerId
+          ? r.creatorEmail || r.contactEmail || 'Confidential Member'
+          : 'Mediated via Avora Desk',
       title: r.title,
       description: r.description,
       intent: r.intent as OpportunityIntent,

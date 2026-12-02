@@ -56,7 +56,9 @@ class VentureMatchmakingController {
     async getOpportunity(req, res, next) {
         try {
             const viewerUserId = req.user?.id || req.user?.userId;
-            const opp = await ventureMatchmaking_service_1.ventureMatchmakingService.getOpportunityById(String(req.params.id), viewerUserId);
+            const role = String(req.user?.role || '').toUpperCase();
+            const isAdmin = role === 'ADMIN' || role === 'STAFF' || role === 'SUPER_ADMIN';
+            const opp = await ventureMatchmaking_service_1.ventureMatchmakingService.getOpportunityById(String(req.params.id), viewerUserId, isAdmin);
             res.json({ success: true, data: opp });
         }
         catch (err) {

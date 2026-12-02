@@ -313,14 +313,48 @@ export function formatBlogDate(dateStr: string): string {
   }
 }
 
+export const DEFAULT_BLOG_FALLBACK_COVER =
+  'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?auto=format&fit=crop&w=1200&q=80';
+
+export function appendCacheParam(url: string, cacheTag: string): string {
+  if (!url || !cacheTag) return url;
+  const cleanTag = cacheTag.replace(/^[?&]/, '');
+  return `${url}${url.includes('?') ? '&' : '?'}${cleanTag}`;
+}
+
+export function handleBlogCoverImageError(
+  img: HTMLImageElement,
+  slug?: string | null,
+  resolveMediaUrlFn?: (url?: string | null) => string
+) {
+  const stage = img.dataset.fallbackStage || '0';
+  if (stage === '0' && slug) {
+    img.dataset.fallbackStage = '1';
+    const bannerCandidate = resolveMediaUrlFn
+      ? resolveMediaUrlFn(`/api/v1/cms/media/banner/${slug}.svg`)
+      : `/api/v1/cms/media/banner/${slug}.svg`;
+    if (bannerCandidate && !img.src.includes(`/cms/media/banner/${slug}`)) {
+      img.src = bannerCandidate;
+      return;
+    }
+  }
+  if (stage !== '2') {
+    img.dataset.fallbackStage = '2';
+    img.src = DEFAULT_BLOG_FALLBACK_COVER;
+  }
+}
+
 export function mapApiBlogToPostItem(
   b: any,
   resolveMediaUrlFn?: (url?: string | null) => string
 ): BlogPostItem {
   const resolveUrl = resolveMediaUrlFn || ((u?: string | null) => u || '');
-  const rawCover = resolveUrl(b.coverImage) || resolveUrl(b.bannerSvgUrl);
+  const rawCover =
+    resolveUrl(b.coverImage) ||
+    resolveUrl(b.bannerSvgUrl) ||
+    (b.slug ? resolveUrl(`/api/v1/cms/media/banner/${b.slug}.svg`) : '');
   const cacheTag =
-    b.lastNewsSync || b.updatedAt ? `?t=${new Date(b.lastNewsSync || b.updatedAt).getTime()}` : '';
+    b.lastNewsSync || b.updatedAt ? `t=${new Date(b.lastNewsSync || b.updatedAt).getTime()}` : '';
 
   let parsedTakeaways: string[] = [];
   if (Array.isArray(b.keyTakeaways)) {
@@ -370,8 +404,10 @@ export function mapApiBlogToPostItem(
       b.authorRole ||
       (b.ticker ? `${b.ticker} • Quantitative Equity & Macro Desk` : 'Avora Bank Research Desk'),
     coverImage: rawCover
-      ? `${rawCover}${rawCover.endsWith('.svg') ? cacheTag : ''}`
-      : 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?auto=format&fit=crop&w=1200&q=80',
+      ? rawCover.endsWith('.svg')
+        ? appendCacheParam(rawCover, cacheTag)
+        : rawCover
+      : DEFAULT_BLOG_FALLBACK_COVER,
     isFeatured: Boolean(b.isFeatured),
     tags: parsedTags.length > 0 ? parsedTags : ['Avora Bank', 'Research'],
     content: parsedContent,

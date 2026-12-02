@@ -2514,8 +2514,31 @@ Return ONLY valid JSON matching this schema:
     };
 
     try {
-      if (bannerJson) spec = { ...spec, ...JSON.parse(bannerJson) };
+      if (bannerJson) {
+        const parsed = JSON.parse(bannerJson);
+        if (parsed && typeof parsed === 'object') {
+          spec = { ...spec, ...parsed };
+        }
+      }
     } catch {}
+
+    // Defensive string normalization so partial/legacy bannerData can never throw during SVG rendering
+    spec.kicker = String(spec.kicker || 'AVORA INSTITUTIONAL RESEARCH');
+    spec.headline = String(spec.headline || fallbackTitle || 'Global Market Intelligence');
+    spec.subtitle = String(spec.subtitle || 'Real-Time OHLCV • Technicals & Wire Feed');
+    spec.ticker = String(spec.ticker || 'MARKET');
+    spec.exchange = String(spec.exchange || 'GLOBAL');
+    spec.priceText = String(spec.priceText || 'LIVE');
+    spec.changeText = String(spec.changeText || '+0.00%');
+    spec.dayRangeText = String(spec.dayRangeText || 'N/A');
+    spec.fiftyTwoWeekText = String(spec.fiftyTwoWeekText || 'N/A');
+    spec.volumeText = String(spec.volumeText || 'N/A');
+    spec.rsiText = String(spec.rsiText || 'N/A');
+    spec.smaText = String(spec.smaText || 'N/A');
+    spec.dataSource = String(spec.dataSource || 'Avora Market Data Feed');
+    spec.sparkline = Array.isArray(spec.sparkline)
+      ? spec.sparkline.map((n) => Number(n)).filter((n) => Number.isFinite(n))
+      : [100, 102, 101, 105, 104, 107, 109, 108, 112];
 
     const PALETTES: Record<
       string,
@@ -2752,8 +2775,23 @@ Return ONLY valid JSON matching this schema:
     };
 
     try {
-      if (memeJson) spec = { ...spec, ...JSON.parse(memeJson) };
+      if (memeJson) {
+        const parsed = JSON.parse(memeJson);
+        if (parsed && typeof parsed === 'object') {
+          spec = { ...spec, ...parsed };
+        }
+      }
     } catch {}
+
+    spec.ticker = String(spec.ticker || fallbackTicker || 'MARKET');
+    spec.companyName = String(spec.companyName || spec.ticker);
+    spec.priceText = String(spec.priceText || 'LIVE');
+    spec.changeText = String(spec.changeText || '+0.00%');
+    spec.sentimentLabel = String(spec.sentimentLabel || 'CONSTRUCTIVE BIAS');
+    spec.supportLevel = String(spec.supportLevel || 'N/A');
+    spec.resistanceLevel = String(spec.resistanceLevel || 'N/A');
+    spec.bullPoints = Array.isArray(spec.bullPoints) ? spec.bullPoints.map((x) => String(x || '')) : [];
+    spec.bearPoints = Array.isArray(spec.bearPoints) ? spec.bearPoints.map((x) => String(x || '')) : [];
 
     const score = Math.min(95, Math.max(5, spec.sentimentScore || 58));
     const gaugeX = 60 + (score / 100) * 840;

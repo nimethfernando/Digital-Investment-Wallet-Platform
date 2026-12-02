@@ -22,6 +22,9 @@ const requireP2PTrading = featureControlService.requireFeature('P2P_TRADING', as
   if (fiat) {
     await featureControlService.assertP2pCurrencyEnabled(fiat);
   }
+  if (req.body?.selectedPaymentMethod) {
+    await featureControlService.assertGatewayEnabled(req.body.selectedPaymentMethod);
+  }
 });
 
 const requireP2POrderCreate = featureControlService.requireFeature('P2P_ORDERS', async (req) => {
@@ -35,6 +38,9 @@ const requireP2POrderCreate = featureControlService.requireFeature('P2P_ORDERS',
   const fiat = req.body?.fiatCurrency || req.body?.currency;
   if (fiat) {
     await featureControlService.assertP2pCurrencyEnabled(fiat);
+  }
+  if (req.body?.selectedPaymentMethod) {
+    await featureControlService.assertGatewayEnabled(req.body.selectedPaymentMethod);
   }
 });
 

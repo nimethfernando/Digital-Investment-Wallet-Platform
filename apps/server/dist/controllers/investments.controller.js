@@ -58,8 +58,10 @@ class InvestmentsController {
     async getCampaign(req, res, next) {
         try {
             const userId = req.user?.id || req.user?.userId;
+            const role = String(req.user?.role || '').toUpperCase();
+            const isAdmin = role === 'ADMIN' || role === 'STAFF' || role === 'SUPER_ADMIN';
             const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : String(req.params.slug);
-            const campaign = await investments_service_1.investmentsService.getCampaignBySlug(slug, userId);
+            const campaign = await investments_service_1.investmentsService.getCampaignBySlug(slug, userId, isAdmin);
             res.json({ success: true, data: campaign });
         }
         catch (err) {

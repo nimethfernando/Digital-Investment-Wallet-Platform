@@ -818,7 +818,7 @@ export default function AdminStartupsTab({
       );
       if (res.data?.success) {
         onFeedback({
-          text: `${listing.companyName} updated (${payload.status || payload.visibility})`,
+          text: res.data.message || `${listing.companyName} updated (${payload.status || payload.visibility})`,
           type: 'success',
         });
         onRefresh();
@@ -1371,6 +1371,10 @@ export default function AdminStartupsTab({
                       ? 'bg-emerald-950/25 border-emerald-500/35 text-emerald-200'
                       : l.status === 'APPROVED'
                       ? 'bg-sky-950/25 border-sky-500/35 text-sky-200'
+                      : l.status === 'EXPIRED'
+                      ? 'bg-orange-950/30 border-orange-500/40 text-orange-200'
+                      : l.status === 'SUSPENDED' || l.status === 'DELETED'
+                      ? 'bg-rose-950/25 border-rose-500/35 text-rose-200'
                       : l.status === 'UNDER_REVIEW' || l.status === 'PENDING_REVIEW' || l.status === 'DRAFT'
                       ? 'bg-amber-950/20 border-amber-500/35 text-amber-200'
                       : 'bg-slate-950 border-slate-800 text-slate-400'
@@ -1379,12 +1383,16 @@ export default function AdminStartupsTab({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold">
                       Display Destination:{' '}
-                      {l.displayDestination?.label ||
-                        (l.status === 'PUBLISHED'
-                          ? 'Live in Client Portal → Curated Startup Portfolio (/investments)'
-                          : l.status === 'APPROVED'
-                          ? 'Approved (Unpublished) — Not Publicly Visible Yet'
-                          : 'Hidden from Public Client Dealflow')}
+                      {l.status === 'EXPIRED'
+                        ? 'Hidden on /investments — Campaign Deadline Expired (Click "Publish Live" to auto-extend +90d & publish)'
+                        : l.status === 'SUSPENDED' || l.status === 'DELETED'
+                        ? 'Hidden on /investments — Suspended / Deleted (Click "Restore Portfolio" or "Publish Live" to show live)'
+                        : l.displayDestination?.label ||
+                          (l.status === 'PUBLISHED'
+                            ? 'Live in Client Portal → Curated Startup Portfolio (/investments)'
+                            : l.status === 'APPROVED'
+                            ? 'Approved (Unpublished) — Not Publicly Visible Yet'
+                            : 'Hidden from Public Client Dealflow')}
                     </span>
                     <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-950/80 border border-slate-800 text-slate-300">
                       Visibility: {l.visibility === 'MATCHED_ONLY' ? 'Matched Investors Only' : 'Public Client Dealflow'}
@@ -1394,6 +1402,16 @@ export default function AdminStartupsTab({
                     <span>
                       Approved: {l.approvedByEmail || l.approvedBy || (l.status === 'PUBLISHED' ? 'Desk Verified' : 'Pending')}
                       {l.approvedAt ? ` (${new Date(l.approvedAt).toLocaleDateString()})` : ''}
+                    </span>
+                    <span
+                      className={
+                        l.deadline && new Date(l.deadline).getTime() <= Date.now()
+                          ? 'text-orange-300 font-bold'
+                          : ''
+                      }
+                    >
+                      Deadline: {l.deadline ? new Date(l.deadline).toLocaleDateString() : 'No expiry'}
+                      {l.deadline && new Date(l.deadline).getTime() <= Date.now() ? ' (Expired)' : ''}
                     </span>
                     <span>
                       Published: {l.publishedAt ? new Date(l.publishedAt).toLocaleDateString() : l.status === 'PUBLISHED' ? 'Live' : 'Unpublished'}

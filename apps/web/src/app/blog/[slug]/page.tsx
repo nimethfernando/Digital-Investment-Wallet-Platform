@@ -4,7 +4,15 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { api, resolveMediaUrl } from '../../../lib/api';
-import { BLOG_POSTS_DATA, BlogPostItem, formatBlogDate, mapApiBlogToPostItem } from '../../../lib/blog-data';
+import {
+  BLOG_POSTS_DATA,
+  BlogPostItem,
+  DEFAULT_BLOG_FALLBACK_COVER,
+  appendCacheParam,
+  formatBlogDate,
+  handleBlogCoverImageError,
+  mapApiBlogToPostItem,
+} from '../../../lib/blog-data';
 import {
   ArrowLeft,
   Clock,
@@ -143,8 +151,10 @@ export default function BlogPostDetailPage() {
               b.authorRole ||
               (b.ticker ? `${b.ticker} • Quantitative Equity & Macro Desk` : 'Avora Bank Research Desk'),
             coverImage: rawCover
-              ? `${rawCover}${rawCover.endsWith('.svg') ? cacheTag : ''}`
-              : 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?auto=format&fit=crop&w=1200&q=80',
+              ? rawCover.endsWith('.svg')
+                ? appendCacheParam(rawCover, cacheTag)
+                : rawCover
+              : DEFAULT_BLOG_FALLBACK_COVER,
             tags: Array.isArray(b.tags)
               ? b.tags
               : typeof b.tags === 'string'
@@ -160,7 +170,11 @@ export default function BlogPostDetailPage() {
             priceChange: b.priceChange || null,
             lastNewsSync: b.lastNewsSync || null,
             autoTrackNews: Boolean(b.autoTrackNews),
-            memeUrl: rawMeme ? `${rawMeme}${rawMeme.endsWith('.svg') ? cacheTag : ''}` : null,
+            memeUrl: rawMeme
+              ? rawMeme.endsWith('.svg')
+                ? appendCacheParam(rawMeme, cacheTag)
+                : rawMeme
+              : null,
             bannerMeta: parsedBannerMeta,
             highlights: parsedHighlights,
             newsUpdates: Array.isArray(b.newsUpdates) ? b.newsUpdates : [],
@@ -272,6 +286,7 @@ export default function BlogPostDetailPage() {
         <img
           src={post.coverImage}
           alt={post.title}
+          onError={(e) => handleBlogCoverImageError(e.currentTarget, post.slug, resolveMediaUrl)}
           className="w-full h-full object-cover"
         />
       </div>
@@ -422,7 +437,15 @@ export default function BlogPostDetailPage() {
             <span className="font-mono">{post.ticker || 'AVORA'} RESEARCH</span>
           </div>
           <div className="overflow-hidden rounded-2xl border border-slate-800">
-            <img src={post.memeUrl} alt={`${post.ticker || post.title} Sentiment Matrix`} className="w-full h-auto" />
+            <img
+              src={post.memeUrl}
+              alt={`${post.ticker || post.title} Sentiment Matrix`}
+              onError={(e) => {
+                const container = e.currentTarget.closest('.rounded-3xl') as HTMLElement | null;
+                if (container) container.style.display = 'none';
+              }}
+              className="w-full h-auto"
+            />
           </div>
         </div>
       )}

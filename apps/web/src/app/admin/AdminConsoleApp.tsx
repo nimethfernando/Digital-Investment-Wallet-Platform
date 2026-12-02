@@ -340,7 +340,18 @@ export default function AdminPortalPage() {
   const [adminReplyText, setAdminReplyText] = useState('');
   const [replyLoading, setReplyLoading] = useState(false);
 
-  // Receiver Addresses State
+  // Receiver Addresses State (loaded live from MySQL CmsSetting — never hardcoded stale defaults)
+  const sanitizeAdminWalletInput = (raw: string): string => {
+    let cleaned = String(raw || '')
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
+      .replace(/\s+/g, '')
+      .trim();
+    cleaned = cleaned.replace(/^(ethereum|bsc|smartchain|bnb|tron|usdt):/i, '').replace(/^\/\//, '');
+    if (cleaned.includes('?')) cleaned = cleaned.split('?')[0];
+    if (cleaned.includes('@')) cleaned = cleaned.split('@')[0];
+    return cleaned;
+  };
+
   const [addresses, setAddresses] = useState<{
     usdt_bep20_address: string;
     usdt_erc20_address: string;
@@ -351,6 +362,23 @@ export default function AdminPortalPage() {
     bank_wire_iban_usd: string;
     bank_wire_iban_eur: string;
     bank_wire_swift: string;
+    bank_wire_accounts: Array<{
+      id: string;
+      label: string;
+      bankName: string;
+      beneficiaryName: string;
+      accountNumberOrIban: string;
+      swiftOrBic: string;
+      routingOrIfsc: string;
+      currency: string;
+      country: string;
+      branchAddress: string;
+      instructions: string;
+      minDeposit: number;
+      isActive: boolean;
+      isDefault: boolean;
+      sortOrder?: number;
+    }>;
     upi_payment_methods: Array<{
       id: string;
       displayName: string;
@@ -366,19 +394,28 @@ export default function AdminPortalPage() {
       sortOrder?: number;
     }>;
   }>({
-    usdt_bep20_address: '0x18adf8B0DFBaC2C2c6A8EE1c59fF6cdFa74f47Ad',
-    usdt_erc20_address: '0x18adf8B0DFBaC2C2c6A8EE1c59fF6cdFa74f47Ad',
-    usdt_trc20_address: 'TCDhdQoECwa8HUbAQsjZBXth6qT61k9aXm',
-    bank_wire_name: 'Avora Bank (Bank of Georgia)',
-    bank_wire_beneficiary: 'Avora Bank',
-    bank_wire_iban: 'GE51BG0000000613125640',
-    bank_wire_iban_usd: 'GE51BG0000000613125640',
-    bank_wire_iban_eur: 'GE71BG0000000613184450',
-    bank_wire_swift: 'BAGAGE22',
+    usdt_bep20_address: '',
+    usdt_erc20_address: '',
+    usdt_trc20_address: '',
+    bank_wire_name: '',
+    bank_wire_beneficiary: '',
+    bank_wire_iban: '',
+    bank_wire_iban_usd: '',
+    bank_wire_iban_eur: '',
+    bank_wire_swift: '',
+    bank_wire_accounts: [],
     upi_payment_methods: [],
   });
   const [uploadingUpiQrId, setUploadingUpiQrId] = useState<string | null>(null);
   const [addressesLoading, setAddressesLoading] = useState(false);
+  const [addressesLoaded, setAddressesLoaded] = useState(false);
+  const [addressesLoadError, setAddressesLoadError] = useState<string | null>(null);
+  const [addressesSaveStatus, setAddressesSaveStatus] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    timestamp: string;
+  } | null>(null);
+  const [addressesLastSyncedAt, setAddressesLastSyncedAt] = useState<string | null>(null);
   const [savingAddresses, setSavingAddresses] = useState(false);
   const [bep20Qr, setBep20Qr] = useState('');
   const [erc20Qr, setErc20Qr] = useState('');
@@ -417,22 +454,28 @@ export default function AdminPortalPage() {
     }
   };
 
-  // Generate QR preview data URLs
+  // Generate QR preview data URLs (clear preview immediately if input is cleared)
   useEffect(() => {
     if (addresses.usdt_bep20_address) {
       QRCode.toDataURL(addresses.usdt_bep20_address, { width: 160, margin: 1, color: { dark: '#0f172a', light: '#ffffff' } })
         .then(setBep20Qr)
-        .catch(() => {});
+        .catch(() => setBep20Qr(''));
+    } else {
+      setBep20Qr('');
     }
     if (addresses.usdt_erc20_address) {
       QRCode.toDataURL(addresses.usdt_erc20_address, { width: 160, margin: 1, color: { dark: '#0f172a', light: '#ffffff' } })
         .then(setErc20Qr)
-        .catch(() => {});
+        .catch(() => setErc20Qr(''));
+    } else {
+      setErc20Qr('');
     }
     if (addresses.usdt_trc20_address) {
       QRCode.toDataURL(addresses.usdt_trc20_address, { width: 160, margin: 1, color: { dark: '#0f172a', light: '#ffffff' } })
         .then(setTrc20Qr)
-        .catch(() => {});
+        .catch(() => setTrc20Qr(''));
+    } else {
+      setTrc20Qr('');
     }
   }, [addresses.usdt_bep20_address, addresses.usdt_erc20_address, addresses.usdt_trc20_address]);
 
@@ -814,13 +857,34 @@ export default function AdminPortalPage() {
       }
     } else if (activeTab === 'addresses') {
       setAddressesLoading(true);
+      setAddressesLoadError(null);
       try {
-        const res = await api.get('/admin/settings/addresses');
+        const res = await api.get('/admin/settings/addresses', { params: { _t: Date.now() } });
         if (res.data?.success && res.data?.data) {
-          setAddresses(res.data.data);
+          const d = res.data.data;
+          setAddresses({
+            usdt_bep20_address: String(d.usdt_bep20_address || ''),
+            usdt_erc20_address: String(d.usdt_erc20_address || ''),
+            usdt_trc20_address: String(d.usdt_trc20_address || ''),
+            bank_wire_name: String(d.bank_wire_name || ''),
+            bank_wire_beneficiary: String(d.bank_wire_beneficiary || ''),
+            bank_wire_iban: String(d.bank_wire_iban_usd || d.bank_wire_iban || ''),
+            bank_wire_iban_usd: String(d.bank_wire_iban_usd || d.bank_wire_iban || ''),
+            bank_wire_iban_eur: String(d.bank_wire_iban_eur || ''),
+            bank_wire_swift: String(d.bank_wire_swift || ''),
+            bank_wire_accounts: Array.isArray(d.bank_wire_accounts) ? d.bank_wire_accounts : [],
+            upi_payment_methods: Array.isArray(d.upi_payment_methods) ? d.upi_payment_methods : [],
+          });
+          setAddressesLoaded(true);
+          setAddressesLastSyncedAt(d.updatedAt || new Date().toISOString());
+        } else {
+          setAddressesLoadError(res.data?.message || 'Unexpected response while loading receiver addresses.');
         }
-      } catch (e) {
+      } catch (e: any) {
         console.error('Failed to load receiver addresses:', e);
+        setAddressesLoadError(
+          e?.response?.data?.message || e?.message || 'Failed to load live receiver addresses from database. Please retry.'
+        );
       } finally {
         setAddressesLoading(false);
       }
@@ -835,15 +899,121 @@ export default function AdminPortalPage() {
 
   const handleSaveAddresses = async (e: React.FormEvent) => {
     e.preventDefault();
+    setAddressesSaveStatus(null);
+
+    if (!addressesLoaded) {
+      const msg = 'Live receiver addresses have not finished loading from the server yet. Click Refresh before saving.';
+      setAddressesSaveStatus({ type: 'error', text: msg, timestamp: new Date().toLocaleTimeString() });
+      showToast(msg, 'error');
+      return;
+    }
+
+    const cleanBep20 = sanitizeAdminWalletInput(addresses.usdt_bep20_address);
+    const cleanErc20 = sanitizeAdminWalletInput(addresses.usdt_erc20_address);
+    const cleanTrc20 = sanitizeAdminWalletInput(addresses.usdt_trc20_address);
+
+    if (!/^0x[a-fA-F0-9]{40}$/.test(cleanBep20)) {
+      const msg = `Invalid USDT (BEP-20) wallet address (length ${cleanBep20.length}). Must be a 42-character 0x-prefixed hex address.`;
+      setAddressesSaveStatus({ type: 'error', text: msg, timestamp: new Date().toLocaleTimeString() });
+      showToast(msg, 'error');
+      return;
+    }
+    if (!/^0x[a-fA-F0-9]{40}$/.test(cleanErc20)) {
+      const msg = `Invalid USDT (ERC-20) wallet address (length ${cleanErc20.length}). Must be a 42-character 0x-prefixed hex address.`;
+      setAddressesSaveStatus({ type: 'error', text: msg, timestamp: new Date().toLocaleTimeString() });
+      showToast(msg, 'error');
+      return;
+    }
+    if (!/^T[a-zA-Z0-9]{33}$/.test(cleanTrc20)) {
+      const msg = `Invalid USDT (TRC-20) wallet address (length ${cleanTrc20.length}). Must start with "T" and be exactly 34 characters long.`;
+      setAddressesSaveStatus({ type: 'error', text: msg, timestamp: new Date().toLocaleTimeString() });
+      showToast(msg, 'error');
+      return;
+    }
+
+    const bankList = Array.isArray(addresses.bank_wire_accounts) ? addresses.bank_wire_accounts : [];
+    for (let i = 0; i < bankList.length; i++) {
+      const b = bankList[i];
+      if (!String(b.bankName || '').trim()) {
+        const msg = `Bank Account #${i + 1} requires a Bank Name. Fill it in or remove the incomplete card before saving.`;
+        setAddressesSaveStatus({ type: 'error', text: msg, timestamp: new Date().toLocaleTimeString() });
+        showToast(msg, 'error');
+        return;
+      }
+      if (!String(b.beneficiaryName || '').trim()) {
+        const msg = `Bank Account #${i + 1} requires a Beneficiary / Account Holder Name.`;
+        setAddressesSaveStatus({ type: 'error', text: msg, timestamp: new Date().toLocaleTimeString() });
+        showToast(msg, 'error');
+        return;
+      }
+      const cleanAcct = String(b.accountNumberOrIban || '').replace(/\s+/g, '');
+      if (!cleanAcct || cleanAcct.length < 5) {
+        const msg = `Bank Account #${i + 1} requires a valid Account Number or IBAN (min 5 characters).`;
+        setAddressesSaveStatus({ type: 'error', text: msg, timestamp: new Date().toLocaleTimeString() });
+        showToast(msg, 'error');
+        return;
+      }
+    }
+
+    const upiList = Array.isArray(addresses.upi_payment_methods) ? addresses.upi_payment_methods : [];
+    for (let i = 0; i < upiList.length; i++) {
+      const cleanedUpi = String(upiList[i].upiId || '')
+        .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
+        .trim();
+      if (!cleanedUpi || !cleanedUpi.includes('@')) {
+        const msg = `UPI Option #${i + 1} requires a valid UPI ID (e.g. avorabank@upi). Fix or remove the incomplete UPI card before saving.`;
+        setAddressesSaveStatus({ type: 'error', text: msg, timestamp: new Date().toLocaleTimeString() });
+        showToast(msg, 'error');
+        return;
+      }
+    }
+
+    const payload = {
+      usdt_bep20_address: cleanBep20,
+      usdt_erc20_address: cleanErc20,
+      usdt_trc20_address: cleanTrc20,
+      bank_wire_name: String(addresses.bank_wire_name || '').trim(),
+      bank_wire_beneficiary: String(addresses.bank_wire_beneficiary || '').trim(),
+      bank_wire_iban: String(addresses.bank_wire_iban_usd || addresses.bank_wire_iban || '').replace(/\s+/g, ''),
+      bank_wire_iban_usd: String(addresses.bank_wire_iban_usd || addresses.bank_wire_iban || '').replace(/\s+/g, ''),
+      bank_wire_iban_eur: String(addresses.bank_wire_iban_eur || '').replace(/\s+/g, ''),
+      bank_wire_swift: String(addresses.bank_wire_swift || '').trim().toUpperCase(),
+      bank_wire_accounts: bankList,
+      upi_payment_methods: upiList,
+    };
+
     setSavingAddresses(true);
     try {
-      const res = await api.post('/admin/settings/addresses', addresses);
-      if (res.data?.success) {
-        showToast('Receiver addresses and bank wire instructions successfully updated across platform.', 'success');
-        if (res.data.data) setAddresses(res.data.data);
+      const res = await api.post('/admin/settings/addresses', payload);
+      if (res.data?.success && res.data?.data) {
+        const saved = res.data.data;
+        setAddresses({
+          usdt_bep20_address: String(saved.usdt_bep20_address || cleanBep20),
+          usdt_erc20_address: String(saved.usdt_erc20_address || cleanErc20),
+          usdt_trc20_address: String(saved.usdt_trc20_address || cleanTrc20),
+          bank_wire_name: String(saved.bank_wire_name || ''),
+          bank_wire_beneficiary: String(saved.bank_wire_beneficiary || ''),
+          bank_wire_iban: String(saved.bank_wire_iban_usd || saved.bank_wire_iban || ''),
+          bank_wire_iban_usd: String(saved.bank_wire_iban_usd || saved.bank_wire_iban || ''),
+          bank_wire_iban_eur: String(saved.bank_wire_iban_eur || ''),
+          bank_wire_swift: String(saved.bank_wire_swift || ''),
+          bank_wire_accounts: Array.isArray(saved.bank_wire_accounts) ? saved.bank_wire_accounts : [],
+          upi_payment_methods: Array.isArray(saved.upi_payment_methods) ? saved.upi_payment_methods : [],
+        });
+        setAddressesLastSyncedAt(saved.updatedAt || new Date().toISOString());
+        const activeBanksCount = (Array.isArray(saved.bank_wire_accounts) ? saved.bank_wire_accounts : []).filter((a: any) => a.isActive).length;
+        const okMsg = `Saved & persisted to database (BEP-20: ${saved.usdt_bep20_address} • Active Bank Accounts: ${activeBanksCount}). Live immediately across Deposit Modal, FD Checkouts & Client Portal.`;
+        setAddressesSaveStatus({ type: 'success', text: okMsg, timestamp: new Date().toLocaleTimeString() });
+        showToast('Receiver addresses, QR codes, and banking rails saved to database.', 'success');
+      } else {
+        const failMsg = res.data?.message || 'Save request did not return confirmation from server.';
+        setAddressesSaveStatus({ type: 'error', text: failMsg, timestamp: new Date().toLocaleTimeString() });
+        showToast(failMsg, 'error');
       }
     } catch (err: any) {
-      showToast(err.response?.data?.message || err.message || 'Failed to update receiver addresses.', 'error');
+      const errMsg = err.response?.data?.message || err.message || 'Failed to update receiver addresses.';
+      setAddressesSaveStatus({ type: 'error', text: errMsg, timestamp: new Date().toLocaleTimeString() });
+      showToast(errMsg, 'error');
     } finally {
       setSavingAddresses(false);
     }
@@ -2289,20 +2459,20 @@ export default function AdminPortalPage() {
       {/* Main Container */}
       <main className="max-w-[1480px] mx-auto px-4 sm:px-6 py-8 space-y-6">
         
-        {/* Toast Alert */}
+        {/* Toast Alert (sticky so errors/confirmations remain visible even when scrolled down) */}
         {feedback && (
           <div
-            className={`p-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold shadow-lg transition-all animate-in fade-in ${
+            className={`sticky top-20 z-40 p-3.5 rounded-2xl flex items-center justify-between text-xs font-semibold shadow-2xl backdrop-blur-md transition-all animate-in fade-in ${
               feedback.type === 'success'
-                ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
-                : 'bg-rose-500/15 border border-rose-500/30 text-rose-300'
+                ? 'bg-emerald-950/90 border border-emerald-500/40 text-emerald-200'
+                : 'bg-rose-950/90 border border-rose-500/40 text-rose-200'
             }`}
           >
             <div className="flex items-center gap-2">
-              {feedback.type === 'success' ? <Check className="w-4 h-4 text-emerald-400" /> : <AlertCircle className="w-4 h-4 text-rose-400" />}
+              {feedback.type === 'success' ? <Check className="w-4 h-4 text-emerald-400 shrink-0" /> : <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />}
               <span>{feedback.text}</span>
             </div>
-            <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-white">
+            <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-white ml-3 shrink-0 cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -7978,25 +8148,94 @@ export default function AdminPortalPage() {
                 <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
                   Configure the custody addresses and banking rails displayed to investors when funding their Avora accounts. You can update any address at any time. All updates take effect immediately in real-time across the client portal, Fixed Deposit checkouts, and Trust Wallet QR codes with zero downtime.
                 </p>
-              </div>
-              <button
-                type="submit"
-                disabled={savingAddresses || addressesLoading}
-                className="px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20 disabled:opacity-50 transition-all cursor-pointer shrink-0"
-              >
-                {savingAddresses ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Saving Changes...</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-4 h-4" />
-                    <span>Save All Changes</span>
-                  </>
+                {addressesLastSyncedAt && (
+                  <p className="text-[11px] font-mono text-emerald-400 mt-1.5 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Live Database Sync: {formatExactDateTime(addressesLastSyncedAt).full}</span>
+                  </p>
                 )}
-              </button>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => loadData()}
+                  disabled={addressesLoading || savingAddresses}
+                  className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 border border-slate-700 disabled:opacity-50 transition-all cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${addressesLoading ? 'animate-spin' : ''}`} />
+                  <span>Reload</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={!addressesLoaded || savingAddresses || addressesLoading}
+                  className="px-5 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20 disabled:opacity-50 transition-all cursor-pointer"
+                >
+                  {savingAddresses ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Saving Changes...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4" />
+                      <span>Save All Changes</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
+
+            {addressesLoadError && (
+              <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{addressesLoadError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadData()}
+                  className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shrink-0 cursor-pointer"
+                >
+                  Retry Load from DB
+                </button>
+              </div>
+            )}
+
+            {addressesSaveStatus && (
+              <div
+                className={`p-4 rounded-2xl border text-xs flex items-center justify-between gap-3 ${
+                  addressesSaveStatus.type === 'success'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                    : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {addressesSaveStatus.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                  )}
+                  <span className="font-semibold">
+                    {addressesSaveStatus.text}{' '}
+                    <span className="opacity-70 font-mono text-[10px]">({addressesSaveStatus.timestamp})</span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAddressesSaveStatus(null)}
+                  className="text-slate-400 hover:text-white shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {addressesLoading && !addressesLoaded && (
+              <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 flex items-center justify-center gap-3 text-xs text-slate-300">
+                <Loader2 className="w-4 h-4 animate-spin text-rose-500" />
+                <span>Loading live persisted receiver addresses from database...</span>
+              </div>
+            )}
 
             {/* Crypto Wallets Section */}
             <div className="space-y-4">
@@ -8035,10 +8274,30 @@ export default function AdminPortalPage() {
                         type="text"
                         required
                         value={addresses.usdt_bep20_address}
-                        onChange={(e) => setAddresses({ ...addresses, usdt_bep20_address: e.target.value.trim() })}
+                        onChange={(e) => {
+                          setAddressesSaveStatus(null);
+                          setAddresses({ ...addresses, usdt_bep20_address: sanitizeAdminWalletInput(e.target.value) });
+                        }}
                         placeholder="0x..."
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-rose-500"
+                        className={`w-full bg-slate-950 border rounded-xl px-3 py-2 text-xs text-white font-mono outline-none ${
+                          addresses.usdt_bep20_address && !/^0x[a-fA-F0-9]{40}$/.test(addresses.usdt_bep20_address)
+                            ? 'border-rose-500 focus:border-rose-400'
+                            : 'border-slate-800 focus:border-emerald-500'
+                        }`}
                       />
+                      {addresses.usdt_bep20_address && (
+                        <p
+                          className={`mt-1 text-[10px] font-mono ${
+                            /^0x[a-fA-F0-9]{40}$/.test(addresses.usdt_bep20_address)
+                              ? 'text-emerald-400'
+                              : 'text-rose-400 font-bold'
+                          }`}
+                        >
+                          {/^0x[a-fA-F0-9]{40}$/.test(addresses.usdt_bep20_address)
+                            ? `✓ Valid BEP-20 address (42/42 chars)`
+                            : `⚠ Invalid BEP-20 format (${addresses.usdt_bep20_address.length}/42 chars — must be 0x + 40 hex chars)`}
+                        </p>
+                      )}
                     </div>
 
                     {/* QR Code Preview */}
@@ -8048,7 +8307,7 @@ export default function AdminPortalPage() {
                           <img src={bep20Qr} alt="BEP20 QR" className="w-28 h-28 object-contain rounded" />
                         ) : (
                           <div className="w-28 h-28 flex items-center justify-center text-[10px] text-slate-500">
-                            Generating...
+                            {addressesLoading ? 'Loading...' : 'Enter address'}
                           </div>
                         )}
                       </div>
@@ -8103,10 +8362,30 @@ export default function AdminPortalPage() {
                         type="text"
                         required
                         value={addresses.usdt_erc20_address}
-                        onChange={(e) => setAddresses({ ...addresses, usdt_erc20_address: e.target.value.trim() })}
+                        onChange={(e) => {
+                          setAddressesSaveStatus(null);
+                          setAddresses({ ...addresses, usdt_erc20_address: sanitizeAdminWalletInput(e.target.value) });
+                        }}
                         placeholder="0x..."
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-rose-500"
+                        className={`w-full bg-slate-950 border rounded-xl px-3 py-2 text-xs text-white font-mono outline-none ${
+                          addresses.usdt_erc20_address && !/^0x[a-fA-F0-9]{40}$/.test(addresses.usdt_erc20_address)
+                            ? 'border-rose-500 focus:border-rose-400'
+                            : 'border-slate-800 focus:border-emerald-500'
+                        }`}
                       />
+                      {addresses.usdt_erc20_address && (
+                        <p
+                          className={`mt-1 text-[10px] font-mono ${
+                            /^0x[a-fA-F0-9]{40}$/.test(addresses.usdt_erc20_address)
+                              ? 'text-emerald-400'
+                              : 'text-rose-400 font-bold'
+                          }`}
+                        >
+                          {/^0x[a-fA-F0-9]{40}$/.test(addresses.usdt_erc20_address)
+                            ? `✓ Valid ERC-20 address (42/42 chars)`
+                            : `⚠ Invalid ERC-20 format (${addresses.usdt_erc20_address.length}/42 chars — must be 0x + 40 hex chars)`}
+                        </p>
+                      )}
                     </div>
 
                     {/* QR Code Preview */}
@@ -8116,7 +8395,7 @@ export default function AdminPortalPage() {
                           <img src={erc20Qr} alt="ERC20 QR" className="w-28 h-28 object-contain rounded" />
                         ) : (
                           <div className="w-28 h-28 flex items-center justify-center text-[10px] text-slate-500">
-                            Generating...
+                            {addressesLoading ? 'Loading...' : 'Enter address'}
                           </div>
                         )}
                       </div>
@@ -8171,10 +8450,30 @@ export default function AdminPortalPage() {
                         type="text"
                         required
                         value={addresses.usdt_trc20_address}
-                        onChange={(e) => setAddresses({ ...addresses, usdt_trc20_address: e.target.value.trim() })}
+                        onChange={(e) => {
+                          setAddressesSaveStatus(null);
+                          setAddresses({ ...addresses, usdt_trc20_address: sanitizeAdminWalletInput(e.target.value) });
+                        }}
                         placeholder="T..."
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-rose-500"
+                        className={`w-full bg-slate-950 border rounded-xl px-3 py-2 text-xs text-white font-mono outline-none ${
+                          addresses.usdt_trc20_address && !/^T[a-zA-Z0-9]{33}$/.test(addresses.usdt_trc20_address)
+                            ? 'border-rose-500 focus:border-rose-400'
+                            : 'border-slate-800 focus:border-emerald-500'
+                        }`}
                       />
+                      {addresses.usdt_trc20_address && (
+                        <p
+                          className={`mt-1 text-[10px] font-mono ${
+                            /^T[a-zA-Z0-9]{33}$/.test(addresses.usdt_trc20_address)
+                              ? 'text-emerald-400'
+                              : 'text-rose-400 font-bold'
+                          }`}
+                        >
+                          {/^T[a-zA-Z0-9]{33}$/.test(addresses.usdt_trc20_address)
+                            ? `✓ Valid TRC-20 address (34/34 chars)`
+                            : `⚠ Invalid TRC-20 format (${addresses.usdt_trc20_address.length}/34 chars — must start with T)`}
+                        </p>
+                      )}
                     </div>
 
                     {/* QR Code Preview */}
@@ -8184,7 +8483,7 @@ export default function AdminPortalPage() {
                           <img src={trc20Qr} alt="TRC20 QR" className="w-28 h-28 object-contain rounded" />
                         ) : (
                           <div className="w-28 h-28 flex items-center justify-center text-[10px] text-slate-500">
-                            Generating...
+                            {addressesLoading ? 'Loading...' : 'Enter address'}
                           </div>
                         )}
                       </div>
@@ -8217,91 +8516,307 @@ export default function AdminPortalPage() {
               </div>
             </div>
 
-            {/* Bank Wire Custody Section */}
+            {/* Multi-Bank Accounts Custody & Wire Rails Manager */}
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-                  <Landmark className="w-4 h-4 text-blue-400" />
-                  <span>Institutional Bank Wire &amp; SWIFT Rails (USD / EUR)</span>
-                </h4>
-                <span className="text-xs text-slate-400">
-                  Custodial bank wires for high net worth and institutional investors
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
+                    <Landmark className="w-4 h-4 text-blue-400" />
+                    <span>Bank Accounts Manager (Multiple Wire / SEPA / SWIFT / Domestic Accounts)</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-500/15 text-blue-300 border border-blue-500/30 normal-case">
+                      {(addresses.bank_wire_accounts || []).filter((a) => a.isActive).length} Active /{' '}
+                      {(addresses.bank_wire_accounts || []).length} Total
+                    </span>
+                  </h4>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Add and manage as many receiving bank accounts as needed across USD, EUR, INR, AED, GBP, GEL, or any currency. Users see all active accounts and pick whichever bank is most convenient for them.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const current = Array.isArray(addresses.bank_wire_accounts) ? addresses.bank_wire_accounts : [];
+                      const nextIdx = current.length + 1;
+                      setAddresses({
+                        ...addresses,
+                        bank_wire_accounts: [
+                          ...current,
+                          {
+                            id: `bank-${Date.now()}`,
+                            label: `Avora Bank Account #${nextIdx}`,
+                            bankName: '',
+                            beneficiaryName: 'Avora Bank',
+                            accountNumberOrIban: '',
+                            swiftOrBic: '',
+                            routingOrIfsc: '',
+                            currency: 'USD',
+                            country: '',
+                            branchAddress: '',
+                            instructions: 'Include your Avora Account Number or Deposit Code in the transfer reference.',
+                            minDeposit: 500,
+                            isActive: true,
+                            isDefault: current.length === 0,
+                            sortOrder: nextIdx,
+                          },
+                        ],
+                      });
+                    }}
+                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Bank Account</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingAddresses || addressesLoading || !addressesLoaded}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingAddresses ? 'Saving...' : 'Save Bank Accounts'}</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs font-bold text-slate-400 block mb-1">
-                    Beneficiary Bank Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={addresses.bank_wire_name}
-                    onChange={(e) => setAddresses({ ...addresses, bank_wire_name: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none focus:border-rose-500"
-                  />
+              {(Array.isArray(addresses.bank_wire_accounts) ? addresses.bank_wire_accounts : []).length === 0 && (
+                <div className="p-6 rounded-3xl bg-slate-900/70 border border-dashed border-slate-700 text-center space-y-2 text-xs text-slate-400">
+                  <Landmark className="w-7 h-7 text-slate-500 mx-auto" />
+                  <p className="font-bold text-slate-200">No Receiving Bank Accounts Configured</p>
+                  <p>
+                    Click <strong className="text-blue-400">+ Add Bank Account</strong> above to add one or more USD, EUR, INR, AED, or GBP bank accounts. When zero active accounts are configured, Bank Wire deposits are hidden from users.
+                  </p>
                 </div>
+              )}
 
-                <div>
-                  <label className="text-xs font-bold text-slate-400 block mb-1">
-                    Beneficiary Account Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={addresses.bank_wire_beneficiary}
-                    onChange={(e) => setAddresses({ ...addresses, bank_wire_beneficiary: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none focus:border-rose-500"
-                  />
-                </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {(Array.isArray(addresses.bank_wire_accounts) ? addresses.bank_wire_accounts : []).map((bank, idx) => {
+                  const updateBank = (patch: Partial<typeof bank>) => {
+                    const list = [...(addresses.bank_wire_accounts || [])];
+                    list[idx] = { ...list[idx], ...patch };
+                    if (patch.isDefault) {
+                      list.forEach((item, i) => {
+                        if (i !== idx) item.isDefault = false;
+                      });
+                    }
+                    setAddresses({ ...addresses, bank_wire_accounts: list });
+                  };
+                  const removeBank = () => {
+                    const list = (addresses.bank_wire_accounts || []).filter((_, i) => i !== idx);
+                    setAddresses({ ...addresses, bank_wire_accounts: list });
+                  };
 
-                <div>
-                  <label className="text-xs font-bold text-slate-400 block mb-1">
-                    USD Account Number / IBAN (Dollars)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={(addresses as any).bank_wire_iban_usd || addresses.bank_wire_iban}
-                    onChange={(e) => {
-                      const clean = e.target.value.replace(/\s+/g, '');
-                      setAddresses({ ...addresses, bank_wire_iban_usd: clean, bank_wire_iban: clean });
-                    }}
-                    placeholder="e.g. GE51BG0000000613125640"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono outline-none focus:border-rose-500"
-                  />
-                </div>
+                  return (
+                    <div
+                      key={bank.id || idx}
+                      className={`p-5 rounded-3xl border space-y-3 ${
+                        bank.isActive
+                          ? 'bg-slate-900 border-blue-500/40'
+                          : 'bg-slate-950/70 border-slate-800 opacity-70'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-lg bg-blue-500/15 text-blue-300 font-mono text-[11px] font-black border border-blue-500/30">
+                            {bank.currency || 'USD'}
+                          </span>
+                          <span className="text-xs font-black text-white">
+                            Bank Account #{idx + 1}
+                          </span>
+                          {bank.isDefault && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold border border-amber-500/30">
+                              ★ Primary
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => updateBank({ isActive: !bank.isActive })}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                              bank.isActive
+                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                : 'bg-slate-800 text-slate-400 border-slate-700'
+                            }`}
+                          >
+                            {bank.isActive ? '✓ Active' : 'Paused'}
+                          </button>
+                          {!bank.isDefault && (
+                            <button
+                              type="button"
+                              onClick={() => updateBank({ isDefault: true })}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+                            >
+                              Set Primary
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={removeBank}
+                            className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 border border-rose-500/30 cursor-pointer"
+                            title="Remove bank account"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
 
-                <div>
-                  <label className="text-xs font-bold text-slate-400 block mb-1">
-                    EUR Account Number / IBAN (Euro)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={(addresses as any).bank_wire_iban_eur || ''}
-                    onChange={(e) => {
-                      const clean = e.target.value.replace(/\s+/g, '');
-                      setAddresses({ ...addresses, bank_wire_iban_eur: clean });
-                    }}
-                    placeholder="e.g. GE71BG0000000613184450"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono outline-none focus:border-rose-500"
-                  />
-                </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="sm:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Display Label (Shown to Users)
+                          </label>
+                          <input
+                            type="text"
+                            value={bank.label}
+                            onChange={(e) => updateBank({ label: e.target.value })}
+                            placeholder="e.g. Bank of Georgia — Institutional USD or HDFC India — INR"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
+                          />
+                        </div>
 
-                <div className="md:col-span-2">
-                  <label className="text-xs font-bold text-slate-400 block mb-1">
-                    SWIFT / BIC Code (Shared for Bank of Georgia rails)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={addresses.bank_wire_swift}
-                    onChange={(e) => setAddresses({ ...addresses, bank_wire_swift: e.target.value.toUpperCase() })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono outline-none focus:border-rose-500"
-                  />
-                </div>
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Beneficiary Bank Name *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={bank.bankName}
+                            onChange={(e) => updateBank({ bankName: e.target.value })}
+                            placeholder="e.g. Bank of Georgia, Emirates NBD, HDFC Bank"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Beneficiary / Account Holder Name *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={bank.beneficiaryName}
+                            onChange={(e) => updateBank({ beneficiaryName: e.target.value })}
+                            placeholder="e.g. Avora Bank"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Currency *
+                          </label>
+                          <select
+                            value={bank.currency || 'USD'}
+                            onChange={(e) => updateBank({ currency: e.target.value })}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono font-bold outline-none focus:border-blue-500"
+                          >
+                            {['USD', 'EUR', 'INR', 'GBP', 'AED', 'GEL', 'LKR', 'CAD', 'AUD', 'SGD', 'CHF'].map((cur) => (
+                              <option key={cur} value={cur}>
+                                {cur}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Country / Region
+                          </label>
+                          <input
+                            type="text"
+                            value={bank.country || ''}
+                            onChange={(e) => updateBank({ country: e.target.value })}
+                            placeholder="e.g. Georgia, India, UAE, UK, USA"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Account Number / IBAN *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={bank.accountNumberOrIban}
+                            onChange={(e) =>
+                              updateBank({ accountNumberOrIban: e.target.value.replace(/\s+/g, '') })
+                            }
+                            placeholder="e.g. GE51BG0000000613125640 or 50200012345678"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            SWIFT / BIC Code
+                          </label>
+                          <input
+                            type="text"
+                            value={bank.swiftOrBic || ''}
+                            onChange={(e) => updateBank({ swiftOrBic: e.target.value.toUpperCase() })}
+                            placeholder="e.g. BAGAGE22"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            IFSC / Routing / Sort Code (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={bank.routingOrIfsc || ''}
+                            onChange={(e) => updateBank({ routingOrIfsc: e.target.value.toUpperCase() })}
+                            placeholder="e.g. HDFC0001234 / ABA / Sort Code"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Min Deposit ({bank.currency || 'USD'})
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={bank.minDeposit ?? 500}
+                            onChange={(e) => updateBank({ minDeposit: Math.max(1, Number(e.target.value) || 500) })}
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Branch / Bank Address (Optional)
+                          </label>
+                          <input
+                            type="text"
+                            value={bank.branchAddress || ''}
+                            onChange={(e) => updateBank({ branchAddress: e.target.value })}
+                            placeholder="e.g. 29a Gagarin St, Tbilisi / Mumbai BKC"
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                            Transfer Instructions Shown to Users
+                          </label>
+                          <input
+                            type="text"
+                            value={bank.instructions || ''}
+                            onChange={(e) => updateBank({ instructions: e.target.value })}
+                            placeholder="e.g. Include your Avora Account Number in remarks and upload transfer receipt."
+                            className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-blue-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -8574,6 +9089,29 @@ export default function AdminPortalPage() {
               </div>
             </div>
 
+            {/* Inline Save Status above bottom Save bar */}
+            {addressesSaveStatus && (
+              <div
+                className={`p-4 rounded-2xl border text-xs flex items-center justify-between gap-3 ${
+                  addressesSaveStatus.type === 'success'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                    : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {addressesSaveStatus.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                  )}
+                  <span className="font-semibold">
+                    {addressesSaveStatus.text}{' '}
+                    <span className="opacity-70 font-mono text-[10px]">({addressesSaveStatus.timestamp})</span>
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Save & Auditing Bar */}
             <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-3 text-xs text-slate-400">
@@ -8584,7 +9122,7 @@ export default function AdminPortalPage() {
               </div>
               <button
                 type="submit"
-                disabled={savingAddresses || addressesLoading}
+                disabled={!addressesLoaded || savingAddresses || addressesLoading}
                 className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20 disabled:opacity-50 transition-all cursor-pointer"
               >
                 {savingAddresses ? (

@@ -280,7 +280,29 @@ export default function AdminP2PTab({
   };
 
   // P2P Onboarding Applications Compliance Queue
-  const [p2pSubTab, setP2pSubTab] = useState<'orders' | 'applications' | 'corridors'>('orders');
+  const [p2pSubTab, setP2pSubTab] = useState<'orders' | 'applications' | 'corridors' | 'priority-desk'>('orders');
+  const [priorityDesks, setPriorityDesks] = useState<any[]>([]);
+  const [priorityTreasuryWallet, setPriorityTreasuryWallet] = useState<{ availableBalance: number; lockedPrincipal: number }>({
+    availableBalance: 0,
+    lockedPrincipal: 0,
+  });
+  const [priorityDeskLoading, setPriorityDeskLoading] = useState(false);
+  const [priorityDeskSaving, setPriorityDeskSaving] = useState(false);
+  const [selectedDeskCurrency, setSelectedDeskCurrency] = useState<string>('INR');
+  const [deskBanner, setDeskBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [deskForm, setDeskForm] = useState({
+    enabled: true,
+    pricingMode: 'MANUAL' as 'MANUAL' | 'AUTO_SPOT',
+    buyPrice: '95.00',
+    sellPrice: '92.50',
+    buyAvailableUsdt: '1000',
+    sellAvailableUsdt: '1000',
+    minOrderUsdt: '50',
+    maxOrderUsdt: '1000',
+    paymentMethods: [] as string[],
+    buyTerms: '',
+    sellTerms: '',
+  });
   const [applications, setApplications] = useState<any[]>([]);
   const [appsLoading, setAppsLoading] = useState(false);
   const [appStatusFilter, setAppStatusFilter] = useState('ALL');
@@ -487,9 +509,145 @@ export default function AdminP2PTab({
     }
   };
 
+  const hydrateDeskForm = (desk: any) => {
+    if (!desk) return;
+    setDeskForm({
+      enabled: Boolean(desk.enabled),
+      pricingMode: desk.pricingMode === 'AUTO_SPOT' ? 'AUTO_SPOT' : 'MANUAL',
+      buyPrice: String(desk.buyPrice ?? ''),
+      sellPrice: String(desk.sellPrice ?? ''),
+      buyAvailableUsdt: String(desk.buyAvailableUsdt ?? ''),
+      sellAvailableUsdt: String(desk.sellAvailableUsdt ?? ''),
+      minOrderUsdt: String(desk.minOrderUsdt ?? ''),
+      maxOrderUsdt: String(desk.maxOrderUsdt ?? ''),
+      paymentMethods: Array.isArray(desk.paymentMethods) ? desk.paymentMethods : [],
+      buyTerms: desk.buyTerms || '',
+      sellTerms: desk.sellTerms || '',
+    });
+  };
+
+  const fetchPriorityDeskConfig = async (preferredCurrency?: string) => {
+    setPriorityDeskLoading(true);
+    try {
+      const res = await api.get('/admin/p2p/priority-desk');
+      if (res.data?.success && res.data?.data) {
+        const list = Array.isArray(res.data.data.desks) ? res.data.data.desks : [];
+        setPriorityDesks(list);
+        if (res.data.data.treasuryUsdtWallet) {
+          setPriorityTreasuryWallet(res.data.data.treasuryUsdtWallet);
+        }
+        const targetCur =
+          preferredCurrency ||
+          selectedDeskCurrency ||
+          list.find((d: any) => d.corridorEnabled && d.priorityDeskEnabled)?.fiatCurrency ||
+          list[0]?.fiatCurrency ||
+          'INR';
+        const match = list.find((d: any) => d.fiatCurrency === targetCur) || list[0];
+        if (match) {
+          setSelectedDeskCurrency(match.fiatCurrency);
+          hydrateDeskForm(match);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load Priority P2P Desk config:', err);
+    } finally {
+      setPriorityDeskLoading(false);
+    }
+  };
+
+  const handleSelectDeskCurrency = (fiatCur: string) => {
+    setSelectedDeskCurrency(fiatCur);
+    setDeskBanner(null);
+    const match = priorityDesks.find((d) => d.fiatCurrency === fiatCur);
+    if (match) hydrateDeskForm(match);
+  };
+
+  const handleSavePriorityDesk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeskBanner(null);
+
+    const buyPriceNum = parseFloat(deskForm.buyPrice);
+    const sellPriceNum = parseFloat(deskForm.sellPrice);
+    const buyAvailNum = parseFloat(deskForm.buyAvailableUsdt);
+    const sellAvailNum = parseFloat(deskForm.sellAvailableUsdt);
+    const minUsdtNum = parseFloat(deskForm.minOrderUsdt);
+    const maxUsdtNum = parseFloat(deskForm.maxOrderUsdt);
+
+    if (deskForm.pricingMode === 'MANUAL') {
+      if (!Number.isFinite(buyPriceNum) || buyPriceNum <= 0) {
+        setDeskBanner({ type: 'error', text: 'USDT Buy Price must be greater than 0.' });
+        return;
+      }
+      if (!Number.isFinite(sellPriceNum) || sellPriceNum <= 0) {
+        setDeskBanner({ type: 'error', text: 'USDT Sell Price must be greater than 0.' });
+        return;
+      }
+    }
+    if (!Number.isFinite(buyAvailNum) || buyAvailNum < 0 || !Number.isFinite(sellAvailNum) || sellAvailNum < 0) {
+      setDeskBanner({ type: 'error', text: 'Available Buy & Sell liquidity balances must be 0 or greater.' });
+      return;
+    }
+    if (!Number.isFinite(minUsdtNum) || minUsdtNum <= 0) {
+      setDeskBanner({ type: 'error', text: 'Minimum Order (USDT) must be greater than 0.' });
+      return;
+    }
+    if (!Number.isFinite(maxUsdtNum) || maxUsdtNum < minUsdtNum) {
+      setDeskBanner({ type: 'error', text: 'Maximum Order (USDT) must be greater than or equal to Minimum Order.' });
+      return;
+    }
+    const highestAvail = Math.max(buyAvailNum, sellAvailNum);
+    if (highestAvail > 0 && maxUsdtNum > highestAvail) {
+      setDeskBanner({
+        type: 'error',
+        text: `Maximum Order (${maxUsdtNum} USDT) cannot exceed your available liquidity (${highestAvail} USDT).`,
+      });
+      return;
+    }
+
+    setPriorityDeskSaving(true);
+    try {
+      const res = await api.post('/admin/p2p/priority-desk', {
+        fiatCurrency: selectedDeskCurrency,
+        enabled: deskForm.enabled,
+        pricingMode: deskForm.pricingMode,
+        buyPrice: buyPriceNum,
+        sellPrice: sellPriceNum,
+        buyAvailableUsdt: buyAvailNum,
+        sellAvailableUsdt: sellAvailNum,
+        minOrderUsdt: minUsdtNum,
+        maxOrderUsdt: maxUsdtNum,
+        paymentMethods: deskForm.paymentMethods,
+        buyTerms: deskForm.buyTerms,
+        sellTerms: deskForm.sellTerms,
+      });
+      if (res.data?.success) {
+        const msg =
+          res.data.message ||
+          `Avora Priority P2P Desk (${selectedDeskCurrency}) updated and synced live.`;
+        setDeskBanner({ type: 'success', text: msg });
+        onFeedback({ type: 'success', text: msg });
+        if (res.data.data?.desks) {
+          setPriorityDesks(res.data.data.desks);
+          if (res.data.data.treasuryUsdtWallet) {
+            setPriorityTreasuryWallet(res.data.data.treasuryUsdtWallet);
+          }
+          const refreshed = res.data.data.desks.find((d: any) => d.fiatCurrency === selectedDeskCurrency);
+          if (refreshed) hydrateDeskForm(refreshed);
+        }
+      }
+    } catch (err: any) {
+      const errMsg = extractErrorMessage(err, 'Failed to save Priority P2P Desk configuration.');
+      setDeskBanner({ type: 'error', text: errMsg });
+      onFeedback({ type: 'error', text: errMsg });
+    } finally {
+      setPriorityDeskSaving(false);
+    }
+  };
+
   useEffect(() => {
     fetchApplications();
     fetchCorridors();
+    fetchPriorityDeskConfig('INR');
   }, []);
 
   useEffect(() => {
@@ -855,6 +1013,21 @@ export default function AdminP2PTab({
           >
             <Globe className="w-3.5 h-3.5" />
             <span>Country Corridors &amp; Rails ({corridors.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setP2pSubTab('priority-desk');
+              fetchPriorityDeskConfig(selectedDeskCurrency);
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-2 ${
+              p2pSubTab === 'priority-desk'
+                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>Priority Desk Pricing &amp; Liquidity</span>
           </button>
         </div>
 
@@ -1487,6 +1660,587 @@ export default function AdminP2PTab({
             </div>
           )}
         </div>
+      ) : p2pSubTab === 'priority-desk' ? (
+        (() => {
+          const activeDesk =
+            priorityDesks.find((d) => d.fiatCurrency === selectedDeskCurrency) || priorityDesks[0] || null;
+          const activeCorridorObj = corridors.find(
+            (c) => c.primaryCurrency.toUpperCase() === selectedDeskCurrency.toUpperCase()
+          );
+          const availableRails = Array.from(
+            new Set([
+              ...(activeCorridorObj?.allowedPaymentMethods || []),
+              ...(activeDesk?.paymentMethods || []),
+              ...deskForm.paymentMethods,
+            ])
+          );
+
+          const parsedBuyPrice = parseFloat(deskForm.buyPrice) || 0;
+          const parsedSellPrice = parseFloat(deskForm.sellPrice) || 0;
+          const parsedBuyAvail = parseFloat(deskForm.buyAvailableUsdt) || 0;
+          const parsedSellAvail = parseFloat(deskForm.sellAvailableUsdt) || 0;
+          const parsedMinUsdt = parseFloat(deskForm.minOrderUsdt) || 0;
+          const parsedMaxUsdt = parseFloat(deskForm.maxOrderUsdt) || 0;
+          const effBuyMax = Math.max(0, Math.min(parsedMaxUsdt, parsedBuyAvail));
+          const effSellMax = Math.max(0, Math.min(parsedMaxUsdt, parsedSellAvail));
+          const spreadFiat = parsedBuyPrice - parsedSellPrice;
+          const spreadPct = parsedSellPrice > 0 ? (spreadFiat / parsedSellPrice) * 100 : 0;
+
+          const inlineValidationError =
+            deskForm.pricingMode === 'MANUAL' && (parsedBuyPrice <= 0 || parsedSellPrice <= 0)
+              ? 'Buy Price and Sell Price must both be greater than 0.'
+              : parsedMinUsdt <= 0
+              ? 'Minimum Order (USDT) must be greater than 0.'
+              : parsedMaxUsdt < parsedMinUsdt
+              ? `Maximum Order (${parsedMaxUsdt} USDT) cannot be lower than Minimum Order (${parsedMinUsdt} USDT).`
+              : parsedBuyAvail > 0 && parsedBuyAvail < parsedMinUsdt
+              ? `Buy Available Liquidity (${parsedBuyAvail} USDT) is below Minimum Order (${parsedMinUsdt} USDT).`
+              : parsedSellAvail > 0 && parsedSellAvail < parsedMinUsdt
+              ? `Sell Capacity (${parsedSellAvail} USDT) is below Minimum Order (${parsedMinUsdt} USDT).`
+              : Math.max(parsedBuyAvail, parsedSellAvail) > 0 &&
+                parsedMaxUsdt > Math.max(parsedBuyAvail, parsedSellAvail)
+              ? `Maximum Order (${parsedMaxUsdt} USDT) exceeds configured available balance (${Math.max(parsedBuyAvail, parsedSellAvail)} USDT).`
+              : null;
+
+          return (
+            <div className="space-y-6">
+              {/* Top Header */}
+              <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-extrabold text-lg text-white flex items-center gap-2">
+                    <Zap className="w-5 h-5 text-emerald-400" />
+                    <span>Avora Priority P2P Desk — Manual Pricing, Liquidity &amp; Order Range</span>
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
+                    Set exact manual USDT Buy &amp; Sell prices, cap available USDT balance/liquidity, and enforce
+                    minimum/maximum order limits. All limits are strictly validated on both frontend and backend with atomic
+                    liquidity deduction on every order.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs">
+                    <div className="text-[10px] text-slate-400 uppercase font-bold">Treasury Backing Wallet</div>
+                    <div className="font-mono font-extrabold text-emerald-400">
+                      {priorityTreasuryWallet.availableBalance.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}{' '}
+                      USDT
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fetchPriorityDeskConfig(selectedDeskCurrency)}
+                    disabled={priorityDeskLoading}
+                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-700 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${priorityDeskLoading ? 'animate-spin' : ''}`} />
+                    <span>Refresh Live</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Corridor Selector Strip */}
+              <div className="flex flex-wrap items-center gap-2">
+                {priorityDesks.map((d) => {
+                  const isSelected = d.fiatCurrency === selectedDeskCurrency;
+                  return (
+                    <button
+                      key={d.fiatCurrency}
+                      type="button"
+                      onClick={() => handleSelectDeskCurrency(d.fiatCurrency)}
+                      className={`px-3.5 py-2 rounded-2xl text-xs font-extrabold border transition-all cursor-pointer flex items-center gap-2 ${
+                        isSelected
+                          ? 'bg-emerald-600 text-white border-emerald-400 shadow-lg shadow-emerald-600/20'
+                          : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      <span>{d.flag}</span>
+                      <span>
+                        {d.countryName} ({d.fiatCurrency})
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[9px] font-mono uppercase ${
+                          d.corridorEnabled && d.priorityDeskEnabled && d.enabled
+                            ? 'bg-emerald-400/20 text-emerald-200'
+                            : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {d.corridorEnabled && d.priorityDeskEnabled && d.enabled ? 'LIVE' : 'OFF'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {deskBanner && (
+                <div
+                  className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between gap-3 ${
+                    deskBanner.type === 'success'
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                      : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    {deskBanner.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                    )}
+                    <span>{deskBanner.text}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeskBanner(null)}
+                    className="text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              {priorityDeskLoading && !activeDesk ? (
+                <div className="p-12 text-center text-slate-400 bg-slate-900 rounded-3xl border border-slate-800">
+                  <Loader2 className="w-6 h-6 animate-spin mx-auto text-emerald-400 mb-2" />
+                  <p className="text-xs font-bold">Loading Avora Priority Desk pricing &amp; liquidity...</p>
+                </div>
+              ) : activeDesk ? (
+                <form onSubmit={handleSavePriorityDesk} className="space-y-5">
+                  {(!activeDesk.corridorEnabled || !activeDesk.priorityDeskEnabled) && (
+                    <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                        <span>
+                          Corridor <strong>{activeDesk.countryName} ({activeDesk.fiatCurrency})</strong> currently has{' '}
+                          {!activeDesk.corridorEnabled ? 'Country Corridor paused' : 'Avora Priority P2P Desk unchecked'}.
+                          Enable it in <strong>Country Corridors &amp; Rails</strong> to publish live to customers.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setP2pSubTab('corridors')}
+                        className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold shrink-0 cursor-pointer"
+                      >
+                        Open Corridors
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Status + Pricing Mode Header Card */}
+                  <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        Priority Desk Operational Status ({activeDesk.fiatCurrency})
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setDeskForm((f) => ({ ...f, enabled: true }))}
+                          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                            deskForm.enabled
+                              ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
+                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          ✓ Active &amp; Accepting Orders
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeskForm((f) => ({ ...f, enabled: false }))}
+                          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                            !deskForm.enabled
+                              ? 'bg-rose-600/20 border-rose-500 text-rose-300'
+                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          ⏸ Paused / Offline
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        <span>Pricing Control Mode</span>
+                        <span className="font-mono text-sky-400 normal-case">
+                          Ref Spot: 1 USDT ≈ {activeDesk.spotRate} {activeDesk.fiatCurrency}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setDeskForm((f) => ({ ...f, pricingMode: 'MANUAL' }))}
+                          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                            deskForm.pricingMode === 'MANUAL'
+                              ? 'bg-indigo-600/25 border-indigo-400 text-indigo-200'
+                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Manual Fixed Prices (Admin Override)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeskForm((f) => ({ ...f, pricingMode: 'AUTO_SPOT' }))}
+                          className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                            deskForm.pricingMode === 'AUTO_SPOT'
+                              ? 'bg-amber-600/25 border-amber-400 text-amber-200'
+                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          Auto Market Spot (±0.4%)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row 1: Manual Buy/Sell Prices + Available Balance/Liquidity */}
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                    {/* USDT Buy & Sell Prices */}
+                    <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+                      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div className="flex items-center gap-2">
+                          <DollarSign className="w-4 h-4 text-emerald-400" />
+                          <h4 className="font-extrabold text-sm text-white">
+                            Manual USDT Buy &amp; Sell Prices ({activeDesk.fiatCurrency})
+                          </h4>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-[10px] font-mono text-emerald-300">
+                          Spread: {spreadFiat >= 0 ? '+' : ''}
+                          {spreadFiat.toFixed(2)} {activeDesk.fiatCurrency} ({spreadPct.toFixed(2)}%)
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-emerald-300">
+                            USDT Buying Price (Customer Buys USDT) *
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              required
+                              disabled={deskForm.pricingMode === 'AUTO_SPOT'}
+                              value={deskForm.buyPrice}
+                              onChange={(e) => setDeskForm((f) => ({ ...f, buyPrice: e.target.value }))}
+                              className="w-full px-3.5 py-2.5 pr-16 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-base font-black outline-none focus:border-emerald-500 disabled:opacity-50"
+                            />
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400">
+                              {activeDesk.fiatCurrency}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-400">
+                            Offer <span className="font-mono text-slate-300">{activeDesk.buyOfferCode}</span> • Rate paid by
+                            customer to buy 1 USDT.
+                          </p>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-rose-300">
+                            USDT Selling Price (Customer Sells USDT) *
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              required
+                              disabled={deskForm.pricingMode === 'AUTO_SPOT'}
+                              value={deskForm.sellPrice}
+                              onChange={(e) => setDeskForm((f) => ({ ...f, sellPrice: e.target.value }))}
+                              className="w-full px-3.5 py-2.5 pr-16 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-base font-black outline-none focus:border-rose-500 disabled:opacity-50"
+                            />
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400">
+                              {activeDesk.fiatCurrency}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-400">
+                            Offer <span className="font-mono text-slate-300">{activeDesk.sellOfferCode}</span> • Rate paid by
+                            desk when customer sells 1 USDT.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Available Liquidity / Balance Controls */}
+                    <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+                      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <div className="flex items-center gap-2">
+                          <Coins className="w-4 h-4 text-amber-400" />
+                          <h4 className="font-extrabold text-sm text-white">
+                            Available Balance &amp; Liquidity Limit (USDT)
+                          </h4>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeskForm((f) => ({ ...f, sellAvailableUsdt: f.buyAvailableUsdt }))
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer"
+                        >
+                          Sync Sell = Buy
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-slate-200">
+                            Available USDT Liquidity (Buy Desk) *
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              required
+                              value={deskForm.buyAvailableUsdt}
+                              onChange={(e) => setDeskForm((f) => ({ ...f, buyAvailableUsdt: e.target.value }))}
+                              className="w-full px-3.5 py-2.5 pr-16 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-base font-black outline-none focus:border-emerald-500"
+                            />
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400">
+                              USDT
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                            <span>
+                              Live DB: <strong className="text-emerald-400">{activeDesk.buyAvailableUsdt} USDT</strong>
+                            </span>
+                            <span>
+                              Escrow: <strong className="text-amber-300">{activeDesk.buyLockedEscrowUsdt} USDT</strong> ({activeDesk.activeBuyOrderCount})
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-bold text-slate-200">
+                            Available USDT Capacity (Sell Desk) *
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              required
+                              value={deskForm.sellAvailableUsdt}
+                              onChange={(e) => setDeskForm((f) => ({ ...f, sellAvailableUsdt: e.target.value }))}
+                              className="w-full px-3.5 py-2.5 pr-16 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-base font-black outline-none focus:border-amber-500"
+                            />
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400">
+                              USDT
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                            <span>
+                              Live DB: <strong className="text-emerald-400">{activeDesk.sellAvailableUsdt} USDT</strong>
+                            </span>
+                            <span>
+                              Escrow: <strong className="text-amber-300">{activeDesk.sellLockedEscrowUsdt} USDT</strong> ({activeDesk.activeSellOrderCount})
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row 2: Min Order, Max Order & Overall Transaction Range Preview */}
+                  <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                      <div className="flex items-center gap-2">
+                        <Scale className="w-4 h-4 text-sky-400" />
+                        <h4 className="font-extrabold text-sm text-white">
+                          Order Limits &amp; Overall Transaction Range (Backend Enforced)
+                        </h4>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cap = Math.max(parsedBuyAvail, parsedSellAvail);
+                          if (cap > 0) setDeskForm((f) => ({ ...f, maxOrderUsdt: String(cap) }));
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-bold cursor-pointer"
+                      >
+                        Set Max Order = Available Balance ({Math.max(parsedBuyAvail, parsedSellAvail).toLocaleString()} USDT)
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-bold text-slate-200">Minimum Order (USDT) *</label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="1"
+                            required
+                            value={deskForm.minOrderUsdt}
+                            onChange={(e) => setDeskForm((f) => ({ ...f, minOrderUsdt: e.target.value }))}
+                            className="w-full px-3.5 py-2.5 pr-16 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-base font-black outline-none focus:border-sky-500"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400">
+                            USDT
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-400">
+                          Orders below this USDT amount are rejected by the API (e.g. 50 USDT).
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-bold text-slate-200">Maximum Order (USDT) *</label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="1"
+                            required
+                            value={deskForm.maxOrderUsdt}
+                            onChange={(e) => setDeskForm((f) => ({ ...f, maxOrderUsdt: e.target.value }))}
+                            className="w-full px-3.5 py-2.5 pr-16 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-base font-black outline-none focus:border-sky-500"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400">
+                            USDT
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-400">
+                          Cannot exceed Available Balance. Dynamically capped as live liquidity decreases.
+                        </p>
+                      </div>
+
+                      {/* Live Transaction Range Preview */}
+                      <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">
+                          Live Customer Transaction Range
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-400">Buy USDT Range:</span>
+                          <span className="font-mono font-bold text-emerald-400">
+                            {parsedMinUsdt.toLocaleString()} – {effBuyMax.toLocaleString()} USDT
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-500">Buy Fiat Equiv:</span>
+                          <span className="font-mono text-slate-200">
+                            {formatFiatAmount(parsedMinUsdt * parsedBuyPrice, activeDesk.fiatCurrency)} –{' '}
+                            {formatFiatAmount(effBuyMax * parsedBuyPrice, activeDesk.fiatCurrency)}
+                          </span>
+                        </div>
+                        <div className="border-t border-slate-800/80 pt-1.5 flex items-center justify-between">
+                          <span className="text-slate-400">Sell USDT Range:</span>
+                          <span className="font-mono font-bold text-rose-400">
+                            {parsedMinUsdt.toLocaleString()} – {effSellMax.toLocaleString()} USDT
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-500">Sell Fiat Equiv:</span>
+                          <span className="font-mono text-slate-200">
+                            {formatFiatAmount(parsedMinUsdt * parsedSellPrice, activeDesk.fiatCurrency)} –{' '}
+                            {formatFiatAmount(effSellMax * parsedSellPrice, activeDesk.fiatCurrency)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {inlineValidationError && (
+                      <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>{inlineValidationError}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Row 3: Payment Methods & Desk Terms */}
+                  <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-slate-300">
+                        Accepted Priority Desk Payment Rails ({deskForm.paymentMethods.length} selected)
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {availableRails.map((rail) => {
+                          const checked = deskForm.paymentMethods.includes(rail);
+                          return (
+                            <button
+                              key={rail}
+                              type="button"
+                              onClick={() =>
+                                setDeskForm((f) => ({
+                                  ...f,
+                                  paymentMethods: checked
+                                    ? f.paymentMethods.filter((r) => r !== rail)
+                                    : [...f.paymentMethods, rail],
+                                }))
+                              }
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                                checked
+                                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {checked ? '✓ ' : '+ '}
+                              {rail}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                      <div className="space-y-1">
+                        <label className="block font-bold text-slate-300">Buy Desk Terms (Shown to Buyers)</label>
+                        <textarea
+                          rows={2}
+                          value={deskForm.buyTerms}
+                          onChange={(e) => setDeskForm((f) => ({ ...f, buyTerms: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-emerald-500 resize-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block font-bold text-slate-300">Sell Desk Terms (Shown to Sellers)</label>
+                        <textarea
+                          rows={2}
+                          value={deskForm.sellTerms}
+                          onChange={(e) => setDeskForm((f) => ({ ...f, sellTerms: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white outline-none focus:border-rose-500 resize-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800">
+                      <div className="text-[11px] text-slate-400">
+                        {activeDesk.updatedAt ? (
+                          <span>
+                            Last saved:{' '}
+                            <strong className="text-slate-200">
+                              {new Date(activeDesk.updatedAt).toLocaleString()}
+                            </strong>
+                          </span>
+                        ) : (
+                          <span>Not manually saved yet — using default spot pricing until saved.</span>
+                        )}
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={priorityDeskSaving || Boolean(inlineValidationError)}
+                        className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg shadow-emerald-600/30 cursor-pointer disabled:opacity-50"
+                      >
+                        {priorityDeskSaving ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Save className="w-4 h-4" />
+                        )}
+                        <span>
+                          {priorityDeskSaving
+                            ? 'Saving & Syncing Live Offers...'
+                            : `Save ${activeDesk.fiatCurrency} Priority Desk Settings`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+          );
+        })()
       ) : (
         <div className="space-y-5">
           {/* Header Bar */}
@@ -1578,18 +2332,33 @@ export default function AdminP2PTab({
 
                   {/* Priority Desk & Cross Border Toggles */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={c.priorityDeskEnabled}
-                        onChange={() => handleTogglePriorityDesk(c.id)}
-                        className="rounded border-slate-700 text-blue-600 focus:ring-0"
-                      />
-                      <div>
-                        <span className="font-bold text-slate-200">Avora Priority P2P Desk</span>
-                        <p className="text-[10px] text-slate-400">Institutional fulfillment &amp; instant matching</p>
-                      </div>
-                    </label>
+                    <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={c.priorityDeskEnabled}
+                          onChange={() => handleTogglePriorityDesk(c.id)}
+                          className="rounded border-slate-700 text-blue-600 focus:ring-0"
+                        />
+                        <div>
+                          <span className="font-bold text-slate-200">Avora Priority P2P Desk</span>
+                          <p className="text-[10px] text-slate-400">Institutional fulfillment &amp; instant matching</p>
+                        </div>
+                      </label>
+                      {c.priorityDeskEnabled && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setP2pSubTab('priority-desk');
+                            fetchPriorityDeskConfig(c.primaryCurrency);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 font-bold text-[11px] flex items-center justify-between transition-colors cursor-pointer"
+                        >
+                          <span>Configure USDT Prices, Liquidity &amp; Limits</span>
+                          <span>&rarr;</span>
+                        </button>
+                      )}
+                    </div>
 
                     <label className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 cursor-pointer">
                       <input

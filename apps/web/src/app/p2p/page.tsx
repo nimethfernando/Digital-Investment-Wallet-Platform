@@ -228,6 +228,10 @@ interface P2POfferItem {
   availableAmount: string;
   minLimit: string;
   maxLimit: string;
+  minOrderUsdt?: number;
+  maxOrderUsdt?: number;
+  effectiveMaxUsdt?: number;
+  pricingMode?: string | null;
   paymentMethods: string[];
   paymentTerms?: string;
   paymentDetailsLocked?: boolean;
@@ -829,10 +833,6 @@ function P2PPageContent() {
     }).catch(() => {});
   }, []);
 
-  const activeCorridors = useMemo(() => {
-    return corridors.filter((c) => c.enabled);
-  }, [corridors]);
-
   // P2P Market State & Search Filters (Default to India / INR where Avora P2P is active)
   const defaultCountry = COUNTRIES.find((c) => c.currency === 'INR') || COUNTRIES[0];
   const [marketSide, setMarketSide] = useState<'BUY' | 'SELL'>('BUY');
@@ -866,6 +866,7 @@ function P2PPageContent() {
   const handleSelectCountry = (country: CountryRail) => {
     setSelectedCountry(country);
     setExpressCurrency(country.currency);
+    setMarketPaymentFilter('ALL');
     try {
       localStorage.setItem(SAVED_COUNTRY_KEY, country.id);
       localStorage.setItem(SAVED_CURRENCY_KEY, country.currency);
@@ -938,6 +939,16 @@ function P2PPageContent() {
     });
   }, [corridors, featureMap]);
 
+  const activeCorridors = useMemo(() => {
+    return corridors.filter((c) => {
+      if (!c.enabled) return false;
+      const curDisabled = featureMap[`CURRENCY_${c.primaryCurrency}`]?.enabled === false;
+      const p2pDisabled = featureMap[`P2P_CURRENCY_${c.primaryCurrency}`]?.enabled === false;
+      const countryDisabled = featureMap[`COUNTRY_${c.countryCode}`]?.enabled === false;
+      return !curDisabled && !p2pDisabled && !countryDisabled;
+    });
+  }, [corridors, featureMap]);
+
   const availableCountries = useMemo(() => {
     return allCountries.filter((c) => c.enabled);
   }, [allCountries]);
@@ -950,7 +961,7 @@ function P2PPageContent() {
 
   const isSelectedCountryP2PAvailable = Boolean(selectedCorridorConfig?.enabled);
 
-  // Fallback expressCurrency if current selection is disabled
+  // Fallback expressCurrency & selectedCountry if current selection is disabled
   useEffect(() => {
     if (availableCountries.length > 0) {
       const exists = availableCountries.some((c) => c.currency === expressCurrency);
@@ -1190,8 +1201,50 @@ function P2PPageContent() {
   const getCryptoFiatSpotRate = (crypto: string, fiat: string) =>
     getCryptoUsdSpotRate(crypto) * getCorridorSpotRate(fiat);
 
-  // Express exchange calculations
-  const expressSpotRaw = getCryptoFiatSpotRate(expressCrypto, expressCurrency);
+  const getOfferBounds = (offer: P2POfferItem) => {
+    const parseNum = (v: any) => parseFloat(String(v ?? '0').replace(/,/g, '')) || 0;
+    const priceNum = offer.priceNum && offer.priceNum > 0 ? offer.priceNum : parseNum(offer.price);
+    const availUsdt = parseNum(offer.availableAmount);
+    const minFiat = parseNum(offer.minLimit);
+    const maxFiat = parseNum(offer.maxLimit);
+    const minUsdt =
+      offer.minOrderUsdt !== undefined && offer.minOrderUsdt > 0
+        ? Number(offer.minOrderUsdt)
+        : priceNum > 0
+        ? Number((minFiat / priceNum).toFixed(4))
+        : 0;
+    const configuredMaxUsdt =
+      offer.maxOrderUsdt !== undefined && offer.maxOrderUsdt > 0
+        ? Number(offer.maxOrderUsdt)
+        : priceNum > 0 && maxFiat > 0
+        ? Number((maxFiat / priceNum).toFixed(4))
+        : availUsdt;
+    const effectiveMaxUsdt =
+      offer.effectiveMaxUsdt !== undefined && offer.effectiveMaxUsdt >= 0
+        ? Number(Math.min(offer.effectiveMaxUsdt, availUsdt).toFixed(4))
+        : Number(Math.max(0, Math.min(configuredMaxUsdt, availUsdt)).toFixed(4));
+    const effectiveMaxFiat = Number(Math.min(maxFiat || effectiveMaxUsdt * priceNum, availUsdt * priceNum).toFixed(2));
+    return {
+      priceNum,
+      availUsdt,
+      minUsdt,
+      maxUsdt: configuredMaxUsdt,
+      effectiveMaxUsdt,
+      minFiat,
+      maxFiat: effectiveMaxFiat,
+    };
+  };
+
+  // Express exchange calculations — prioritize live Avora Priority P2P Desk manual rate & limits when active
+  const expressMatchedDeskOffer = offers.find(
+    (o) =>
+      o.fiatCurrency?.toUpperCase() === expressCurrency.toUpperCase() &&
+      o.cryptoCurrency?.toUpperCase() === expressCrypto.toUpperCase() &&
+      o.side === expressSide &&
+      o.isPriorityDesk
+  );
+  const expressDeskBounds = expressMatchedDeskOffer ? getOfferBounds(expressMatchedDeskOffer) : null;
+  const expressSpotRaw = expressDeskBounds?.priceNum || getCryptoFiatSpotRate(expressCrypto, expressCurrency);
   const expressRate = Number(expressSpotRaw.toFixed(expressSpotRaw >= 20 ? 2 : 4));
   const expressCorridorMinMap: Record<string, number> = {
     INR: 100,
@@ -1201,8 +1254,12 @@ function P2PPageContent() {
     EUR: 5,
     USD: 5,
   };
-  const expressMinLimit = (expressCorridorMinMap[expressCurrency] ?? 5).toFixed(2);
-  const expressMaxLimit = (500000.0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const expressMinFiatNum = expressDeskBounds ? expressDeskBounds.minFiat : expressCorridorMinMap[expressCurrency] ?? 5;
+  const expressMaxFiatNum = expressDeskBounds ? expressDeskBounds.maxFiat : 500000;
+  const expressMinUsdtNum = expressDeskBounds ? expressDeskBounds.minUsdt : expressRate > 0 ? Number((expressMinFiatNum / expressRate).toFixed(2)) : 0;
+  const expressMaxUsdtNum = expressDeskBounds ? expressDeskBounds.effectiveMaxUsdt : 1000;
+  const expressMinLimit = expressMinFiatNum.toFixed(2);
+  const expressMaxLimit = expressMaxFiatNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const expressDecimals = expressCrypto === 'USDT' || expressCrypto === 'USDC' ? 2 : 6;
   const expressCryptoCalculated =
     expressInputMode === 'CRYPTO'
@@ -1431,14 +1488,14 @@ function P2PPageContent() {
       fetchMerchantStatus();
       fetchWalletBalances();
       fetchOrders();
-      fetchMyOffers();
+      fetchMyOffers(selectedCountry.currency);
     } else {
       setMerchantStatus(null);
       setWalletBalances({});
       setOrdersList([]);
       setMyOffers([]);
     }
-  }, [user]);
+  }, [user, selectedCountry.currency]);
 
   const handleApplyMerchant = async () => {
     if (!user || !hasStoredToken()) {
@@ -1545,14 +1602,22 @@ function P2PPageContent() {
     }
   };
 
-  // Load Offers & My Ads
-  const fetchMyOffers = async () => {
+  // Load Offers & My Ads (strictly scoped to active selected corridor currency)
+  const fetchMyOffers = async (fiatOverride?: string) => {
     if (!user) return;
     setLoadingMyOffers(true);
     try {
-      const res = await api.get('/p2p/my-offers');
+      const targetFiat = (typeof fiatOverride === 'string' && fiatOverride.trim() ? fiatOverride : selectedCountry?.currency || 'INR').toUpperCase();
+      const res = await api.get(`/p2p/my-offers?fiatCurrency=${encodeURIComponent(targetFiat)}`);
       if (res.data?.success) {
-        setMyOffers(res.data.data || []);
+        const list = Array.isArray(res.data.data) ? res.data.data : [];
+        setMyOffers(
+          list.filter(
+            (ad: any) =>
+              String(ad.fiatCurrency || '').toUpperCase() === targetFiat &&
+              ad.corridorEnabled !== false
+          )
+        );
       }
     } catch (e) {
       console.warn('Failed to fetch my P2P offers', e);
@@ -1769,6 +1834,9 @@ function P2PPageContent() {
   };
 
   const filteredMyOffers = myOffers.filter((ad) => {
+    const selectedFiat = String(selectedCountry?.currency || '').toUpperCase();
+    if (selectedFiat && String(ad.fiatCurrency || '').toUpperCase() !== selectedFiat) return false;
+    if (ad.corridorEnabled === false) return false;
     if (!adSearch.trim()) return true;
     const q = adSearch.trim().toLowerCase();
     const hay = `${ad.offerCode || ''} ${ad.side || ''} ${ad.cryptoCurrency || ''} ${ad.fiatCurrency || ''} ${ad.price || ''} ${ad.status || ''} ${(ad.paymentMethods || []).join(' ')}`.toLowerCase();
@@ -1952,6 +2020,26 @@ function P2PPageContent() {
     const cryptoAmtNum = parseFloat(tradeCryptoAmount);
     if (!cryptoAmtNum || cryptoAmtNum <= 0) {
       setTradeError(`Please enter a valid ${selectedOfferForTrade.cryptoCurrency} trade amount greater than 0.`);
+      return;
+    }
+
+    const bounds = getOfferBounds(selectedOfferForTrade);
+    if (bounds.minUsdt > 0 && cryptoAmtNum + 0.0001 < bounds.minUsdt) {
+      setTradeError(
+        `Minimum order is ${bounds.minUsdt.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${selectedOfferForTrade.cryptoCurrency} (${bounds.minFiat.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${selectedOfferForTrade.fiatCurrency}).`
+      );
+      return;
+    }
+    if (cryptoAmtNum - 0.0001 > bounds.availUsdt) {
+      setTradeError(
+        `Requested amount (${cryptoAmtNum.toFixed(2)} ${selectedOfferForTrade.cryptoCurrency}) exceeds available liquidity (${bounds.availUsdt.toFixed(2)} ${selectedOfferForTrade.cryptoCurrency}).`
+      );
+      return;
+    }
+    if (bounds.effectiveMaxUsdt > 0 && cryptoAmtNum - 0.0001 > bounds.effectiveMaxUsdt) {
+      setTradeError(
+        `Maximum order allowed is ${bounds.effectiveMaxUsdt.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${selectedOfferForTrade.cryptoCurrency} (${bounds.maxFiat.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${selectedOfferForTrade.fiatCurrency}).`
+      );
       return;
     }
 
@@ -3041,7 +3129,10 @@ function P2PPageContent() {
                 <span>1 {expressCrypto} ≈ {expressRate.toLocaleString()} {expressCurrency}</span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono">
-                <span>Limit: {expressMinLimit} - {expressMaxLimit} {expressCurrency}</span>
+                <span>
+                  Limit: {expressMinLimit} - {expressMaxLimit} {expressCurrency}
+                  {expressDeskBounds ? ` (${expressMinUsdtNum}–${expressMaxUsdtNum} ${expressCrypto})` : ''}
+                </span>
                 {user && (
                   <Link href="/dashboard?tab=swap" className="text-emerald-400 hover:underline font-sans text-[10px] font-bold">
                     Extend Limit via Swap →
@@ -3085,18 +3176,19 @@ function P2PPageContent() {
               onClick={() => {
                 if (expressSide === 'SELL') {
                   const avail = walletBalances[expressCrypto] ?? 0;
+                  const cappedCrypto = expressDeskBounds ? Math.min(avail, expressMaxUsdtNum) : avail;
                   if (expressInputMode === 'CRYPTO') {
-                    setExpressAmount(avail > 0 ? avail.toFixed(2) : '0');
+                    setExpressAmount(cappedCrypto > 0 ? cappedCrypto.toFixed(2) : '0');
                   } else {
-                    const fiatMax = avail * expressRate;
-                    const finalAmt = Math.min(fiatMax, Number(expressMaxLimit) || fiatMax);
+                    const fiatMax = cappedCrypto * expressRate;
+                    const finalAmt = Math.min(fiatMax, expressMaxFiatNum || fiatMax);
                     setExpressAmount(finalAmt > 0 ? Math.floor(finalAmt).toString() : '0');
                   }
                 } else {
                   if (expressInputMode === 'CRYPTO') {
-                    setExpressAmount('1000');
+                    setExpressAmount(String(expressMaxUsdtNum || 1000));
                   } else {
-                    setExpressAmount(String(expressMaxLimit));
+                    setExpressAmount(String(Math.floor(expressMaxFiatNum)));
                   }
                 }
               }}
@@ -3348,7 +3440,21 @@ function P2PPageContent() {
                   type="text"
                   value={marketLocationFilter}
                   onChange={(e) => setMarketLocationFilter(e.target.value)}
-                  placeholder="e.g. Colombo, Dubai, Tbilisi"
+                  placeholder={
+                    selectedCountry.currency === 'INR'
+                      ? 'e.g. Mumbai, Delhi, Bengaluru'
+                      : selectedCountry.currency === 'AED'
+                      ? 'e.g. Dubai, Abu Dhabi'
+                      : selectedCountry.currency === 'LKR'
+                      ? 'e.g. Colombo, Kandy'
+                      : selectedCountry.currency === 'GEL'
+                      ? 'e.g. Tbilisi, Batumi'
+                      : selectedCountry.currency === 'GBP'
+                      ? 'e.g. London, Manchester'
+                      : selectedCountry.currency === 'EUR'
+                      ? 'e.g. Frankfurt, Paris, Berlin'
+                      : 'e.g. New York, Miami'
+                  }
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none"
                 />
               </div>
@@ -3400,8 +3506,15 @@ function P2PPageContent() {
             </div>
           </div>
 
-          {/* Quick Rate Modifier & Live Seller Ad Banner (When user has active listings) */}
-          {user && myOffers.filter((o) => o.status === 'OPEN' || o.status === 'PAUSED').length > 0 && (
+          {/* Quick Rate Modifier & Live Seller Ad Banner (Filtered strictly to active selected corridor) */}
+          {user &&
+            isSelectedCountryP2PAvailable &&
+            myOffers.filter(
+              (o) =>
+                (o.status === 'OPEN' || o.status === 'PAUSED') &&
+                o.corridorEnabled !== false &&
+                String(o.fiatCurrency || '').toUpperCase() === String(selectedCountry.currency || '').toUpperCase()
+            ).length > 0 && (
             <div className="p-4 sm:p-5 rounded-3xl bg-slate-900 border-2 border-emerald-500/50 shadow-xl space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
                 <div className="flex items-center gap-2.5">
@@ -3410,11 +3523,11 @@ function P2PPageContent() {
                   </div>
                   <div>
                     <h4 className="text-xs font-black uppercase text-emerald-400 tracking-wider flex items-center gap-1.5">
-                      <span>Your Live P2P Ad &amp; Selling Rate Modifier</span>
+                      <span>Your Live {selectedCountry.currency} P2P Ad &amp; Selling Rate Modifier</span>
                       <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">LIVE ON MARKET</span>
                     </h4>
                     <p className="text-[11px] text-slate-400">
-                      Easily edit your selling price/rate directly below. Your updated price appears on the marketplace immediately.
+                      Showing your active {selectedCountry.currency} corridor ads. Your updated price appears on the marketplace immediately.
                     </p>
                   </div>
                 </div>
@@ -3429,7 +3542,14 @@ function P2PPageContent() {
               </div>
 
               <div className="space-y-2.5">
-                {myOffers.filter((o) => o.status === 'OPEN' || o.status === 'PAUSED').map((myAd) => (
+                {myOffers
+                  .filter(
+                    (o) =>
+                      (o.status === 'OPEN' || o.status === 'PAUSED') &&
+                      o.corridorEnabled !== false &&
+                      String(o.fiatCurrency || '').toUpperCase() === String(selectedCountry.currency || '').toUpperCase()
+                  )
+                  .map((myAd) => (
                   <div
                     key={myAd.id}
                     className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800/80 flex flex-col md:flex-row md:items-center justify-between gap-3"
@@ -3736,17 +3856,37 @@ function P2PPageContent() {
                       </div>
                     </div>
 
-                    {/* Column 3: Available & Limits */}
-                    <div className="min-w-[180px] space-y-0.5 text-xs">
-                      <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                        <span className="text-slate-400">Available:</span>
-                        <span className="font-mono font-bold">{offer.availableAmount} {offer.cryptoCurrency}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-slate-500 text-[11px]">
-                        <span>Limit:</span>
-                        <span className="font-mono">{offer.minLimit} - {offer.maxLimit} {offer.fiatCurrency}</span>
-                      </div>
-                    </div>
+                    {/* Column 3: Available & Limits (USDT + Fiat) */}
+                    {(() => {
+                      const b = getOfferBounds(offer);
+                      return (
+                        <div className="min-w-[200px] space-y-0.5 text-xs">
+                          <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                            <span className="text-slate-400">Available:</span>
+                            <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                              {offer.availableAmount} {offer.cryptoCurrency}
+                            </span>
+                          </div>
+                          {b.minUsdt > 0 && b.effectiveMaxUsdt > 0 && (
+                            <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 text-[11px]">
+                              <span className="text-slate-400">Range:</span>
+                              <span className="font-mono font-semibold">
+                                {b.minUsdt.toLocaleString('en-US', { maximumFractionDigits: 2 })} –{' '}
+                                {b.effectiveMaxUsdt.toLocaleString('en-US', { maximumFractionDigits: 2 })}{' '}
+                                {offer.cryptoCurrency}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-1.5 text-slate-500 text-[11px]">
+                            <span>Fiat:</span>
+                            <span className="font-mono">
+                              {Number(offer.minLimit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} –{' '}
+                              {Number(offer.maxLimit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {offer.fiatCurrency}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Column 4: Payment Methods */}
                     <div className="flex flex-wrap items-center gap-1.5 min-w-[180px]">
@@ -5135,10 +5275,10 @@ function P2PPageContent() {
               <div>
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
                   <Sliders className="w-4 h-4 text-emerald-500" />
-                  <span>My Active P2P Ads — Live Rate &amp; Payment Method Manager</span>
+                  <span>My Active {selectedCountry.currency} P2P Ads — Live Rate &amp; Payment Method Manager</span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Update your exchange rates, toggle Google Pay / Apple Pay / Bank Transfer rails, or pause listings in real time as market rates move.
+                  Showing only your active <strong>{selectedCountry.name} ({selectedCountry.currency})</strong> corridor listings. Update rates, payment rails, or pause listings in real time.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -5156,7 +5296,7 @@ function P2PPageContent() {
                 )}
                 <button
                   type="button"
-                  onClick={fetchMyOffers}
+                  onClick={() => fetchMyOffers()}
                   className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingMyOffers ? 'animate-spin' : ''}`} />
@@ -5425,12 +5565,35 @@ function P2PPageContent() {
                   {selectedOfferForTrade.price} {selectedOfferForTrade.fiatCurrency}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">Available / Limits:</span>
-                <span className="font-mono">
-                  {selectedOfferForTrade.availableAmount} {selectedOfferForTrade.cryptoCurrency} ({selectedOfferForTrade.minLimit}–{selectedOfferForTrade.maxLimit} {selectedOfferForTrade.fiatCurrency})
-                </span>
-              </div>
+              {(() => {
+                const mb = getOfferBounds(selectedOfferForTrade);
+                return (
+                  <>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Available Liquidity:</span>
+                      <span className="font-mono font-bold text-emerald-400">
+                        {selectedOfferForTrade.availableAmount} {selectedOfferForTrade.cryptoCurrency}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Order Range ({selectedOfferForTrade.cryptoCurrency}):</span>
+                      <span className="font-mono font-bold text-white">
+                        {mb.minUsdt.toLocaleString('en-US', { maximumFractionDigits: 2 })} –{' '}
+                        {mb.effectiveMaxUsdt.toLocaleString('en-US', { maximumFractionDigits: 2 })}{' '}
+                        {selectedOfferForTrade.cryptoCurrency}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Order Range ({selectedOfferForTrade.fiatCurrency}):</span>
+                      <span className="font-mono text-slate-300">
+                        {Number(selectedOfferForTrade.minLimit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} –{' '}
+                        {Number(selectedOfferForTrade.maxLimit).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+                        {selectedOfferForTrade.fiatCurrency}
+                      </span>
+                    </div>
+                  </>
+                );
+              })()}
               {selectedOfferForTrade.paymentTerms && (
                 <div className="pt-1.5 border-t border-slate-800 text-[11px] text-slate-400">
                   <span className="font-bold text-slate-300">Terms: </span>
@@ -5501,11 +5664,13 @@ function P2PPageContent() {
                   <button
                     type="button"
                     onClick={() => {
+                      const mb = getOfferBounds(selectedOfferForTrade);
+                      const offerCap = mb.effectiveMaxUsdt > 0 ? mb.effectiveMaxUsdt : mb.availUsdt;
                       const targetMax = marketSide === 'SELL'
-                        ? Math.min(walletBalances[selectedOfferForTrade.cryptoCurrency] ?? 0, parseFloat(selectedOfferForTrade.availableAmount || '0'))
-                        : parseFloat(selectedOfferForTrade.availableAmount || '0');
+                        ? Math.min(walletBalances[selectedOfferForTrade.cryptoCurrency] ?? 0, offerCap)
+                        : offerCap;
                       if (targetMax > 0) {
-                        setTradeCryptoAmount(targetMax.toString());
+                        setTradeCryptoAmount(Number(targetMax.toFixed(4)).toString());
                       }
                     }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white text-[11px] font-mono font-bold border border-emerald-500/30 transition-colors cursor-pointer"
@@ -5522,11 +5687,14 @@ function P2PPageContent() {
                       key={pct}
                       type="button"
                       onClick={() => {
+                        const mb = getOfferBounds(selectedOfferForTrade);
+                        const offerCap = mb.effectiveMaxUsdt > 0 ? mb.effectiveMaxUsdt : mb.availUsdt;
                         const targetMax = marketSide === 'SELL'
-                          ? Math.min(walletBalances[selectedOfferForTrade.cryptoCurrency] ?? 0, parseFloat(selectedOfferForTrade.availableAmount || '0'))
-                          : parseFloat(selectedOfferForTrade.availableAmount || '0');
+                          ? Math.min(walletBalances[selectedOfferForTrade.cryptoCurrency] ?? 0, offerCap)
+                          : offerCap;
                         if (targetMax > 0) {
-                          setTradeCryptoAmount((targetMax * pct).toFixed(selectedOfferForTrade.cryptoCurrency === 'BTC' || selectedOfferForTrade.cryptoCurrency === 'ETH' ? 4 : 2));
+                          const computed = Math.max(mb.minUsdt > 0 && targetMax >= mb.minUsdt ? mb.minUsdt : 0, targetMax * pct);
+                          setTradeCryptoAmount(computed.toFixed(selectedOfferForTrade.cryptoCurrency === 'BTC' || selectedOfferForTrade.cryptoCurrency === 'ETH' ? 4 : 2));
                         }
                       }}
                       className="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-[10px] font-mono font-bold text-slate-300 hover:text-white border border-slate-800 transition-colors cursor-pointer"
@@ -5537,18 +5705,42 @@ function P2PPageContent() {
                   <button
                     type="button"
                     onClick={() => {
+                      const mb = getOfferBounds(selectedOfferForTrade);
+                      const offerCap = mb.effectiveMaxUsdt > 0 ? mb.effectiveMaxUsdt : mb.availUsdt;
                       const targetMax = marketSide === 'SELL'
-                        ? Math.min(walletBalances[selectedOfferForTrade.cryptoCurrency] ?? 0, parseFloat(selectedOfferForTrade.availableAmount || '0'))
-                        : parseFloat(selectedOfferForTrade.availableAmount || '0');
+                        ? Math.min(walletBalances[selectedOfferForTrade.cryptoCurrency] ?? 0, offerCap)
+                        : offerCap;
                       if (targetMax > 0) {
-                        setTradeCryptoAmount(targetMax.toString());
+                        setTradeCryptoAmount(Number(targetMax.toFixed(4)).toString());
                       }
                     }}
                     className="ml-auto px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-mono font-bold text-slate-300 hover:text-white border border-slate-700 transition-colors cursor-pointer"
                   >
-                    100% {marketSide === 'SELL' ? 'Available' : 'Offer'}
+                    100% Max Allowed
                   </button>
                 </div>
+
+                {/* Live Inline Limit & Liquidity Guard */}
+                {(() => {
+                  const entered = parseFloat(tradeCryptoAmount || '0');
+                  if (!entered || entered <= 0) return null;
+                  const mb = getOfferBounds(selectedOfferForTrade);
+                  let limitWarning: string | null = null;
+                  if (mb.minUsdt > 0 && entered + 0.0001 < mb.minUsdt) {
+                    limitWarning = `Amount is below minimum order limit of ${mb.minUsdt.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${selectedOfferForTrade.cryptoCurrency} (${mb.minFiat.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${selectedOfferForTrade.fiatCurrency}).`;
+                  } else if (entered - 0.0001 > mb.availUsdt) {
+                    limitWarning = `Amount exceeds available liquidity (${mb.availUsdt.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${selectedOfferForTrade.cryptoCurrency} available).`;
+                  } else if (mb.effectiveMaxUsdt > 0 && entered - 0.0001 > mb.effectiveMaxUsdt) {
+                    limitWarning = `Amount exceeds maximum allowed order limit (${mb.effectiveMaxUsdt.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${selectedOfferForTrade.cryptoCurrency}).`;
+                  }
+                  if (!limitWarning) return null;
+                  return (
+                    <div className="mt-2.5 p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[11px] font-bold flex items-center gap-2">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{limitWarning}</span>
+                    </div>
+                  );
+                })()}
 
                 {marketSide === 'SELL' &&
                   user &&
@@ -5637,7 +5829,19 @@ function P2PPageContent() {
                 </button>
                 <button
                   type="submit"
-                  disabled={tradeCreating}
+                  disabled={
+                    tradeCreating ||
+                    (() => {
+                      const entered = parseFloat(tradeCryptoAmount || '0');
+                      if (!entered || entered <= 0) return false;
+                      const mb = getOfferBounds(selectedOfferForTrade);
+                      return (
+                        (mb.minUsdt > 0 && entered + 0.0001 < mb.minUsdt) ||
+                        entered - 0.0001 > mb.availUsdt ||
+                        (mb.effectiveMaxUsdt > 0 && entered - 0.0001 > mb.effectiveMaxUsdt)
+                      );
+                    })()
+                  }
                   className="flex-1 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs shadow-lg transition-all cursor-pointer disabled:opacity-50"
                 >
                   {tradeCreating ? 'Locking Escrow & Starting Trade...' : 'Confirm & Open Escrow Trade'}

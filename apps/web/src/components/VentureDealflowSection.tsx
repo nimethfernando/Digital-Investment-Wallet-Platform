@@ -132,6 +132,7 @@ export default function VentureDealflowSection() {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(12);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [intentFilter, setIntentFilter] = useState<string>('ALL'); // ALL, OFFERING_CAPITAL, SEEKING_CAPITAL
   const [dealTypeFilter, setDealTypeFilter] = useState<string>('ALL'); // ALL, EQUITY_INVESTMENT, DEBT_LOAN, HYBRID_OTHER
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
@@ -202,6 +203,7 @@ export default function VentureDealflowSection() {
   // Load Opportunities (Server-Side Filtered & Paginated)
   const loadOpportunities = async (overridePage?: number) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const targetPage = overridePage ?? currentPage;
       const res = await api.get('/investments/dealflow/opportunities', {
@@ -222,7 +224,7 @@ export default function VentureDealflowSection() {
         setHasViewerProfiles(Boolean(res.data?.hasViewerProfiles));
       }
     } catch (e) {
-      // ignore
+      setLoadError(extractErrorMessage(e, 'Unable to load dealflow opportunities right now. Please retry.'));
     } finally {
       setLoading(false);
     }
@@ -250,7 +252,7 @@ export default function VentureDealflowSection() {
 
   useEffect(() => {
     loadOpportunities();
-  }, [intentFilter, dealTypeFilter, selectedCategories, sortBy, matchMyProfile, debouncedSearch, currentPage, pageSize]);
+  }, [intentFilter, dealTypeFilter, selectedCategories, sortBy, matchMyProfile, debouncedSearch, currentPage, pageSize, user?.id]);
 
   useEffect(() => {
     if (user) {
@@ -677,6 +679,19 @@ export default function VentureDealflowSection() {
         <div className="py-16 text-center text-xs text-slate-500 font-semibold space-y-2">
           <div className="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto" />
           <p>Loading dealflow directory...</p>
+        </div>
+      ) : loadError ? (
+        <div className="p-12 text-center rounded-3xl bg-white dark:bg-slate-900 border border-rose-500/30 space-y-3">
+          <AlertCircle className="w-10 h-10 text-rose-500 mx-auto" />
+          <h4 className="font-bold text-base text-slate-900 dark:text-white">Unable to Load Dealflow Directory</h4>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => loadOpportunities()}
+            className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs cursor-pointer shadow-md"
+          >
+            Retry
+          </button>
         </div>
       ) : opportunities.length === 0 ? (
         <div className="p-12 text-center rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">

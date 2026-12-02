@@ -19,11 +19,11 @@ router.get('/feature-flags', auth_1.optionalAuthenticateToken, async (req, res) 
 });
 router.get('/variables', auth_1.authenticateToken, cms_controller_1.getPlatformVariables);
 router.get('/sections/:page', auth_1.optionalAuthenticateToken, cms_controller_1.getPageSections);
-router.get('/blogs', auth_1.authenticateToken, cms_controller_1.getBlogPosts);
+router.get('/blogs', auth_1.optionalAuthenticateToken, cms_controller_1.getBlogPosts);
 router.get('/blogs/cron-sync', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.syncAllTrackedBlogs);
-router.get('/blogs/:slug', auth_1.authenticateToken, cms_controller_1.getBlogPost);
-router.get('/media/banner/:slug', auth_1.authenticateToken, cms_controller_1.getBlogBannerMedia);
-router.get('/media/meme/:slug', auth_1.authenticateToken, cms_controller_1.getBlogMemeMedia);
+router.get('/blogs/:slug', auth_1.optionalAuthenticateToken, cms_controller_1.getBlogPost);
+router.get('/media/banner/:slug', cms_controller_1.getBlogBannerMedia);
+router.get('/media/meme/:slug', cms_controller_1.getBlogMemeMedia);
 router.post('/inquiry', auth_1.optionalAuthenticateToken, cms_controller_1.submitInquiry);
 router.post('/newsletter', cms_controller_1.subscribeNewsletter);
 router.get('/my-tickets', auth_1.authenticateToken, cms_controller_1.getMyInquiries);

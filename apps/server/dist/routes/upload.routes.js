@@ -117,7 +117,7 @@ router.post('/venture-asset', auth_1.authenticateToken, (0, auth_1.requireRole)(
     try {
         if (!req.file)
             return res.status(400).json({ success: false, message: 'No asset file uploaded' });
-        const url = (0, storage_service_1.getUploadPath)('documents', req.file.filename);
+        const url = (0, storage_service_1.getUploadPath)('venture-assets', req.file.filename);
         await (0, storage_service_1.persistUploadedAsset)({
             urlPath: url,
             filePath: req.file.path,

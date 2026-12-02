@@ -4,7 +4,13 @@ import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, resolveMediaUrl } from '../../lib/api';
-import { BLOG_POSTS_DATA, BlogPostItem, formatBlogDate, mapApiBlogToPostItem } from '../../lib/blog-data';
+import {
+  BLOG_POSTS_DATA,
+  BlogPostItem,
+  formatBlogDate,
+  handleBlogCoverImageError,
+  mapApiBlogToPostItem,
+} from '../../lib/blog-data';
 import {
   ArrowRight,
   Clock,
@@ -99,6 +105,7 @@ export default function BlogListingPage() {
               <img
                 src={featuredPost.coverImage}
                 alt={featuredPost.title}
+                onError={(e) => handleBlogCoverImageError(e.currentTarget, featuredPost.slug, resolveMediaUrl)}
                 className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
               />
               <div className="absolute top-4 left-4">
@@ -229,6 +236,7 @@ export default function BlogListingPage() {
                   <img
                     src={post.coverImage}
                     alt={post.title}
+                    onError={(e) => handleBlogCoverImageError(e.currentTarget, post.slug, resolveMediaUrl)}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     loading="lazy"
                   />

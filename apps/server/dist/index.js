@@ -79,6 +79,7 @@ catch (err) {
 }
 app.use(['/uploads', '/api/v1/uploads', '/api/uploads'], async (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', '*');
     if (req.method === 'OPTIONS')
@@ -88,8 +89,35 @@ app.use(['/uploads', '/api/v1/uploads', '/api/uploads'], async (req, res, next) 
         if (safeRelPath.includes('..')) {
             return res.status(400).json({ success: false, message: 'Invalid upload path' });
         }
-        const isPublicBrandAsset = safeRelPath.startsWith('/branding/') || safeRelPath.startsWith('/brochures/');
+        let isPublicBrandAsset = safeRelPath.startsWith('/branding/') ||
+            safeRelPath.startsWith('/brochures/') ||
+            safeRelPath.startsWith('/ai-covers/') ||
+            safeRelPath.startsWith('/venture-assets/');
         const isUpiQrAsset = safeRelPath.startsWith('/upi-qr/');
+        // Backward-compat: legacy startup logos/covers or blog cover images uploaded to /uploads/documents/
+        // are non-sensitive public marketplace media; verify explicit DB reference so private KYC/receipts stay locked.
+        if (!isPublicBrandAsset && !isUpiQrAsset && safeRelPath.startsWith('/documents/') && !safeRelPath.includes('/kyc')) {
+            const legacyUrlPath = `/uploads${safeRelPath}`;
+            const [publicStartupAsset, publicBlogAsset] = await Promise.all([
+                prisma_1.prisma.startupListing
+                    .findFirst({
+                    where: {
+                        OR: [{ logoUrl: legacyUrlPath }, { coverImageUrl: legacyUrlPath }],
+                    },
+                    select: { id: true },
+                })
+                    .catch(() => null),
+                prisma_1.prisma.blogPost
+                    .findFirst({
+                    where: { coverImage: legacyUrlPath },
+                    select: { id: true },
+                })
+                    .catch(() => null),
+            ]);
+            if (publicStartupAsset || publicBlogAsset) {
+                isPublicBrandAsset = true;
+            }
+        }
         // Sensitive documents & payment proofs require authenticated Admin/Staff or authorized token
         if (!isPublicBrandAsset) {
             res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, private');

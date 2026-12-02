@@ -5,7 +5,14 @@ import Link from 'next/link';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { api, extractErrorMessage, resolveMediaUrl } from '../lib/api';
-import { BLOG_POSTS_DATA, BlogPostItem, formatBlogDate, mapApiBlogToPostItem, buildPlatformVariablesFromSettings } from '../lib/blog-data';
+import {
+  BLOG_POSTS_DATA,
+  BlogPostItem,
+  formatBlogDate,
+  handleBlogCoverImageError,
+  mapApiBlogToPostItem,
+  buildPlatformVariablesFromSettings,
+} from '../lib/blog-data';
 import { PersonaIndustryCarousel } from '../components/PersonaIndustryCarousel';
 import {
   TrendingUp,
@@ -1541,6 +1548,7 @@ export default function HomePage() {
                   <img
                     src={post.coverImage}
                     alt={post.title}
+                    onError={(e) => handleBlogCoverImageError(e.currentTarget, post.slug, resolveMediaUrl)}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     loading="lazy"
                   />

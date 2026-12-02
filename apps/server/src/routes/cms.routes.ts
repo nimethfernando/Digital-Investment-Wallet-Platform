@@ -46,11 +46,11 @@ router.get('/feature-flags', optionalAuthenticateToken, async (req, res) => {
 });
 router.get('/variables', authenticateToken, getPlatformVariables);
 router.get('/sections/:page', optionalAuthenticateToken, getPageSections);
-router.get('/blogs', authenticateToken, getBlogPosts);
+router.get('/blogs', optionalAuthenticateToken, getBlogPosts);
 router.get('/blogs/cron-sync', authenticateToken, requireAdmin, syncAllTrackedBlogs);
-router.get('/blogs/:slug', authenticateToken, getBlogPost);
-router.get('/media/banner/:slug', authenticateToken, getBlogBannerMedia);
-router.get('/media/meme/:slug', authenticateToken, getBlogMemeMedia);
+router.get('/blogs/:slug', optionalAuthenticateToken, getBlogPost);
+router.get('/media/banner/:slug', getBlogBannerMedia);
+router.get('/media/meme/:slug', getBlogMemeMedia);
 router.post('/inquiry', optionalAuthenticateToken, submitInquiry);
 router.post('/newsletter', subscribeNewsletter);
 router.get('/my-tickets', authenticateToken, getMyInquiries);
