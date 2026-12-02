@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import crypto from 'crypto';
 import { config } from '../../config';
 import { prisma } from '../../lib/prisma';
 
@@ -167,6 +168,9 @@ export class SmtpNotificationProvider implements NotificationProvider {
     if (keys.brevoApiKey) httpsProviders.push('Brevo API (HTTPS:443)');
     if (keys.sendgridApiKey) httpsProviders.push('SendGrid API (HTTPS:443)');
     if (keys.webhookUrl) httpsProviders.push('Custom Email Webhook / Apps Script (HTTPS:443)');
+    if (config.email.mailRelayUrl && config.email.mailRelaySecret) {
+      httpsProviders.push(`Avora Self-Hosted Relay (${config.email.mailRelayUrl})`);
+    }
 
     let smtpOk = false;
     let smtpErr: string | undefined;
@@ -366,6 +370,54 @@ export class SmtpNotificationProvider implements NotificationProvider {
     }
   }
 
+  private async trySendViaAvoraRelay(
+    fromRaw: string,
+    options: EmailOptions
+  ): Promise<EmailDeliveryResult> {
+    const relayUrl = config.email.mailRelayUrl;
+    const relaySecret = config.email.mailRelaySecret;
+    if (!relayUrl || !relaySecret) {
+      return { delivered: false, provider: 'Avora-Self-Relay', error: 'Relay URL or secret not configured' };
+    }
+    try {
+      const rawBody = JSON.stringify({
+        from: fromRaw,
+        to: options.to,
+        subject: options.subject,
+        html: options.html,
+        text: options.text || undefined,
+      });
+      const ts = String(Date.now());
+      const sig = crypto
+        .createHmac('sha256', relaySecret)
+        .update(`${ts}.${rawBody}`)
+        .digest('hex');
+
+      const res = await fetch(relayUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Avora-Mail-Ts': ts,
+          'X-Avora-Mail-Sig': sig,
+        },
+        body: rawBody,
+        signal: AbortSignal.timeout(15000),
+      });
+
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        return {
+          delivered: false,
+          provider: 'Avora-Self-Relay',
+          error: `HTTP ${res.status}: ${body.slice(0, 220)}`,
+        };
+      }
+      return { delivered: true, provider: 'Avora-Self-Relay (Gmail SMTPS:465)' };
+    } catch (err: any) {
+      return { delivered: false, provider: 'Avora-Self-Relay', error: err?.message || String(err) };
+    }
+  }
+
   private async trySendViaSmtp(fromAddress: string, options: EmailOptions): Promise<EmailDeliveryResult> {
     if (!this.transporter) {
       return { delivered: false, provider: 'SMTP', error: 'SMTP credentials (EMAIL_USER/EMAIL_PASS) not configured' };
@@ -437,10 +489,26 @@ export class SmtpNotificationProvider implements NotificationProvider {
       errors.push(`Webhook: ${r.error}`);
     }
 
-    // 2. Fallback to SMTP (Port 587 -> Port 465 SSL)
+    const isRenderHost = Boolean(process.env.RENDER === 'true' || process.env.RENDER_SERVICE_ID);
+
+    // 2. On Render (where Free Tier blocks outbound SMTP 465/587), use our own signed Vercel Gmail SMTPS relay FIRST
+    if (isRenderHost && config.email.mailRelayUrl && config.email.mailRelaySecret && (!options.attachments || options.attachments.length === 0)) {
+      const relayRes = await this.trySendViaAvoraRelay(fromAddress, options);
+      if (relayRes.delivered) return relayRes;
+      errors.push(`AvoraRelay: ${relayRes.error}`);
+    }
+
+    // 3. Direct SMTP (Port 587 -> Port 465 SSL — primary on localhost/VPS/Paid Render)
     const smtpRes = await this.trySendViaSmtp(fromAddress, options);
     if (smtpRes.delivered) return smtpRes;
     errors.push(`SMTP: ${smtpRes.error}`);
+
+    // 4. Fallback to our own signed Vercel Gmail SMTPS relay if direct SMTP failed on non-Render hosts
+    if (!isRenderHost && config.email.mailRelayUrl && config.email.mailRelaySecret && (!options.attachments || options.attachments.length === 0)) {
+      const relayRes = await this.trySendViaAvoraRelay(fromAddress, options);
+      if (relayRes.delivered) return relayRes;
+      errors.push(`AvoraRelay: ${relayRes.error}`);
+    }
 
     const combinedErr = errors.join(' || ');
     console.warn(`[NotificationProvider] Email delivery failed to ${options.to}: ${combinedErr}`);

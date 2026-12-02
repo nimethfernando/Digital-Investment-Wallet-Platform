@@ -28,6 +28,9 @@ exports.config = {
         sendgridApiKey: (process.env.SENDGRID_API_KEY || '').trim(),
         webhookUrl: (process.env.EMAIL_WEBHOOK_URL || '').trim(),
         webhookSecret: (process.env.EMAIL_WEBHOOK_SECRET || '').trim(),
+        mailRelayUrl: (process.env.EMAIL_RELAY_URL ||
+            `${(process.env.CLIENT_URL || 'https://www.avorabank.com').replace(/\/+$/, '')}/mail-dispatch`).trim(),
+        mailRelaySecret: (process.env.EMAIL_RELAY_SECRET || process.env.EMAIL_PASS || '').trim(),
     },
     uploadDir: process.env.UPLOAD_DIR || './uploads',
 };

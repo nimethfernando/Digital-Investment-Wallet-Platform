@@ -5,6 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.notificationService = exports.SmtpNotificationProvider = void 0;
 const nodemailer_1 = __importDefault(require("nodemailer"));
+const crypto_1 = __importDefault(require("crypto"));
 const config_1 = require("../../config");
 const prisma_1 = require("../../lib/prisma");
 const REQUIRED_ADMIN_EMAIL = 'avorabank@gmail.com';
@@ -136,6 +137,9 @@ class SmtpNotificationProvider {
             httpsProviders.push('SendGrid API (HTTPS:443)');
         if (keys.webhookUrl)
             httpsProviders.push('Custom Email Webhook / Apps Script (HTTPS:443)');
+        if (config_1.config.email.mailRelayUrl && config_1.config.email.mailRelaySecret) {
+            httpsProviders.push(`Avora Self-Hosted Relay (${config_1.config.email.mailRelayUrl})`);
+        }
         let smtpOk = false;
         let smtpErr;
         if (this.transporter) {
@@ -311,6 +315,49 @@ class SmtpNotificationProvider {
             return { delivered: false, provider: 'HTTPS-Webhook', error: err?.message || String(err) };
         }
     }
+    async trySendViaAvoraRelay(fromRaw, options) {
+        const relayUrl = config_1.config.email.mailRelayUrl;
+        const relaySecret = config_1.config.email.mailRelaySecret;
+        if (!relayUrl || !relaySecret) {
+            return { delivered: false, provider: 'Avora-Self-Relay', error: 'Relay URL or secret not configured' };
+        }
+        try {
+            const rawBody = JSON.stringify({
+                from: fromRaw,
+                to: options.to,
+                subject: options.subject,
+                html: options.html,
+                text: options.text || undefined,
+            });
+            const ts = String(Date.now());
+            const sig = crypto_1.default
+                .createHmac('sha256', relaySecret)
+                .update(`${ts}.${rawBody}`)
+                .digest('hex');
+            const res = await fetch(relayUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Avora-Mail-Ts': ts,
+                    'X-Avora-Mail-Sig': sig,
+                },
+                body: rawBody,
+                signal: AbortSignal.timeout(15000),
+            });
+            if (!res.ok) {
+                const body = await res.text().catch(() => '');
+                return {
+                    delivered: false,
+                    provider: 'Avora-Self-Relay',
+                    error: `HTTP ${res.status}: ${body.slice(0, 220)}`,
+                };
+            }
+            return { delivered: true, provider: 'Avora-Self-Relay (Gmail SMTPS:465)' };
+        }
+        catch (err) {
+            return { delivered: false, provider: 'Avora-Self-Relay', error: err?.message || String(err) };
+        }
+    }
     async trySendViaSmtp(fromAddress, options) {
         if (!this.transporter) {
             return { delivered: false, provider: 'SMTP', error: 'SMTP credentials (EMAIL_USER/EMAIL_PASS) not configured' };
@@ -377,11 +424,26 @@ class SmtpNotificationProvider {
                 return r;
             errors.push(`Webhook: ${r.error}`);
         }
-        // 2. Fallback to SMTP (Port 587 -> Port 465 SSL)
+        const isRenderHost = Boolean(process.env.RENDER === 'true' || process.env.RENDER_SERVICE_ID);
+        // 2. On Render (where Free Tier blocks outbound SMTP 465/587), use our own signed Vercel Gmail SMTPS relay FIRST
+        if (isRenderHost && config_1.config.email.mailRelayUrl && config_1.config.email.mailRelaySecret && (!options.attachments || options.attachments.length === 0)) {
+            const relayRes = await this.trySendViaAvoraRelay(fromAddress, options);
+            if (relayRes.delivered)
+                return relayRes;
+            errors.push(`AvoraRelay: ${relayRes.error}`);
+        }
+        // 3. Direct SMTP (Port 587 -> Port 465 SSL — primary on localhost/VPS/Paid Render)
         const smtpRes = await this.trySendViaSmtp(fromAddress, options);
         if (smtpRes.delivered)
             return smtpRes;
         errors.push(`SMTP: ${smtpRes.error}`);
+        // 4. Fallback to our own signed Vercel Gmail SMTPS relay if direct SMTP failed on non-Render hosts
+        if (!isRenderHost && config_1.config.email.mailRelayUrl && config_1.config.email.mailRelaySecret && (!options.attachments || options.attachments.length === 0)) {
+            const relayRes = await this.trySendViaAvoraRelay(fromAddress, options);
+            if (relayRes.delivered)
+                return relayRes;
+            errors.push(`AvoraRelay: ${relayRes.error}`);
+        }
         const combinedErr = errors.join(' || ');
         console.warn(`[NotificationProvider] Email delivery failed to ${options.to}: ${combinedErr}`);
         return { delivered: false, provider: 'NONE', error: combinedErr };
