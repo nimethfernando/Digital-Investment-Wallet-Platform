@@ -391,28 +391,226 @@ export function computePackageYieldSchedule(
   };
 }
 
+export interface PublicFdPlan {
+  id: string;
+  name: string;
+  badge?: string;
+  description: string;
+  minAmount: number;
+  maxAmount: number;
+  lockInMonths: number;
+  monthlyReturnRate: number; // decimal e.g. 0.01 = 1.0%/mo
+  aprLabel: string;
+  currency: string;
+  isActive: boolean;
+  isFeatured?: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const PUBLIC_FD_PLANS_CMS_KEY = 'fd_public_plans';
+
 export class PackageService {
+  /**
+   * Build default public FD plans derived from global CMS settings when no custom catalog has been saved yet.
+   */
+  private buildDefaultPublicPlans(params: {
+    minAmount: number;
+    maxAmount: number;
+    baseRate: number;
+    lockInMonths: number;
+  }): PublicFdPlan[] {
+    const { minAmount, maxAmount, baseRate, lockInMonths } = params;
+    const shortRate = Number((baseRate * 0.8).toFixed(4));
+    const longRate = Number((baseRate * 1.25).toFixed(4));
+    const t1Max = Math.max(minAmount, Math.round(minAmount + (maxAmount - minAmount) * 0.2));
+    const t2Min = Math.max(minAmount, Math.round(minAmount + (maxAmount - minAmount) * 0.25));
+    const t2Max = Math.max(t2Min, Math.round(minAmount + (maxAmount - minAmount) * 0.65));
+    const t3Min = Math.max(minAmount, Math.round(minAmount + (maxAmount - minAmount) * 0.72));
+    const nowIso = new Date().toISOString();
+
+    return [
+      {
+        id: 'fd-plan-core',
+        name: 'Core Package',
+        badge: 'Quarterly Entry',
+        description: 'Entry-level digital capital allocation with predictable monthly distributions.',
+        minAmount,
+        maxAmount: t1Max,
+        lockInMonths: 3,
+        monthlyReturnRate: shortRate,
+        aprLabel: `${(shortRate * 12 * 100).toFixed(1)}% APR`,
+        currency: 'USD',
+        isActive: true,
+        isFeatured: false,
+        sortOrder: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'fd-plan-growth',
+        name: 'Growth Package',
+        badge: 'Most Popular',
+        description: 'Balanced medium allocation with predictable monthly target credits.',
+        minAmount: t2Min,
+        maxAmount: t2Max,
+        lockInMonths,
+        monthlyReturnRate: baseRate,
+        aprLabel: `${(baseRate * 12 * 100).toFixed(1)}% APR`,
+        currency: 'USD',
+        isActive: true,
+        isFeatured: true,
+        sortOrder: 2,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'fd-plan-prime',
+        name: 'Prime Package',
+        badge: 'VIP Priority',
+        description: 'Maximum single package size with VIP counter settlement priority.',
+        minAmount: t3Min,
+        maxAmount,
+        lockInMonths: 12,
+        monthlyReturnRate: longRate,
+        aprLabel: `${(longRate * 12 * 100).toFixed(1)}% APR`,
+        currency: 'USD',
+        isActive: true,
+        isFeatured: false,
+        sortOrder: 3,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ];
+  }
+
+  /**
+   * Read Public FD Plans from CMS (returns default plans if none saved yet).
+   */
+  async getPublicFdPlans(includeInactive = false): Promise<PublicFdPlan[]> {
+    const [plansRow, baseRows] = await Promise.all([
+      prisma.cmsSetting.findUnique({ where: { key: PUBLIC_FD_PLANS_CMS_KEY } }),
+      prisma.cmsSetting.findMany({
+        where: {
+          key: {
+            in: [
+              'package_min_amount',
+              'package_max_amount',
+              'package_monthly_return_rate',
+              'package_lock_in_months',
+              'package_min_lockin_months',
+            ],
+          },
+        },
+      }),
+    ]);
+
+    const map = baseRows.reduce((acc, s) => {
+      acc[s.key] = s.value;
+      return acc;
+    }, {} as Record<string, string>);
+
+    const defaults = this.buildDefaultPublicPlans({
+      minAmount: parseFloat(map['package_min_amount'] || '1000') || 1000,
+      maxAmount: parseFloat(map['package_max_amount'] || '10000') || 10000,
+      baseRate: parseFloat(map['package_monthly_return_rate'] || '0.0100') || 0.01,
+      lockInMonths: parseInt(map['package_lock_in_months'] || map['package_min_lockin_months'] || '6', 10) || 6,
+    });
+
+    let plans: PublicFdPlan[] = defaults;
+    if (plansRow?.value) {
+      try {
+        const parsed = JSON.parse(plansRow.value);
+        if (Array.isArray(parsed)) {
+          plans = parsed
+            .filter((p) => p && typeof p === 'object' && p.id && p.name)
+            .map((p, idx) => {
+              const rate = Number(p.monthlyReturnRate);
+              const safeRate = Number.isFinite(rate) && rate > 0 && rate <= 0.5 ? rate : 0.01;
+              const months = Math.max(1, Math.min(60, parseInt(String(p.lockInMonths || 6), 10) || 6));
+              const minAmt = Math.max(1, Number(p.minAmount) || 100);
+              const maxAmt = Math.max(minAmt, Number(p.maxAmount) || Math.max(minAmt, 10000));
+              return {
+                id: String(p.id),
+                name: String(p.name).trim(),
+                badge: p.badge ? String(p.badge).trim() : '',
+                description: String(p.description || '').trim(),
+                minAmount: minAmt,
+                maxAmount: maxAmt,
+                lockInMonths: months,
+                monthlyReturnRate: Number(safeRate.toFixed(4)),
+                aprLabel: `${(safeRate * 12 * 100).toFixed(1)}% APR`,
+                currency: String(p.currency || 'USD').toUpperCase(),
+                isActive: p.isActive !== false,
+                isFeatured: Boolean(p.isFeatured),
+                sortOrder: Number.isFinite(Number(p.sortOrder)) ? Number(p.sortOrder) : idx + 1,
+                createdAt: p.createdAt || new Date().toISOString(),
+                updatedAt: p.updatedAt || new Date().toISOString(),
+              };
+            })
+            .sort((a, b) => a.sortOrder - b.sortOrder);
+        }
+      } catch {
+        plans = defaults;
+      }
+    }
+
+    return includeInactive ? plans : plans.filter((p) => p.isActive);
+  }
+
+  /**
+   * Persist the full Public FD Plans catalog into CmsSetting.
+   */
+  async savePublicFdPlans(plans: PublicFdPlan[]): Promise<PublicFdPlan[]> {
+    const normalized = plans.map((p, idx) => ({
+      ...p,
+      sortOrder: Number.isFinite(Number(p.sortOrder)) ? Number(p.sortOrder) : idx + 1,
+      aprLabel: `${(Number(p.monthlyReturnRate) * 12 * 100).toFixed(1)}% APR`,
+    }));
+
+    await prisma.cmsSetting.upsert({
+      where: { key: PUBLIC_FD_PLANS_CMS_KEY },
+      update: {
+        group: 'INVESTMENT',
+        value: JSON.stringify(normalized),
+        description: 'Admin-managed Public Fixed Deposit Plans displayed on /packages',
+      },
+      create: {
+        group: 'INVESTMENT',
+        key: PUBLIC_FD_PLANS_CMS_KEY,
+        value: JSON.stringify(normalized),
+        description: 'Admin-managed Public Fixed Deposit Plans displayed on /packages',
+      },
+    });
+
+    return normalized;
+  }
+
   /**
    * Helper to retrieve package rules from CMS settings
    */
   async getPackageSettings() {
-    const settings = await prisma.cmsSetting.findMany({
-      where: {
-        key: {
-          in: [
-            'package_min_amount',
-            'package_max_amount',
-            'package_monthly_return_rate',
-            'package_lock_in_months',
-            'package_min_lockin_months',
-            'package_maturity_deduction_pct',
-            'package_early_exit_penalty_pct',
-            'payout_day_of_month',
-            'withdrawal_processing_days',
-          ],
+    const [settings, activePlans] = await Promise.all([
+      prisma.cmsSetting.findMany({
+        where: {
+          key: {
+            in: [
+              'package_min_amount',
+              'package_max_amount',
+              'package_monthly_return_rate',
+              'package_lock_in_months',
+              'package_min_lockin_months',
+              'package_maturity_deduction_pct',
+              'package_early_exit_penalty_pct',
+              'payout_day_of_month',
+              'withdrawal_processing_days',
+            ],
+          },
         },
-      },
-    });
+      }),
+      this.getPublicFdPlans(false),
+    ]);
 
     const settingsMap = settings.reduce((acc, s) => {
       acc[s.key] = s.value;
@@ -434,20 +632,49 @@ export class PackageService {
     const parsedMaturityDeduction = parseFloat(settingsMap['package_maturity_deduction_pct'] || '2.00');
     const parsedEarlyPenalty = parseFloat(settingsMap['package_early_exit_penalty_pct'] || '5.00');
 
+    const configMin = parseFloat(settingsMap['package_min_amount'] || '1000');
+    const configMax = parseFloat(settingsMap['package_max_amount'] || '10000');
+
+    const minAmount =
+      activePlans.length > 0
+        ? Math.min(configMin, ...activePlans.map((p) => p.minAmount))
+        : configMin;
+    const maxAmount =
+      activePlans.length > 0
+        ? Math.max(configMax, ...activePlans.map((p) => p.maxAmount))
+        : configMax;
+
+    const termMap = new Map<number, { months: number; monthlyRate: number; aprLabel: string; name: string }>();
+    if (activePlans.length > 0) {
+      for (const plan of activePlans) {
+        if (!termMap.has(plan.lockInMonths)) {
+          termMap.set(plan.lockInMonths, {
+            months: plan.lockInMonths,
+            monthlyRate: plan.monthlyReturnRate,
+            aprLabel: plan.aprLabel,
+            name: `${plan.lockInMonths} Months (${plan.name})`,
+          });
+        }
+      }
+    } else {
+      termMap.set(3, { months: 3, monthlyRate: shortRate, aprLabel: `${shortApr}% APR`, name: '3 Months (Quarterly)' });
+      termMap.set(lockInMonths, { months: lockInMonths, monthlyRate: baseRate, aprLabel: `${baseApr}% APR`, name: `${lockInMonths} Months (Classic)` });
+      termMap.set(12, { months: 12, monthlyRate: longRate, aprLabel: `${longApr}% APR`, name: '12 Months (Annual Maximizer)' });
+    }
+
+    const availableTerms = Array.from(termMap.values()).sort((a, b) => a.months - b.months);
+
     return {
-      minAmount: parseFloat(settingsMap['package_min_amount'] || '1000'),
-      maxAmount: parseFloat(settingsMap['package_max_amount'] || '10000'),
+      minAmount,
+      maxAmount,
       monthlyReturnRate: baseRate,
       lockInMonths,
       maturityDeductionPct: Number.isFinite(parsedMaturityDeduction) && parsedMaturityDeduction >= 0 ? parsedMaturityDeduction : 2.0,
       earlyExitPenaltyPct: Number.isFinite(parsedEarlyPenalty) && parsedEarlyPenalty >= 0 ? parsedEarlyPenalty : 5.0,
       payoutDayOfMonth: parseInt(settingsMap['payout_day_of_month'] || '1', 10),
       withdrawalProcessingDays: parseInt(settingsMap['withdrawal_processing_days'] || '15', 10),
-      availableTerms: [
-        { months: 3, monthlyRate: shortRate, aprLabel: `${shortApr}% APR`, name: '3 Months (Quarterly)' },
-        { months: lockInMonths, monthlyRate: baseRate, aprLabel: `${baseApr}% APR`, name: `${lockInMonths} Months (Classic)` },
-        { months: 12, monthlyRate: longRate, aprLabel: `${longApr}% APR`, name: '12 Months (Annual Maximizer)' },
-      ].filter((term, idx, arr) => arr.findIndex((t) => t.months === term.months) === idx),
+      availableTerms,
+      plans: activePlans,
     };
   }
 
@@ -525,7 +752,7 @@ export class PackageService {
         grossAmount: amountDec.toFixed(2),
         currency: pkg.currency,
         returnRateSnapshot: rateDec.toFixed(4),
-        returnRatePercent: rateDec.times(100).toFixed(1) + '%',
+        returnRatePercent: rateDec.times(100).toFixed(2).replace(/\.00$/, '.0') + '%',
         projectedMonthly: projectedMonthly.toFixed(2),
         totalEarned: totalEarned.toFixed(2),
         maturityDeductionPct: Number(maturityDeductionPctDec.toFixed(2)),
@@ -601,14 +828,22 @@ export class PackageService {
       proofUrl?: string;
       txHashOrRef?: string;
       lockInMonths?: number;
+      planId?: string;
     }
   ) {
     const rules = await this.getPackageSettings();
     const amountNum = parseFloat(params.amount.toString());
 
-    if (isNaN(amountNum) || amountNum < rules.minAmount || amountNum > rules.maxAmount) {
+    const matchedPlan = params.planId
+      ? rules.plans.find((p) => p.id === params.planId && p.isActive)
+      : undefined;
+
+    const minAllowed = matchedPlan ? matchedPlan.minAmount : rules.minAmount;
+    const maxAllowed = matchedPlan ? matchedPlan.maxAmount : rules.maxAmount;
+
+    if (isNaN(amountNum) || amountNum < minAllowed || amountNum > maxAllowed) {
       throw new Error(
-        `Package amount must be between $${rules.minAmount.toLocaleString()} and $${rules.maxAmount.toLocaleString()}`
+        `Package amount must be between $${minAllowed.toLocaleString()} and $${maxAllowed.toLocaleString()}`
       );
     }
 
@@ -617,20 +852,34 @@ export class PackageService {
 
     const idempotencyKey = `PKG-BUY-${userId}-${Date.now()}`;
 
-    // Calculate term duration and yield rate based on Admin FD configuration & selection
-    const validTerms = new Set([3, 6, 12, rules.lockInMonths]);
-    const termMonths = params.lockInMonths && validTerms.has(params.lockInMonths)
+    // Calculate term duration and yield rate based on matched Admin FD Plan or selected term
+    const validTerms = new Set([
+      3,
+      6,
+      12,
+      rules.lockInMonths,
+      ...rules.availableTerms.map((t) => t.months),
+      ...rules.plans.map((p) => p.lockInMonths),
+    ]);
+    const termMonths = matchedPlan
+      ? matchedPlan.lockInMonths
+      : params.lockInMonths && validTerms.has(params.lockInMonths)
       ? params.lockInMonths
       : rules.lockInMonths;
     const matchedTerm = rules.availableTerms.find((t) => t.months === termMonths);
-    const termRate = matchedTerm ? matchedTerm.monthlyRate : rules.monthlyReturnRate;
+    const termRate = matchedPlan
+      ? matchedPlan.monthlyReturnRate
+      : matchedTerm
+      ? matchedTerm.monthlyRate
+      : rules.monthlyReturnRate;
+    const pkgCurrency = (matchedPlan?.currency || 'USD').toUpperCase();
 
     // Case 1: Instant purchase from Wallet Available Balance
     if (params.depositMethod === 'WALLET_BALANCE') {
       const pkg = await ledgerService.purchasePackageFromWallet({
         userId,
         amount: amountNum,
-        currency: 'USD',
+        currency: pkgCurrency,
         returnRateSnapshot: termRate,
         lockInMonths: termMonths,
         idempotencyKey,
@@ -696,12 +945,13 @@ export class PackageService {
           packageCode,
           userId,
           amount: new Decimal(amountNum).toFixed(8),
-          currency: 'USD',
+          currency: pkgCurrency,
           returnRateSnapshot: new Decimal(termRate).toFixed(4),
           lockInMonths: termMonths,
           status: 'PENDING_PAYMENT',
           depositMethod: params.depositMethod,
           depositProofUrl: params.proofUrl || null,
+          ...(matchedPlan ? { adminNotes: `Plan: ${matchedPlan.name} (${matchedPlan.id})` } : {}),
         },
       });
 

@@ -1,15 +1,22 @@
 import { Router } from 'express';
 import { packageController } from '../controllers/package.controller';
-import { authenticateToken } from '../middleware/auth';
+import { authenticateToken, optionalAuthenticateToken } from '../middleware/auth';
 import { featureControlService } from '../services/featureControl.service';
 import { fdEarlyRedemptionService } from '../services/fdEarlyRedemption.service';
 
 const router = Router();
 
-// All package rules, tiers, and investor endpoints require authentication
+// Public FD plans & tiers catalog (visible on /packages to both visitors and authenticated investors)
+router.get(
+  '/tiers',
+  optionalAuthenticateToken,
+  featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true }),
+  (req, res, next) => packageController.getTiers(req, res, next)
+);
+
+// All user-specific package & purchase endpoints require authentication
 router.use(authenticateToken);
 
-router.get('/tiers', featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true }), (req, res, next) => packageController.getTiers(req, res, next));
 router.get('/', featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) => packageController.getUserPackages(req, res, next));
 router.post(
   '/purchase',

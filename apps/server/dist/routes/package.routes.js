@@ -6,9 +6,10 @@ const auth_1 = require("../middleware/auth");
 const featureControl_service_1 = require("../services/featureControl.service");
 const fdEarlyRedemption_service_1 = require("../services/fdEarlyRedemption.service");
 const router = (0, express_1.Router)();
-// All package rules, tiers, and investor endpoints require authentication
+// Public FD plans & tiers catalog (visible on /packages to both visitors and authenticated investors)
+router.get('/tiers', auth_1.optionalAuthenticateToken, featureControl_service_1.featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true }), (req, res, next) => package_controller_1.packageController.getTiers(req, res, next));
+// All user-specific package & purchase endpoints require authentication
 router.use(auth_1.authenticateToken);
-router.get('/tiers', featureControl_service_1.featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true }), (req, res, next) => package_controller_1.packageController.getTiers(req, res, next));
 router.get('/', featureControl_service_1.featureControlService.requireFeature('FD_PACKAGES', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) => package_controller_1.packageController.getUserPackages(req, res, next));
 router.post('/purchase', featureControl_service_1.featureControlService.requireFeature('FD_PURCHASE', async (req) => {
     await featureControl_service_1.featureControlService.assertCurrencyEnabled(req.body?.currency);

@@ -250,15 +250,115 @@ export default function AdminPortalPage() {
   const [claimTxFilter, setClaimTxFilter] = useState<'ALL' | 'PROD' | 'E2E'>('ALL');
   const [purgingE2E, setPurgingE2E] = useState(false);
 
-  // FD Tenure Management State
+  // FD Tenure & Full Edit Management State
   const [tenureModalOpen, setTenureModalOpen] = useState(false);
   const [selectedPackage, setSelectedPackage] = useState<any | null>(null);
+  const [editPkgAmount, setEditPkgAmount] = useState('');
+  const [editPkgCurrency, setEditPkgCurrency] = useState('USD');
+  const [editPkgStatus, setEditPkgStatus] = useState('ACTIVE');
   const [editLockMonths, setEditLockMonths] = useState(6);
-  const [editReturnRatePct, setEditReturnRatePct] = useState('1.0');
+  const [editReturnRatePct, setEditReturnRatePct] = useState('1.00');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customMaturityDate, setCustomMaturityDate] = useState('');
   const [tenureNotes, setTenureNotes] = useState('');
+  const [editPkg2FaCode, setEditPkg2FaCode] = useState('');
   const [savingTenure, setSavingTenure] = useState(false);
+
+  // FD Delete Modal State
+  const [deletePkgTarget, setDeletePkgTarget] = useState<any | null>(null);
+  const [deletePkgRefundToWallet, setDeletePkgRefundToWallet] = useState(false);
+  const [deletePkgReason, setDeletePkgReason] = useState('');
+  const [deletePkg2FaCode, setDeletePkg2FaCode] = useState('');
+  const [deletingPkg, setDeletingPkg] = useState(false);
+
+  // Public FD Plans Catalog (/packages frontend) State
+  const [publicFdPlans, setPublicFdPlans] = useState<any[]>([]);
+  const [fdPlanModalOpen, setFdPlanModalOpen] = useState(false);
+  const [editingFdPlan, setEditingFdPlan] = useState<any | null>(null);
+  const [fdPlanForm, setFdPlanForm] = useState({
+    name: '',
+    badge: '',
+    description: '',
+    minAmount: '1000',
+    maxAmount: '10000',
+    lockInMonths: '6',
+    monthlyReturnPct: '1.0',
+    currency: 'USD',
+    isActive: true,
+    isFeatured: false,
+  });
+  const [savingFdPlan, setSavingFdPlan] = useState(false);
+  const [deletingFdPlanId, setDeletingFdPlanId] = useState<string | null>(null);
+
+  const parseFdRatePct = (pkg: any): string => {
+    if (typeof pkg?.monthlyRateDecimal === 'number' && Number.isFinite(pkg.monthlyRateDecimal)) {
+      return (pkg.monthlyRateDecimal * 100).toFixed(2);
+    }
+    const raw = String(pkg?.returnRateSnapshot || '').trim();
+    if (raw.endsWith('%')) {
+      const n = parseFloat(raw.replace('%', ''));
+      return Number.isFinite(n) ? n.toFixed(2) : '1.00';
+    }
+    const n = parseFloat(raw);
+    if (!Number.isFinite(n)) return '1.00';
+    return (n <= 1 ? n * 100 : n).toFixed(2);
+  };
+
+  const openEditFdModal = (pkg: any) => {
+    setSelectedPackage(pkg);
+    setEditPkgAmount(String(parseFloat(pkg.amount || '0') || ''));
+    setEditPkgCurrency(String(pkg.currency || 'USD').toUpperCase());
+    setEditPkgStatus(String(pkg.status || 'ACTIVE'));
+    setEditLockMonths(pkg.lockInMonths || 6);
+    setEditReturnRatePct(parseFdRatePct(pkg));
+    const startRaw = pkg.lockInStart || pkg.purchaseDate;
+    setCustomStartDate(startRaw ? new Date(startRaw).toISOString().split('T')[0] : '');
+    setCustomMaturityDate(pkg.lockInEnd ? new Date(pkg.lockInEnd).toISOString().split('T')[0] : '');
+    setTenureNotes('');
+    setEditPkg2FaCode('');
+    setTenureModalOpen(true);
+  };
+
+  const openDeleteFdModal = (pkg: any) => {
+    setDeletePkgTarget(pkg);
+    setDeletePkgRefundToWallet(false);
+    setDeletePkgReason('');
+    setDeletePkg2FaCode('');
+  };
+
+  const openCreateFdPlanModal = () => {
+    setEditingFdPlan(null);
+    setFdPlanForm({
+      name: '',
+      badge: '',
+      description: '',
+      minAmount: '1000',
+      maxAmount: '10000',
+      lockInMonths: '6',
+      monthlyReturnPct: '1.0',
+      currency: 'USD',
+      isActive: true,
+      isFeatured: false,
+    });
+    setFdPlanModalOpen(true);
+  };
+
+  const openEditFdPlanModal = (plan: any) => {
+    setEditingFdPlan(plan);
+    setFdPlanForm({
+      name: String(plan.name || ''),
+      badge: String(plan.badge || ''),
+      description: String(plan.description || ''),
+      minAmount: String(plan.minAmount ?? 1000),
+      maxAmount: String(plan.maxAmount ?? 10000),
+      lockInMonths: String(plan.lockInMonths ?? 6),
+      monthlyReturnPct: (Number(plan.monthlyReturnRate || 0.01) * 100).toFixed(2),
+      currency: String(plan.currency || 'USD').toUpperCase(),
+      isActive: plan.isActive !== false,
+      isFeatured: Boolean(plan.isFeatured),
+    });
+    setFdPlanModalOpen(true);
+  };
 
   // FD KPI Drill-Down & Full Package Dossier Inspection Modals
   const [fdKpiModal, setFdKpiModal] = useState<
@@ -726,11 +826,15 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'treasury' || activeTab === 'packages') {
       setPackagesLoading(true);
       try {
-        const [recRes, revRes, pkgRes, fdErRes] = await Promise.all([
+        const [recRes, revRes, pkgRes, fdErRes, plansRes, usersRes] = await Promise.all([
           api.get('/admin/ledger/reconcile').catch(() => ({ data: { data: null } })),
           api.get('/admin/ledger/revenue').catch(() => ({ data: { data: null } })),
           api.get('/admin/packages?limit=1000').catch(() => ({ data: { packages: [] } })),
           api.get('/admin/packages/early-redemptions').catch(() => ({ data: { requests: [] } })),
+          api.get('/admin/packages/plans').catch(() => ({ data: { plans: [] } })),
+          users.length === 0
+            ? api.get('/admin/users?limit=1000').catch(() => ({ data: { users: [] } }))
+            : Promise.resolve(null),
         ]);
         if (recRes.data?.success) setLedgerReconciliation(recRes.data.data);
         if (revRes.data?.success) setPlatformRevenue(revRes.data.data);
@@ -738,6 +842,12 @@ export default function AdminPortalPage() {
         setAdminPackages(Array.isArray(pkgList) ? pkgList : []);
         const erList = fdErRes.data?.requests || fdErRes.data?.data?.requests || [];
         setAdminFdEarlyRedemptions(Array.isArray(erList) ? erList : []);
+        const planList = plansRes.data?.plans || plansRes.data?.data || [];
+        if (Array.isArray(planList)) setPublicFdPlans(planList);
+        if (usersRes) {
+          const userList = usersRes.data?.data?.users || usersRes.data?.users || usersRes.data?.data;
+          if (Array.isArray(userList)) setUsers(userList);
+        }
       } catch (e) {
         console.error('Failed to load treasury data:', e);
       } finally {
@@ -1288,36 +1398,137 @@ export default function AdminPortalPage() {
     }
   };
 
-  // Handle Save FD Package Tenure & Start/End Dates
+  // Handle Save FD Package Full Edit (Amount, Currency, Status, Yield Rate, Tenure & Dates)
   const handleSavePackageTenure = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPackage) return;
+    const parsedAmt = parseFloat(editPkgAmount);
+    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+      showToast('Principal amount must be greater than 0', 'error');
+      return;
+    }
+    const parsedRatePct = parseFloat(editReturnRatePct);
+    if (!Number.isFinite(parsedRatePct) || parsedRatePct <= 0 || parsedRatePct > 50) {
+      showToast('Monthly yield rate must be between 0.01% and 50%', 'error');
+      return;
+    }
     setSavingTenure(true);
     try {
+      const code2fa = (editPkg2FaCode || admin2FaCode || '').trim();
       const res = await api.patch(
-        `/admin/packages/${selectedPackage.id}/tenure`,
+        `/admin/packages/${selectedPackage.id}`,
         {
+          amount: parsedAmt,
+          currency: editPkgCurrency,
+          status: editPkgStatus,
           lockInMonths: editLockMonths,
           newStartDate: customStartDate || undefined,
           newEndDate: customMaturityDate || undefined,
-          returnRateSnapshot: editReturnRatePct ? (parseFloat(editReturnRatePct) / 100).toFixed(4) : undefined,
+          returnRatePct: parsedRatePct,
+          returnRateSnapshot: (parsedRatePct / 100).toFixed(4),
           adminNotes: tenureNotes || undefined,
         },
-        { headers: admin2FaCode ? { 'x-admin-2fa': admin2FaCode } : {} }
+        { headers: code2fa ? { 'x-admin-2fa': code2fa } : {} }
       );
       if (res.data?.success) {
-        showToast(res.data.message || 'FD plan and yield rate updated successfully!', 'success');
+        showToast(res.data.message || 'Fixed Deposit updated successfully!', 'success');
         setTenureModalOpen(false);
         setSelectedPackage(null);
         setCustomStartDate('');
         setCustomMaturityDate('');
         setTenureNotes('');
+        setEditPkg2FaCode('');
         loadData();
       }
     } catch (err: any) {
-      showToast(err.response?.data?.message || 'Failed to update FD plan', 'error');
+      showToast(err.response?.data?.message || 'Failed to update Fixed Deposit', 'error');
     } finally {
       setSavingTenure(false);
+    }
+  };
+
+  // Handle Delete Client FD Package
+  const handleDeletePackage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletePkgTarget) return;
+    setDeletingPkg(true);
+    try {
+      const code2fa = (deletePkg2FaCode || admin2FaCode || '').trim();
+      const res = await api.delete(`/admin/packages/${deletePkgTarget.id}`, {
+        data: {
+          refundToAvailable: deletePkgRefundToWallet,
+          reason: deletePkgReason.trim() || 'Deleted by administrator',
+        },
+        headers: code2fa ? { 'x-admin-2fa': code2fa } : {},
+      });
+      if (res.data?.success) {
+        showToast(res.data.message || `FD ${deletePkgTarget.packageCode} deleted.`, 'success');
+        setDeletePkgTarget(null);
+        setDeletePkgReason('');
+        setDeletePkg2FaCode('');
+        setSelectedFdInspect(null);
+        loadData();
+      }
+    } catch (err: any) {
+      showToast(err.response?.data?.message || 'Failed to delete Fixed Deposit', 'error');
+    } finally {
+      setDeletingPkg(false);
+    }
+  };
+
+  // Handle Save Public FD Plan (/packages catalog)
+  const handleSavePublicFdPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fdPlanForm.name.trim()) {
+      showToast('Plan name is required', 'error');
+      return;
+    }
+    setSavingFdPlan(true);
+    try {
+      const payload = {
+        name: fdPlanForm.name.trim(),
+        badge: fdPlanForm.badge.trim(),
+        description: fdPlanForm.description.trim(),
+        minAmount: Number(fdPlanForm.minAmount),
+        maxAmount: Number(fdPlanForm.maxAmount),
+        lockInMonths: parseInt(fdPlanForm.lockInMonths, 10),
+        monthlyReturnPct: Number(fdPlanForm.monthlyReturnPct),
+        currency: fdPlanForm.currency,
+        isActive: fdPlanForm.isActive,
+        isFeatured: fdPlanForm.isFeatured,
+      };
+      const res = editingFdPlan
+        ? await api.patch(`/admin/packages/plans/${editingFdPlan.id}`, payload)
+        : await api.post('/admin/packages/plans', payload);
+      if (res.data?.success) {
+        if (Array.isArray(res.data.plans)) setPublicFdPlans(res.data.plans);
+        showToast(res.data.message || 'Public FD Plan saved!', 'success');
+        setFdPlanModalOpen(false);
+        setEditingFdPlan(null);
+      }
+    } catch (err: any) {
+      showToast(err.response?.data?.message || 'Failed to save Public FD Plan', 'error');
+    } finally {
+      setSavingFdPlan(false);
+    }
+  };
+
+  // Handle Delete Public FD Plan (/packages catalog)
+  const handleDeletePublicFdPlan = async (plan: any) => {
+    if (!window.confirm(`Delete Public FD Plan "${plan.name}"? It will be removed from the /packages page immediately.`)) {
+      return;
+    }
+    setDeletingFdPlanId(plan.id);
+    try {
+      const res = await api.delete(`/admin/packages/plans/${plan.id}`);
+      if (res.data?.success) {
+        if (Array.isArray(res.data.plans)) setPublicFdPlans(res.data.plans);
+        showToast(res.data.message || `Public FD Plan "${plan.name}" deleted.`, 'success');
+      }
+    } catch (err: any) {
+      showToast(err.response?.data?.message || 'Failed to delete Public FD Plan', 'error');
+    } finally {
+      setDeletingFdPlanId(null);
     }
   };
 
@@ -5767,6 +5978,117 @@ export default function AdminPortalPage() {
               </div>
             )}
 
+            {/* Public Frontend FD Plans Catalog (/packages) */}
+            <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-emerald-400" />
+                    <h3 className="font-extrabold text-base text-white">
+                      Frontend Public FD Plans ({publicFdPlans.length})
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Create, edit, or delete Fixed Deposit plans published live on the investor <span className="font-mono text-emerald-400">/packages</span> page.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openCreateFdPlanModal}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/25 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Public FD Plan</span>
+                </button>
+              </div>
+
+              {publicFdPlans.length === 0 ? (
+                <div className="p-6 rounded-2xl bg-slate-950/70 border border-slate-800 text-center text-xs text-slate-400">
+                  No Public FD Plans configured. Click &ldquo;Create Public FD Plan&rdquo; to publish an FD offering to /packages.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {publicFdPlans.map((plan) => (
+                    <div
+                      key={plan.id}
+                      className={`p-4 rounded-2xl bg-slate-950 border transition-all flex flex-col justify-between gap-3 ${
+                        plan.isActive !== false
+                          ? 'border-slate-800 hover:border-emerald-500/40'
+                          : 'border-slate-800/60 opacity-65'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-extrabold text-sm text-white">{plan.name}</span>
+                              {plan.badge && (
+                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                  {plan.badge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{plan.description}</p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
+                              plan.isActive !== false
+                                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                : 'bg-slate-800 text-slate-400 border border-slate-700'
+                            }`}
+                          >
+                            {plan.isActive !== false ? 'LIVE' : 'HIDDEN'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                          <div>
+                            <span className="text-slate-500 block text-[9px] uppercase font-bold">Range</span>
+                            <span className="font-mono font-bold text-white">
+                              ${Number(plan.minAmount).toLocaleString()}–${Number(plan.maxAmount).toLocaleString()}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block text-[9px] uppercase font-bold">Term</span>
+                            <span className="font-mono font-bold text-amber-300">{plan.lockInMonths} Months</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block text-[9px] uppercase font-bold">Yield</span>
+                            <span className="font-mono font-bold text-emerald-400">
+                              {(Number(plan.monthlyReturnRate) * 100).toFixed(2)}%/mo
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800/80">
+                        <button
+                          type="button"
+                          onClick={() => openEditFdPlanModal(plan)}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[11px] border border-slate-700 cursor-pointer"
+                        >
+                          Edit Plan
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingFdPlanId === plan.id}
+                          onClick={() => handleDeletePublicFdPlan(plan)}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white font-bold text-[11px] border border-rose-500/30 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          {deletingFdPlanId === plan.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3 h-3" />
+                          )}
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Customer Investment Packages Table & Maturity Horizon Filters */}
             <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -5830,7 +6152,9 @@ export default function AdminPortalPage() {
                     <option value="ALL">All Statuses</option>
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
-                    <option value="MATURED">MATURED / SETTLED</option>
+                    <option value="MATURED">MATURED</option>
+                    <option value="SETTLED">SETTLED</option>
+                    <option value="CANCELLED">CANCELLED</option>
                   </select>
                 </div>
 
@@ -5844,9 +6168,12 @@ export default function AdminPortalPage() {
                     className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white font-semibold outline-none focus:border-rose-500"
                   >
                     <option value="ALL">All Tenures</option>
+                    <option value="1">1 Month FD</option>
                     <option value="3">3 Months FD</option>
                     <option value="6">6 Months FD</option>
                     <option value="12">12 Months FD</option>
+                    <option value="24">24 Months FD</option>
+                    <option value="36">36 Months FD</option>
                   </select>
                 </div>
 
@@ -6197,29 +6524,26 @@ export default function AdminPortalPage() {
                                     </span>
                                   </button>
                                 )}
-                                <button
-                                  onClick={() => {
-                                    setSelectedPackage(pkg);
-                                    setEditLockMonths(pkg.lockInMonths || 6);
-                                    setEditReturnRatePct(
-                                      pkg.returnRateSnapshot ? (parseFloat(pkg.returnRateSnapshot) * 100).toFixed(2) : '1.0'
-                                    );
-                                    const startRaw = pkg.lockInStart || pkg.purchaseDate;
-                                    setCustomStartDate(
-                                      startRaw ? new Date(startRaw).toISOString().split('T')[0] : ''
-                                    );
-                                    setCustomMaturityDate(
-                                      pkg.lockInEnd ? new Date(pkg.lockInEnd).toISOString().split('T')[0] : ''
-                                    );
-                                    setTenureNotes('');
-                                    setTenureModalOpen(true);
-                                  }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-white font-bold text-[11px] border border-slate-700 hover:border-amber-500/50 flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
-                                  title="Modify FD Plan, Yield Rate, Lock-In Tenure and Maturity Date"
-                                >
-                                  <Clock className="w-3.5 h-3.5 text-amber-400" />
-                                  <span>Edit FD Plan &amp; Yield</span>
-                                </button>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditFdModal(pkg)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-white font-bold text-[11px] border border-slate-700 hover:border-amber-500/50 flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                                    title="Edit FD Principal, Yield Rate, Lock-In Tenure, Dates & Status"
+                                  >
+                                    <Clock className="w-3.5 h-3.5 text-amber-400" />
+                                    <span>Edit FD</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openDeleteFdModal(pkg)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white font-bold text-[11px] border border-rose-500/35 flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                                    title="Permanently Delete this Fixed Deposit Package"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete</span>
+                                  </button>
+                                </div>
 
                                 {pkg.status === 'PENDING_PAYMENT' && (
                                   <button
@@ -6763,30 +7087,30 @@ export default function AdminPortalPage() {
 
                     {/* Footer Actions */}
                     <div className="px-6 py-4 border-t border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedFdInspect(null);
-                          setSelectedPackage(fd);
-                          setEditLockMonths(fd.lockInMonths || 6);
-                          setEditReturnRatePct(
-                            fd.returnRateSnapshot ? (parseFloat(fd.returnRateSnapshot) * 100).toFixed(2) : '1.0'
-                          );
-                          const startRawVal = fd.lockInStart || fd.purchaseDate;
-                          setCustomStartDate(
-                            startRawVal ? new Date(startRawVal).toISOString().split('T')[0] : ''
-                          );
-                          setCustomMaturityDate(
-                            fd.lockInEnd ? new Date(fd.lockInEnd).toISOString().split('T')[0] : ''
-                          );
-                          setTenureNotes('');
-                          setTenureModalOpen(true);
-                        }}
-                        className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Clock className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Edit FD Plan &amp; Yield</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFdInspect(null);
+                            openEditFdModal(fd);
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Clock className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Edit FD Details</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedFdInspect(null);
+                            openDeleteFdModal(fd);
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/35 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete FD</span>
+                        </button>
+                      </div>
 
                       <div className="flex flex-wrap items-center gap-2">
                         {fd.status === 'ACTIVE' && fd.isYieldDue && (
@@ -9230,7 +9554,7 @@ export default function AdminPortalPage() {
         </div>
       )}
 
-      {/* FD TENURE MODAL */}
+      {/* FD FULL EDIT MODAL */}
       {tenureModalOpen && selectedPackage && (
         <div
           onClick={() => setTenureModalOpen(false)}
@@ -9239,12 +9563,12 @@ export default function AdminPortalPage() {
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSavePackageTenure}
-            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-white animate-in zoom-in-95 my-auto"
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-white animate-in zoom-in-95 my-auto"
           >
             <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-3.5 border-b border-slate-800 bg-slate-950">
               <div className="flex items-center gap-2">
                 <Clock className="w-5 h-5 text-amber-400" />
-                <h3 className="font-extrabold text-base">Modify FD Plan, Yield Rate &amp; Tenure</h3>
+                <h3 className="font-extrabold text-base">Edit Fixed Deposit Package</h3>
               </div>
               <button
                 type="button"
@@ -9257,185 +9581,226 @@ export default function AdminPortalPage() {
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 space-y-4">
+              <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Package Code:</span>
+                  <span className="font-mono font-bold text-rose-400">{selectedPackage.packageCode}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Investor:</span>
+                  <span className="font-bold text-white">{selectedPackage.user?.email}</span>
+                </div>
+                <div className="flex justify-between border-t border-slate-800/80 pt-1">
+                  <span className="text-slate-400">Current Terms:</span>
+                  <span className="text-amber-300 font-bold font-mono">
+                    ${parseFloat(selectedPackage.amount || '0').toLocaleString()} {selectedPackage.currency || 'USD'} · {parseFdRatePct(selectedPackage)}%/mo · {selectedPackage.lockInMonths || 6}m
+                  </span>
+                </div>
+              </div>
 
-            <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Package Code:</span>
-                <span className="font-mono font-bold text-rose-400">{selectedPackage.packageCode}</span>
+              {/* Principal Amount, Currency & Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">Principal Amount *</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="1"
+                    required
+                    value={editPkgAmount}
+                    onChange={(e) => setEditPkgAmount(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-800 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-emerald-400 font-mono font-bold outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">Currency</label>
+                  <select
+                    value={editPkgCurrency}
+                    onChange={(e) => setEditPkgCurrency(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-800 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                  >
+                    <option value="USD">USD</option>
+                    <option value="USDT">USDT</option>
+                    <option value="EUR">EUR</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">FD Status</label>
+                  <select
+                    value={editPkgStatus}
+                    onChange={(e) => setEditPkgStatus(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-800 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
+                    <option value="MATURED">MATURED</option>
+                    <option value="SETTLED">SETTLED</option>
+                    <option value="CANCELLED">CANCELLED</option>
+                  </select>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Investor:</span>
-                <span className="font-bold text-white">{selectedPackage.user?.email}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Principal Amount:</span>
-                <span className="font-mono font-black text-emerald-400">
-                  ${parseFloat(selectedPackage.amount).toLocaleString()} USD
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-slate-800/80 pt-1">
-                <span className="text-slate-400">Current Rate &amp; Lock:</span>
-                <span className="text-amber-300 font-bold font-mono">
-                  {(parseFloat(selectedPackage.returnRateSnapshot || '0.01') * 100).toFixed(2)}%/mo · {selectedPackage.lockInMonths || 6} Months (Matures: {selectedPackage.lockInEnd ? new Date(selectedPackage.lockInEnd).toLocaleDateString() : 'Active'})
-                </span>
-              </div>
-            </div>
 
-            {/* Monthly Yield Rate Selector & Custom Input */}
-            <div className="space-y-2 p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-300">
-                  Monthly Yield Rate (% / month)
+              {/* Monthly Yield Rate Selector & Custom Input */}
+              <div className="space-y-2 p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-300">
+                    Monthly Yield Rate (% / month)
+                  </label>
+                  <span className="text-[11px] font-mono font-bold text-emerald-400">
+                    {(parseFloat(editReturnRatePct || '0') * 12).toFixed(1)}% APY
+                  </span>
+                </div>
+
+                {/* Quick Rate Presets */}
+                <div className="flex flex-wrap gap-1.5">
+                  {[0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 5.0].map((rate) => {
+                    const isSelected = Math.abs(parseFloat(editReturnRatePct || '0') - rate) < 0.001;
+                    return (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => setEditReturnRatePct(rate.toFixed(2))}
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold transition-all cursor-pointer border ${
+                          isSelected
+                            ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+                        }`}
+                      >
+                        {rate.toFixed(rate % 1 === 0 ? 1 : 2)}%
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Custom Rate Input */}
+                <div className="relative mt-1">
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0.01"
+                    max="50"
+                    value={editReturnRatePct}
+                    onChange={(e) => setEditReturnRatePct(e.target.value)}
+                    placeholder="e.g. 1.25"
+                    className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-xs text-emerald-400 font-mono font-bold outline-none pr-16"
+                  />
+                  <span className="absolute right-3 top-2 text-xs font-mono text-slate-400 pointer-events-none">
+                    % / mo
+                  </span>
+                </div>
+
+                <div className="flex justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+                  <span>Monthly Payout:</span>
+                  <span className="font-mono font-bold text-emerald-400">
+                    +${(parseFloat(editPkgAmount || '0') * (parseFloat(editReturnRatePct || '0') / 100)).toFixed(2)} {editPkgCurrency} / mo
+                  </span>
+                </div>
+              </div>
+
+              {/* Quick Tenure Presets */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-300 block">
+                  Fixed Deposit Lock-In Duration
                 </label>
-                <span className="text-[11px] font-mono font-bold text-emerald-400">
-                  {(parseFloat(editReturnRatePct || '0') * 12).toFixed(1)}% APY
-                </span>
-              </div>
-
-              {/* Quick Rate Presets */}
-              <div className="flex flex-wrap gap-1.5">
-                {[0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 5.0].map((rate) => {
-                  const isSelected = Math.abs(parseFloat(editReturnRatePct || '0') - rate) < 0.001;
-                  return (
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  {[1, 3, 6, 12, 24, 36].map((m) => (
                     <button
-                      key={rate}
+                      key={m}
                       type="button"
-                      onClick={() => setEditReturnRatePct(String(rate))}
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold transition-all cursor-pointer border ${
-                        isSelected
-                          ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+                      onClick={() => {
+                        setEditLockMonths(m);
+                        setCustomMaturityDate('');
+                      }}
+                      className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        editLockMonths === m && !customMaturityDate
+                          ? 'bg-amber-500/20 border-amber-500 text-amber-300'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
-                      {rate.toFixed(rate % 1 === 0 ? 1 : 2)}%
+                      {m}m
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
 
-              {/* Custom Rate Input */}
-              <div className="relative mt-1">
+              {/* Custom Months Input */}
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Or Custom Duration (Months)</label>
                 <input
                   type="number"
-                  step="0.05"
-                  min="0.01"
-                  max="100"
-                  value={editReturnRatePct}
-                  onChange={(e) => setEditReturnRatePct(e.target.value)}
-                  placeholder="e.g. 1.25"
-                  className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-xs text-emerald-400 font-mono font-bold outline-none pr-16"
+                  min={1}
+                  max={60}
+                  value={editLockMonths}
+                  onChange={(e) => {
+                    setEditLockMonths(parseInt(e.target.value, 10) || 1);
+                    setCustomMaturityDate('');
+                  }}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none font-mono"
                 />
-                <span className="absolute right-3 top-2 text-xs font-mono text-slate-400 pointer-events-none">
-                  % / mo
-                </span>
               </div>
 
-              <div className="flex justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
-                <span>Monthly Payout:</span>
-                <span className="font-mono font-bold text-emerald-400">
-                  +${(parseFloat(selectedPackage.amount || '0') * (parseFloat(editReturnRatePct || '0') / 100)).toFixed(2)} USD / mo
-                </span>
+              {/* Custom Start & Maturity Date Overrides */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Start / Deployment Date</label>
+                  <input
+                    type="date"
+                    value={customStartDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Exact Maturity Date (Optional)</label>
+                  <input
+                    type="date"
+                    value={customMaturityDate}
+                    onChange={(e) => setCustomMaturityDate(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white outline-none font-mono"
+                  />
+                </div>
               </div>
-            </div>
 
-            {/* Quick Tenure Presets */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-300 block">
-                Select Fixed Deposit Lock-In Duration
-              </label>
-              <div className="grid grid-cols-4 gap-2">
-                {[1, 3, 6, 12].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => {
-                      setEditLockMonths(m);
-                      setCustomMaturityDate('');
-                    }}
-                    className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      editLockMonths === m && !customMaturityDate
-                        ? 'bg-amber-500/20 border-amber-500 text-amber-300'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {m} Month{m > 1 ? 's' : ''}
-                  </button>
-                ))}
+              {/* Projected Summary */}
+              <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl text-xs space-y-1">
+                <div className="flex justify-between text-slate-400">
+                  <span>Total Lock-In Yields ({editLockMonths} mo):</span>
+                  <span className="font-mono font-bold text-amber-300">
+                    +${(parseFloat(editPkgAmount || '0') * (parseFloat(editReturnRatePct || '0') / 100) * editLockMonths).toFixed(2)} {editPkgCurrency}
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-400">
+                  <span>Total at Maturity:</span>
+                  <span className="font-mono font-bold text-white">
+                    ${(parseFloat(editPkgAmount || '0') * (1 + (parseFloat(editReturnRatePct || '0') / 100) * editLockMonths)).toFixed(2)} {editPkgCurrency}
+                  </span>
+                </div>
               </div>
-            </div>
 
-            {/* Custom Months Input */}
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">Or Custom Duration (Months)</label>
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={editLockMonths}
-                onChange={(e) => {
-                  setEditLockMonths(parseInt(e.target.value, 10) || 1);
-                  setCustomMaturityDate('');
-                }}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none font-mono"
-              />
-            </div>
-
-            {/* Custom Start / Deployment Date Override */}
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">
-                Override Start / Deployment Date (Optional)
-              </label>
-              <input
-                type="date"
-                value={customStartDate}
-                onChange={(e) => setCustomStartDate(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none font-mono"
-              />
-              <p className="text-[10px] text-slate-500 mt-1">
-                Monthly yield cycles ({parseFloat(editReturnRatePct || '1.0').toFixed(2)}%/mo) are calculated from this deployment start date.
-              </p>
-            </div>
-
-            {/* Custom Exact Maturity Date Override */}
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">
-                Override Exact Maturity Date (Optional)
-              </label>
-              <input
-                type="date"
-                value={customMaturityDate}
-                onChange={(e) => setCustomMaturityDate(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none font-mono"
-              />
-            </div>
-
-            {/* Projected Summary */}
-            <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl text-xs space-y-1">
-              <div className="flex justify-between text-slate-400">
-                <span>Total Lock-In Yields ({editLockMonths} mo):</span>
-                <span className="font-mono font-bold text-amber-300">
-                  +${(parseFloat(selectedPackage.amount || '0') * (parseFloat(editReturnRatePct || '0') / 100) * editLockMonths).toFixed(2)} USD
-                </span>
+              {/* Admin Audit Reason */}
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Reason / Admin Notes</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Principal adjustment, VIP rate update, or tenure correction"
+                  value={tenureNotes}
+                  onChange={(e) => setTenureNotes(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none"
+                />
               </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Total at Maturity:</span>
-                <span className="font-mono font-bold text-white">
-                  ${(parseFloat(selectedPackage.amount || '0') * (1 + (parseFloat(editReturnRatePct || '0') / 100) * editLockMonths)).toFixed(2)} USD
-                </span>
-              </div>
-            </div>
 
-            {/* Admin Audit Reason */}
-            <div>
-              <label className="text-xs text-slate-400 block mb-1">Reason / Admin Notes</label>
-              <input
-                type="text"
-                placeholder="e.g. VIP custom rate agreement or tenure adjustment"
-                value={tenureNotes}
-                onChange={(e) => setTenureNotes(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none"
-              />
-            </div>
+              {/* Optional Admin 2FA Code (only needed if admin account has 2FA enabled) */}
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Admin 2FA Code (Only if 2FA is enabled on your account)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="6-digit TOTP code (leave blank if 2FA disabled)"
+                  value={editPkg2FaCode}
+                  onChange={(e) => setEditPkg2FaCode(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none font-mono"
+                />
+              </div>
             </div>
 
             <div className="shrink-0 grid grid-cols-2 gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950">
@@ -9452,7 +9817,313 @@ export default function AdminPortalPage() {
                 className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
               >
                 {savingTenure && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Save FD Plan &amp; Rate</span>
+                <span>Save FD Changes</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* DELETE FIXED DEPOSIT CONFIRMATION MODAL */}
+      {deletePkgTarget && (
+        <div
+          onClick={() => setDeletePkgTarget(null)}
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[105] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleDeletePackage}
+            className="bg-slate-950 border border-rose-500/35 rounded-3xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-white animate-in zoom-in-95 my-auto"
+          >
+            <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-3.5 border-b border-slate-800 bg-slate-950">
+              <div className="flex items-center gap-2">
+                <Trash2 className="w-5 h-5 text-rose-400" />
+                <h3 className="font-extrabold text-base text-rose-300">Delete Fixed Deposit Package</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeletePkgTarget(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 space-y-4">
+              <div className="p-3.5 rounded-2xl bg-rose-950/25 border border-rose-500/30 text-xs space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Package Code:</span>
+                  <span className="font-mono font-bold text-rose-300">{deletePkgTarget.packageCode}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Investor:</span>
+                  <span className="font-bold text-white">{deletePkgTarget.user?.email}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Principal &amp; Status:</span>
+                  <span className="font-mono font-bold text-white">
+                    ${parseFloat(deletePkgTarget.amount || '0').toLocaleString()} {deletePkgTarget.currency || 'USD'} ({deletePkgTarget.status})
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Paid Yield Cycles:</span>
+                  <span className="font-mono text-slate-300">{deletePkgTarget.returnsCount || 0}</span>
+                </div>
+              </div>
+
+              {(deletePkgTarget.status === 'ACTIVE' || deletePkgTarget.status === 'WITHDRAWAL_REQUESTED') && (
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-slate-300 block">
+                    Active Locked Principal Handling
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setDeletePkgRefundToWallet(false)}
+                    className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      !deletePkgRefundToWallet
+                        ? 'border-rose-500/60 bg-rose-500/10 text-white'
+                        : 'border-slate-800 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    <div className="font-bold text-xs">Remove &amp; Reverse Locked Principal Only</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      Removes FD and deducts ${parseFloat(deletePkgTarget.amount || '0').toLocaleString()} from locked principal without crediting available wallet (best for test/erroneous credits).
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeletePkgRefundToWallet(true)}
+                    className={`w-full p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      deletePkgRefundToWallet
+                        ? 'border-emerald-500/60 bg-emerald-500/10 text-white'
+                        : 'border-slate-800 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    <div className="font-bold text-xs">Delete &amp; Refund Principal to Available Wallet</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      Removes FD and credits ${parseFloat(deletePkgTarget.amount || '0').toLocaleString()} {deletePkgTarget.currency || 'USD'} back to client&apos;s liquid Available Balance.
+                    </div>
+                  </button>
+                </div>
+              )}
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Deletion Reason (Audit Log)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Removing old/test FD entry"
+                  value={deletePkgReason}
+                  onChange={(e) => setDeletePkgReason(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Admin 2FA Code (Only if 2FA is enabled)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="6-digit TOTP code (leave blank if 2FA disabled)"
+                  value={deletePkg2FaCode}
+                  onChange={(e) => setDeletePkg2FaCode(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="shrink-0 grid grid-cols-2 gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950">
+              <button
+                type="button"
+                onClick={() => setDeletePkgTarget(null)}
+                className="w-full py-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={deletingPkg}
+                className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {deletingPkg && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Delete Permanently</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* CREATE / EDIT PUBLIC FD PLAN MODAL (/packages frontend catalog) */}
+      {fdPlanModalOpen && (
+        <div
+          onClick={() => setFdPlanModalOpen(false)}
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[105] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSavePublicFdPlan}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-white animate-in zoom-in-95 my-auto"
+          >
+            <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-3.5 border-b border-slate-800 bg-slate-950">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-emerald-400" />
+                <h3 className="font-extrabold text-base">
+                  {editingFdPlan ? `Edit Public FD Plan: ${editingFdPlan.name}` : 'Create Public FD Plan'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFdPlanModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">Plan Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Institutional 18M FD"
+                    value={fdPlanForm.name}
+                    onChange={(e) => setFdPlanForm({ ...fdPlanForm, name: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-xs text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">Badge Label (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Most Popular / VIP"
+                    value={fdPlanForm.badge}
+                    onChange={(e) => setFdPlanForm({ ...fdPlanForm, badge: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3.5 py-2 text-xs text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">Min Amount *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="any"
+                    required
+                    value={fdPlanForm.minAmount}
+                    onChange={(e) => setFdPlanForm({ ...fdPlanForm, minAmount: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">Max Amount *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="any"
+                    required
+                    value={fdPlanForm.maxAmount}
+                    onChange={(e) => setFdPlanForm({ ...fdPlanForm, maxAmount: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                  />
+                </div>
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="text-xs font-bold text-slate-300 block mb-1">Currency</label>
+                  <select
+                    value={fdPlanForm.currency}
+                    onChange={(e) => setFdPlanForm({ ...fdPlanForm, currency: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                  >
+                    <option value="USD">USD</option>
+                    <option value="USDT">USDT</option>
+                    <option value="EUR">EUR</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-300 block mb-1">Lock-In Months *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="60"
+                    required
+                    value={fdPlanForm.lockInMonths}
+                    onChange={(e) => setFdPlanForm({ ...fdPlanForm, lockInMonths: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-white font-mono outline-none"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-slate-300">Monthly Yield % *</label>
+                    <span className="text-[10px] font-mono text-emerald-400 font-bold">
+                      {(parseFloat(fdPlanForm.monthlyReturnPct || '0') * 12).toFixed(1)}% APR
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    min="0.01"
+                    max="50"
+                    step="0.05"
+                    required
+                    value={fdPlanForm.monthlyReturnPct}
+                    onChange={(e) => setFdPlanForm({ ...fdPlanForm, monthlyReturnPct: e.target.value })}
+                    className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-emerald-400 font-mono font-bold outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-300 block mb-1">Description</label>
+                <textarea
+                  rows={2}
+                  placeholder="Describe payout schedule, priority benefits, and ideal investor profile..."
+                  value={fdPlanForm.description}
+                  onChange={(e) => setFdPlanForm({ ...fdPlanForm, description: e.target.value })}
+                  className="w-full bg-slate-900 border border-slate-800 focus:border-emerald-500 rounded-xl p-3 text-xs text-white outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-5 pt-1">
+                <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={fdPlanForm.isActive}
+                    onChange={(e) => setFdPlanForm({ ...fdPlanForm, isActive: e.target.checked })}
+                    className="rounded border-slate-700 text-emerald-500"
+                  />
+                  <span>Visible on Frontend (/packages)</span>
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={fdPlanForm.isFeatured}
+                    onChange={(e) => setFdPlanForm({ ...fdPlanForm, isFeatured: e.target.checked })}
+                    className="rounded border-slate-700 text-amber-500"
+                  />
+                  <span>Highlight as Featured Plan</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="shrink-0 grid grid-cols-2 gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950">
+              <button
+                type="button"
+                onClick={() => setFdPlanModalOpen(false)}
+                className="w-full py-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingFdPlan}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-lg flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {savingFdPlan && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{editingFdPlan ? 'Save Plan Changes' : 'Publish Public FD Plan'}</span>
               </button>
             </div>
           </form>
@@ -9693,9 +10364,17 @@ export default function AdminPortalPage() {
         manualDepositOpen={manualDepositModalOpen}
         onCloseManualDeposit={() => setManualDepositModalOpen(false)}
         onRefreshAll={loadData}
+        onPackageCreated={() => {
+          setPkgHorizonFilter('ALL');
+          setPkgStatusFilter('ALL');
+          setPkgTenureFilter('ALL');
+          setPkgSearch('');
+          setPkgSortBy('CREATED_DESC');
+        }}
         onFeedback={setFeedback}
         preselectedUser={actionTargetUser}
         usersList={users}
+        publicFdPlans={publicFdPlans}
       />
 
       {/* DIRECT P2P MERCHANT & OTC DESK ACTIVATION MODALS */}

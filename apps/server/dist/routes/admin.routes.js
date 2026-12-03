@@ -36,11 +36,17 @@ router.put('/rates', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, 
 router.post('/rates/refresh', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.refreshExchangeRates(req, res, next));
 // Package operations
 router.get('/packages', (req, res, next) => admin_controller_1.adminController.getPackages(req, res, next));
+router.get('/packages/plans', (req, res, next) => admin_controller_1.adminController.getPublicFdPlans(req, res, next));
+router.post('/packages/plans', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.createPublicFdPlan(req, res, next));
+router.patch('/packages/plans/:planId', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.updatePublicFdPlan(req, res, next));
+router.delete('/packages/plans/:planId', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.deletePublicFdPlan(req, res, next));
 router.post('/packages/create', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.createPackage(req, res, next));
 router.post('/packages/:id/approve', (req, res, next) => admin_controller_1.adminController.approvePackage(req, res, next));
 router.post('/packages/:id/credit-yield', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.creditSinglePackageYield(req, res, next));
 router.post('/packages/:id/settle-full', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.settleFullPackage(req, res, next));
 router.patch('/packages/:id/tenure', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.updatePackageTenure(req, res, next));
+router.patch('/packages/:id', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.updatePackageTenure(req, res, next));
+router.delete('/packages/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.deletePackage(req, res, next));
 // FD Early Redemption ("Breaking an FD") review & processing — strictly ADMIN-only approval
 router.get('/packages/early-redemptions', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), async (req, res, next) => {
     try {

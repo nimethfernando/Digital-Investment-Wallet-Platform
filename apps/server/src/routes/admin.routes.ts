@@ -40,11 +40,17 @@ router.post('/rates/refresh', requireRole([Role.ADMIN, Role.STAFF]), (req, res, 
 
 // Package operations
 router.get('/packages', (req, res, next) => adminController.getPackages(req, res, next));
+router.get('/packages/plans', (req, res, next) => adminController.getPublicFdPlans(req, res, next));
+router.post('/packages/plans', requireRole([Role.ADMIN]), (req, res, next) => adminController.createPublicFdPlan(req, res, next));
+router.patch('/packages/plans/:planId', requireRole([Role.ADMIN]), (req, res, next) => adminController.updatePublicFdPlan(req, res, next));
+router.delete('/packages/plans/:planId', requireRole([Role.ADMIN]), (req, res, next) => adminController.deletePublicFdPlan(req, res, next));
 router.post('/packages/create', requireRole([Role.ADMIN]), (req, res, next) => adminController.createPackage(req, res, next));
 router.post('/packages/:id/approve', (req, res, next) => adminController.approvePackage(req, res, next));
 router.post('/packages/:id/credit-yield', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.creditSinglePackageYield(req, res, next));
 router.post('/packages/:id/settle-full', requireAdmin2FA, (req, res, next) => adminController.settleFullPackage(req, res, next));
 router.patch('/packages/:id/tenure', requireAdmin2FA, (req, res, next) => adminController.updatePackageTenure(req, res, next));
+router.patch('/packages/:id', requireAdmin2FA, (req, res, next) => adminController.updatePackageTenure(req, res, next));
+router.delete('/packages/:id', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.deletePackage(req, res, next));
 
 // FD Early Redemption ("Breaking an FD") review & processing — strictly ADMIN-only approval
 router.get('/packages/early-redemptions', requireRole([Role.ADMIN, Role.STAFF]), async (req, res, next) => {

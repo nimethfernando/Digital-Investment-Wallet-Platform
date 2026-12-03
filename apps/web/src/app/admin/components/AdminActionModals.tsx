@@ -70,9 +70,20 @@ interface ActionModalsProps {
   manualDepositOpen: boolean;
   onCloseManualDeposit: () => void;
   onRefreshAll: () => void;
+  onPackageCreated?: (pkg: any) => void;
   onFeedback: (feedback: { text: string; type: 'success' | 'error' } | null) => void;
   preselectedUser?: any | null;
   usersList?: any[];
+  publicFdPlans?: Array<{
+    id: string;
+    name: string;
+    minAmount: number;
+    maxAmount: number;
+    lockInMonths: number;
+    monthlyReturnRate: number;
+    currency?: string;
+    isActive?: boolean;
+  }>;
 }
 
 export default function AdminActionModals({
@@ -83,9 +94,11 @@ export default function AdminActionModals({
   manualDepositOpen,
   onCloseManualDeposit,
   onRefreshAll,
+  onPackageCreated,
   onFeedback,
   preselectedUser,
   usersList = [],
+  publicFdPlans = [],
 }: ActionModalsProps) {
   // Onboard State
   const [onboardData, setOnboardData] = useState({
@@ -112,6 +125,9 @@ export default function AdminActionModals({
   const [pkgMonthlyPct, setPkgMonthlyPct] = useState('1.0');
   const [pkgRate, setPkgRate] = useState('0.0100');
   const [pkgFundingSource, setPkgFundingSource] = useState<'DIRECT_CREDIT' | 'WALLET'>('DIRECT_CREDIT');
+  const [pkgStartDate, setPkgStartDate] = useState('');
+  const [pkgInitialStatus, setPkgInitialStatus] = useState<'ACTIVE' | 'PENDING_PAYMENT'>('ACTIVE');
+  const [pkgAdminNotes, setPkgAdminNotes] = useState('');
   const [pkgLoading, setPkgLoading] = useState(false);
   const [pkgError, setPkgError] = useState<string | null>(null);
 
@@ -200,20 +216,30 @@ export default function AdminActionModals({
   const handleDeployPackageSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPkgError(null);
-    if (!pkgTargetEmail.trim()) {
-      const msg = 'Investor email is required';
+    const cleanEmail = pkgTargetEmail.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      const msg = 'Valid investor email address is required';
       setPkgError(msg);
       onFeedback({ text: msg, type: 'error' });
       return;
     }
-    if (!pkgAmount || parseFloat(pkgAmount) <= 0) {
+    const parsedAmount = parseFloat(pkgAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       const msg = 'Enter a valid positive principal amount';
       setPkgError(msg);
       onFeedback({ text: msg, type: 'error' });
       return;
     }
-    if (usersList.length > 0 && !matchedPkgUser) {
-      const msg = `No registered client account found with email "${pkgTargetEmail.trim()}". Please check the email address or onboard the client first.`;
+    const parsedPct = parseFloat(pkgMonthlyPct);
+    if (!Number.isFinite(parsedPct) || parsedPct <= 0 || parsedPct > 50) {
+      const msg = 'Monthly yield rate must be between 0.01% and 50.0%';
+      setPkgError(msg);
+      onFeedback({ text: msg, type: 'error' });
+      return;
+    }
+    const parsedMonths = parseInt(pkgTenureMonths, 10);
+    if (isNaN(parsedMonths) || parsedMonths < 1 || parsedMonths > 60) {
+      const msg = 'Lock-in tenure must be between 1 and 60 months';
       setPkgError(msg);
       onFeedback({ text: msg, type: 'error' });
       return;
@@ -221,26 +247,40 @@ export default function AdminActionModals({
     setPkgLoading(true);
     try {
       const res = await api.post('/admin/packages/create', {
-        userEmail: pkgTargetEmail.trim(),
-        amount: parseFloat(pkgAmount),
+        ...(matchedPkgUser?.id ? { userId: matchedPkgUser.id } : {}),
+        userEmail: cleanEmail,
+        amount: parsedAmount,
         currency: pkgCurrency,
-        lockInMonths: parseInt(pkgTenureMonths, 10),
-        returnRateSnapshot: pkgRate,
+        lockInMonths: parsedMonths,
+        returnRatePct: parsedPct,
+        returnRateSnapshot: (parsedPct / 100).toFixed(4),
         fundingSource: pkgFundingSource,
+        startDate: pkgStartDate || undefined,
+        status: pkgFundingSource === 'WALLET' ? 'ACTIVE' : pkgInitialStatus,
+        adminNotes: pkgAdminNotes.trim() || undefined,
       });
       if (res.data?.success) {
+        const createdPkg = res.data?.data?.package;
         onFeedback({
-          text: `Fixed Deposit package ${res.data.data.package.packageCode} activated for ${pkgTargetEmail}!`,
+          text:
+            res.data.message ||
+            `Fixed Deposit package ${createdPkg?.packageCode || ''} activated for ${cleanEmail}!`,
           type: 'success',
         });
         setPkgError(null);
+        setPkgStartDate('');
+        setPkgAdminNotes('');
+        setPkgInitialStatus('ACTIVE');
         onCloseDeployPackage();
+        if (onPackageCreated) {
+          onPackageCreated(createdPkg);
+        }
         onRefreshAll();
       }
     } catch (err: any) {
       const rawMsg = err.response?.data?.message || 'Failed to deploy package';
       const msg = rawMsg.toLowerCase().includes('not found')
-        ? `No registered client account found with email "${pkgTargetEmail.trim()}". Please verify the email address.`
+        ? `No registered client account found with email "${cleanEmail}". Please verify the email address or onboard the client first.`
         : rawMsg;
       setPkgError(msg);
       onFeedback({ text: msg, type: 'error' });
@@ -523,24 +563,64 @@ export default function AdminActionModals({
 
       {/* 2. DEPLOY FIXED DEPOSIT PACKAGE MODAL */}
       {deployPackageOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-          <div className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 sm:p-7 space-y-5 shadow-2xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-4">
+        <div
+          onClick={onCloseDeployPackage}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleDeployPackageSubmit}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden my-auto shadow-2xl animate-in zoom-in-95"
+          >
+            <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-4 border-b border-slate-800/80 bg-slate-950">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold border border-amber-500/20">
                   <Package className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold text-white">Deploy Fixed Deposit Package</h3>
-                  <p className="text-xs text-slate-400">Lock-in client principal with 1.0% monthly returns</p>
+                  <p className="text-xs text-slate-400">Create a live FD package immediately visible on the client&apos;s frontend</p>
                 </div>
               </div>
-              <button onClick={onCloseDeployPackage} className="text-slate-400 hover:text-white cursor-pointer">
+              <button
+                type="button"
+                onClick={onCloseDeployPackage}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleDeployPackageSubmit} className="space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 space-y-4">
+              {publicFdPlans.filter((p) => p.isActive !== false).length > 0 && (
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase font-mono">
+                    Apply Public FD Plan Preset (Optional)
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {publicFdPlans
+                      .filter((p) => p.isActive !== false)
+                      .map((plan) => (
+                        <button
+                          key={plan.id}
+                          type="button"
+                          onClick={() => {
+                            setPkgAmount(String(plan.minAmount));
+                            setPkgCurrency(plan.currency || 'USD');
+                            setPkgTenureMonths(String(plan.lockInMonths));
+                            const pctStr = (Number(plan.monthlyReturnRate) * 100).toFixed(2).replace(/\.00$/, '.0');
+                            setPkgMonthlyPct(pctStr);
+                            setPkgRate(Number(plan.monthlyReturnRate).toFixed(4));
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-500/40 text-[11px] font-semibold text-slate-200 transition-all cursor-pointer"
+                        >
+                          {plan.name} · {plan.lockInMonths}m @ {(Number(plan.monthlyReturnRate) * 100).toFixed(2)}%
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Investor Account Email *</label>
                 <div className="relative">
@@ -555,16 +635,16 @@ export default function AdminActionModals({
                     }}
                     required
                     className={`w-full px-3 py-2 bg-slate-900 border rounded-xl text-white text-xs outline-none font-mono ${
-                      pkgTargetEmail.trim().includes('@') && usersList.length > 0 && !matchedPkgUser
-                        ? 'border-rose-500/60 focus:border-rose-500'
-                        : matchedPkgUser
+                      matchedPkgUser
                         ? 'border-emerald-500/60 focus:border-emerald-500'
                         : 'border-slate-800 focus:border-amber-500'
                     }`}
                   />
                   <datalist id="packageUserEmails">
                     {usersList.map((u) => (
-                      <option key={u.id} value={u.email}>{u.firstName} {u.lastName} ({u.accountNumber || u.email})</option>
+                      <option key={u.id} value={u.email}>
+                        {[u.firstName, u.lastName].filter(Boolean).join(' ')} ({u.accountNumber || u.email})
+                      </option>
                     ))}
                   </datalist>
                 </div>
@@ -579,9 +659,9 @@ export default function AdminActionModals({
                   </div>
                 )}
                 {pkgTargetEmail.trim().includes('@') && pkgTargetEmail.trim().length >= 5 && usersList.length > 0 && !matchedPkgUser && (
-                  <div className="px-3 py-2 rounded-xl bg-rose-950/30 border border-rose-500/40 text-rose-300 text-[11px] flex items-center gap-2">
-                    <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                    <span>No registered user found with email &ldquo;{pkgTargetEmail.trim()}&rdquo;.</span>
+                  <div className="px-3 py-2 rounded-xl bg-amber-950/30 border border-amber-500/30 text-amber-200 text-[11px] flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Email not in local quick-list — server will verify client account on submit.</span>
                   </div>
                 )}
               </div>
@@ -592,13 +672,13 @@ export default function AdminActionModals({
                   <div className="relative">
                     <input
                       type="number"
-                      step="100"
-                      min="100"
+                      step="any"
+                      min="1"
                       placeholder="5000"
                       value={pkgAmount}
                       onChange={(e) => setPkgAmount(e.target.value)}
                       required
-                      className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white text-xs outline-none focus:border-amber-500 font-mono font-bold"
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white text-xs outline-none focus:border-amber-500 font-mono font-bold pr-14"
                     />
                     <span className="absolute right-3 top-2 text-xs text-slate-400 font-bold">{pkgCurrency}</span>
                   </div>
@@ -620,19 +700,33 @@ export default function AdminActionModals({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Lock-In Tenure</label>
-                  <select
-                    value={pkgTenureMonths}
-                    onChange={(e) => setPkgTenureMonths(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 font-mono"
-                  >
-                    <option value="1">1 Month (Flex / Trial)</option>
-                    <option value="3">3 Months (Quarterly)</option>
-                    <option value="6">6 Months (Standard FD)</option>
-                    <option value="12">12 Months (Annual FD)</option>
-                    <option value="24">24 Months (2-Year Institutional)</option>
-                    <option value="36">36 Months (3-Year Premium)</option>
-                  </select>
+                  <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Lock-In Tenure (Months)</label>
+                  <div className="flex gap-1.5">
+                    <select
+                      value={['1', '3', '6', '12', '24', '36'].includes(pkgTenureMonths) ? pkgTenureMonths : 'custom'}
+                      onChange={(e) => {
+                        if (e.target.value !== 'custom') setPkgTenureMonths(e.target.value);
+                      }}
+                      className="flex-1 px-2.5 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 font-mono"
+                    >
+                      <option value="1">1 Month</option>
+                      <option value="3">3 Months</option>
+                      <option value="6">6 Months (Std)</option>
+                      <option value="12">12 Months</option>
+                      <option value="24">24 Months</option>
+                      <option value="36">36 Months</option>
+                      <option value="custom">Custom</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      max="60"
+                      value={pkgTenureMonths}
+                      onChange={(e) => setPkgTenureMonths(e.target.value)}
+                      className="w-16 px-2 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white text-center outline-none focus:border-amber-500 font-mono font-bold"
+                      title="Custom duration in months (1-60)"
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-1">
@@ -647,7 +741,7 @@ export default function AdminActionModals({
                       type="number"
                       step="0.05"
                       min="0.01"
-                      max="100"
+                      max="50"
                       value={pkgMonthlyPct}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -705,7 +799,7 @@ export default function AdminActionModals({
                     }`}
                   >
                     <div className="font-bold text-xs">Direct Institutional Credit</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">Increases locked principal directly</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">Credits locked principal + ledger entry</div>
                   </button>
                   <button
                     type="button"
@@ -717,9 +811,45 @@ export default function AdminActionModals({
                     }`}
                   >
                     <div className="font-bold text-xs">Deduct from Available Wallet</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">Debits user's liquid balance</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">Debits client&apos;s liquid balance</div>
                   </button>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Start Date (Optional)</label>
+                  <input
+                    type="date"
+                    value={pkgStartDate}
+                    onChange={(e) => setPkgStartDate(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 font-mono"
+                  />
+                </div>
+                {pkgFundingSource === 'DIRECT_CREDIT' && (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Initial Status</label>
+                    <select
+                      value={pkgInitialStatus}
+                      onChange={(e) => setPkgInitialStatus(e.target.value as 'ACTIVE' | 'PENDING_PAYMENT')}
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500 font-mono"
+                    >
+                      <option value="ACTIVE">ACTIVE (Live immediately)</option>
+                      <option value="PENDING_PAYMENT">PENDING_PAYMENT (Awaiting funds)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Admin Notes (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Institutional wire cleared / VIP custom FD allocation"
+                  value={pkgAdminNotes}
+                  onChange={(e) => setPkgAdminNotes(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white outline-none focus:border-amber-500"
+                />
               </div>
 
               <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-2xl text-xs space-y-1.5">
@@ -736,15 +866,15 @@ export default function AdminActionModals({
                   </span>
                 </div>
                 <div className="flex justify-between text-slate-400">
-                  <span>Total Lock-In Yields ({pkgTenureMonths} mo):</span>
+                  <span>Total Lock-In Yields ({pkgTenureMonths || 0} mo):</span>
                   <span className="font-mono font-bold text-amber-300">
-                    +${(parseFloat(pkgAmount || '0') * (parseFloat(pkgMonthlyPct || '0') / 100) * parseInt(pkgTenureMonths, 10)).toFixed(2)} {pkgCurrency}
+                    +${(parseFloat(pkgAmount || '0') * (parseFloat(pkgMonthlyPct || '0') / 100) * (parseInt(pkgTenureMonths, 10) || 0)).toFixed(2)} {pkgCurrency}
                   </span>
                 </div>
                 <div className="flex justify-between text-slate-400 border-t border-slate-800/80 pt-1.5">
                   <span className="font-bold text-slate-300">Total Return at Maturity:</span>
                   <span className="font-mono font-bold text-white">
-                    ${(parseFloat(pkgAmount || '0') * (1 + (parseFloat(pkgMonthlyPct || '0') / 100) * parseInt(pkgTenureMonths, 10))).toFixed(2)} {pkgCurrency}
+                    ${(parseFloat(pkgAmount || '0') * (1 + (parseFloat(pkgMonthlyPct || '0') / 100) * (parseInt(pkgTenureMonths, 10) || 0))).toFixed(2)} {pkgCurrency}
                   </span>
                 </div>
               </div>
@@ -755,26 +885,26 @@ export default function AdminActionModals({
                   <span>{pkgError}</span>
                 </div>
               )}
+            </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={onCloseDeployPackage}
-                  className="w-full py-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white text-xs font-bold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={pkgLoading}
-                  className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-black shadow-lg shadow-amber-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {pkgLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Activate FD Package</span>
-                </button>
-              </div>
-            </form>
-          </div>
+            <div className="shrink-0 grid grid-cols-2 gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950">
+              <button
+                type="button"
+                onClick={onCloseDeployPackage}
+                className="w-full py-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={pkgLoading}
+                className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-black shadow-lg shadow-amber-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {pkgLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{pkgInitialStatus === 'PENDING_PAYMENT' && pkgFundingSource === 'DIRECT_CREDIT' ? 'Create Pending FD' : 'Activate FD Package'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

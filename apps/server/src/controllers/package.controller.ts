@@ -7,6 +7,7 @@ export class PackageController {
    */
   async getUserPackages(req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       const userId = (req as any).user.id;
       const packages = await packageService.getUserPackages(userId);
       res.json({ success: true, data: packages, packages });
@@ -16,10 +17,11 @@ export class PackageController {
   }
 
   /**
-   * Get package settings / tiers configuration
+   * Get package settings / tiers / public FD plans configuration
    */
   async getTiers(req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const rules = await packageService.getPackageSettings();
       res.json({ success: true, data: rules });
     } catch (err) {
@@ -33,7 +35,7 @@ export class PackageController {
   async purchase(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user.id;
-      const { amount, depositMethod, proofUrl, txHashOrRef, lockInMonths } = req.body;
+      const { amount, depositMethod, proofUrl, txHashOrRef, lockInMonths, planId } = req.body;
 
       if (!amount || !depositMethod) {
         return res.status(400).json({ success: false, message: 'Amount and deposit method are required' });
@@ -45,6 +47,7 @@ export class PackageController {
         proofUrl,
         txHashOrRef,
         lockInMonths: lockInMonths ? parseInt(lockInMonths, 10) : undefined,
+        planId: planId ? String(planId).trim() : undefined,
       });
 
       res.status(201).json(result);

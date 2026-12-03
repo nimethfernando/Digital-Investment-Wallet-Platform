@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '../../context/LanguageContext';
@@ -24,6 +24,9 @@ import {
   Sparkles,
   Info,
   QrCode,
+  RefreshCw,
+  Calendar,
+  ExternalLink,
 } from 'lucide-react';
 import { DepositModal } from '../../components/DepositModal';
 import { InvestmentInfoTip } from '../../components/InvestmentInfoTip';
@@ -40,6 +43,7 @@ export default function PackagesPage() {
 
   const [selectedAmount, setSelectedAmount] = useState<number>(5000);
   const [selectedTerm, setSelectedTerm] = useState<number>(6); // 3, 6, 12 months
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [depositMethod, setDepositMethod] = useState<'WALLET_BALANCE' | 'UPI' | 'RAZORPAY' | 'USDT_TRC20' | 'BANK_WIRE'>('WALLET_BALANCE');
   const [riskAcknowledged, setRiskAcknowledged] = useState<boolean>(false);
   const [purchasing, setPurchasing] = useState<boolean>(false);
@@ -47,6 +51,8 @@ export default function PackagesPage() {
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const [isDepositModalOpen, setIsDepositModalOpen] = useState<boolean>(false);
   const [createdPackageCode, setCreatedPackageCode] = useState<string | null>(null);
+  const [userPackages, setUserPackages] = useState<any[]>([]);
+  const [userPackagesLoading, setUserPackagesLoading] = useState<boolean>(false);
   const [pkgConfig, setPkgConfig] = useState<{
     minAmount: number;
     maxAmount: number;
@@ -54,6 +60,20 @@ export default function PackagesPage() {
     lockInMonths: number;
     payoutDayOfMonth: number;
     availableTerms: Array<{ months: number; monthlyRate: number; aprLabel: string; name: string }>;
+    plans: Array<{
+      id: string;
+      name: string;
+      badge?: string;
+      description: string;
+      minAmount: number;
+      maxAmount: number;
+      lockInMonths: number;
+      monthlyReturnRate: number;
+      aprLabel: string;
+      currency: string;
+      isActive: boolean;
+      isFeatured?: boolean;
+    }>;
   }>({
     minAmount: 1000,
     maxAmount: 10000,
@@ -65,34 +85,72 @@ export default function PackagesPage() {
       { months: 6, monthlyRate: 0.01, aprLabel: '12.0% APR', name: '6 Months (Classic)' },
       { months: 12, monthlyRate: 0.0125, aprLabel: '15.0% APR', name: '12 Months (Annual Maximizer)' },
     ],
+    plans: [],
   });
   const [cmsSettings, setCmsSettings] = useState<Record<string, string>>({});
 
+  const loadTiersAndCatalog = useCallback(async () => {
+    try {
+      const res = await api.get('/packages/tiers', { params: { _t: Date.now() } });
+      if (res.data?.success && res.data?.data) {
+        const d = res.data.data;
+        const livePlans = Array.isArray(d.plans) ? d.plans : [];
+        setPkgConfig((prev) => ({
+          ...prev,
+          minAmount: Number(d.minAmount) || 1000,
+          maxAmount: Number(d.maxAmount) || 10000,
+          monthlyReturnRate: Number(d.monthlyReturnRate) || 0.01,
+          lockInMonths: Number(d.lockInMonths) || 6,
+          payoutDayOfMonth: Number(d.payoutDayOfMonth) || 1,
+          availableTerms: Array.isArray(d.availableTerms) && d.availableTerms.length > 0 ? d.availableTerms : prev.availableTerms,
+          plans: livePlans,
+        }));
+        if (d.lockInMonths) setSelectedTerm(Number(d.lockInMonths));
+      }
+    } catch {
+      // keep existing catalog state on transient network error
+    }
+  }, []);
+
+  const loadMyPackages = useCallback(async () => {
+    if (!user) {
+      setUserPackages([]);
+      return;
+    }
+    setUserPackagesLoading(true);
+    try {
+      const res = await api.get('/packages', { params: { _t: Date.now() } });
+      const list = res.data?.packages || res.data?.data || [];
+      if (Array.isArray(list)) setUserPackages(list);
+    } catch {
+      // non-blocking
+    } finally {
+      setUserPackagesLoading(false);
+    }
+  }, [user]);
+
   useEffect(() => {
-    api.get('/packages/tiers')
-      .then((res) => {
-        if (res.data?.success && res.data?.data) {
-          const d = res.data.data;
-          setPkgConfig((prev) => ({
-            ...prev,
-            minAmount: Number(d.minAmount) || 1000,
-            maxAmount: Number(d.maxAmount) || 10000,
-            monthlyReturnRate: Number(d.monthlyReturnRate) || 0.01,
-            lockInMonths: Number(d.lockInMonths) || 6,
-            payoutDayOfMonth: Number(d.payoutDayOfMonth) || 1,
-            availableTerms: Array.isArray(d.availableTerms) && d.availableTerms.length > 0 ? d.availableTerms : prev.availableTerms,
-          }));
-          if (d.lockInMonths) setSelectedTerm(Number(d.lockInMonths));
-        }
-      })
-      .catch(() => {});
+    loadTiersAndCatalog();
 
     api.get('/cms/settings')
       .then((res) => {
         if (res.data?.settings) setCmsSettings(res.data.settings);
       })
       .catch(() => {});
-  }, []);
+  }, [loadTiersAndCatalog]);
+
+  useEffect(() => {
+    loadMyPackages();
+  }, [loadMyPackages]);
+
+  useEffect(() => {
+    const handleFocus = () => {
+      loadTiersAndCatalog();
+      if (user) loadMyPackages();
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [loadTiersAndCatalog, loadMyPackages, user]);
 
   useEffect(() => {
     if (!user) {
@@ -136,32 +194,96 @@ export default function PackagesPage() {
     apr: t.aprLabel,
   }));
 
-  const currentTermObj = terms.find((t) => t.months === selectedTerm) || terms[1] || terms[0];
-  const minPkg = pkgConfig.minAmount;
-  const maxPkg = pkgConfig.maxAmount;
+  const activeSelectedPlan = selectedPlanId
+    ? pkgConfig.plans.find((p) => p.id === selectedPlanId) || null
+    : null;
+
+  const currentTermObj = activeSelectedPlan
+    ? {
+        months: activeSelectedPlan.lockInMonths,
+        label: `${activeSelectedPlan.lockInMonths} Months`,
+        sublabel: activeSelectedPlan.name,
+        rate: activeSelectedPlan.monthlyReturnRate,
+        apr: activeSelectedPlan.aprLabel || `${(activeSelectedPlan.monthlyReturnRate * 12 * 100).toFixed(1)}% APR`,
+      }
+    : terms.find((t) => t.months === selectedTerm) || terms[1] || terms[0];
+
+  const minPkg = activeSelectedPlan ? activeSelectedPlan.minAmount : pkgConfig.minAmount;
+  const maxPkg = activeSelectedPlan ? activeSelectedPlan.maxAmount : pkgConfig.maxAmount;
   const effectiveSelectedAmount = Math.min(Math.max(selectedAmount, minPkg), maxPkg);
+  const effectiveTermMonths = activeSelectedPlan ? activeSelectedPlan.lockInMonths : selectedTerm;
   const monthlyRate = currentTermObj.rate;
   const monthlyEst = effectiveSelectedAmount * monthlyRate;
-  const totalReturnsEst = monthlyEst * selectedTerm;
+  const totalReturnsEst = monthlyEst * effectiveTermMonths;
   const totalMaturity = effectiveSelectedAmount + totalReturnsEst;
 
-  const t1Max = Math.round(minPkg + (maxPkg - minPkg) * 0.2);
-  const t2Min = Math.round(minPkg + (maxPkg - minPkg) * 0.25);
-  const t2Max = Math.round(minPkg + (maxPkg - minPkg) * 0.65);
-  const t3Min = Math.round(minPkg + (maxPkg - minPkg) * 0.72);
+  const t1Max = Math.round(pkgConfig.minAmount + (pkgConfig.maxAmount - pkgConfig.minAmount) * 0.2);
+  const t2Min = Math.round(pkgConfig.minAmount + (pkgConfig.maxAmount - pkgConfig.minAmount) * 0.25);
+  const t2Max = Math.round(pkgConfig.minAmount + (pkgConfig.maxAmount - pkgConfig.minAmount) * 0.65);
+  const t3Min = Math.round(pkgConfig.minAmount + (pkgConfig.maxAmount - pkgConfig.minAmount) * 0.72);
 
-  const tiers = [
-    { title: 'Core Package', min: minPkg, max: t1Max, desc: 'Entry-level digital capital allocation with monthly distributions.' },
-    { title: 'Growth Package', min: t2Min, max: t2Max, desc: 'Balanced medium allocation with predictable monthly target credits.' },
-    { title: 'Prime Package', min: t3Min, max: maxPkg, desc: 'Maximum single package size with VIP counter settlement priority.' },
-  ];
+  const displayPlans =
+    pkgConfig.plans.length > 0
+      ? pkgConfig.plans
+      : [
+          {
+            id: 'default-core',
+            name: 'Core Package',
+            badge: '',
+            minAmount: pkgConfig.minAmount,
+            maxAmount: t1Max,
+            lockInMonths: selectedTerm,
+            monthlyReturnRate: monthlyRate,
+            aprLabel: currentTermObj.apr,
+            currency: 'USD',
+            isActive: true,
+            isFeatured: false,
+            description: 'Entry-level digital capital allocation with monthly distributions.',
+          },
+          {
+            id: 'default-growth',
+            name: 'Growth Package',
+            badge: 'Popular',
+            minAmount: t2Min,
+            maxAmount: t2Max,
+            lockInMonths: selectedTerm,
+            monthlyReturnRate: monthlyRate,
+            aprLabel: currentTermObj.apr,
+            currency: 'USD',
+            isActive: true,
+            isFeatured: true,
+            description: 'Balanced medium allocation with predictable monthly target credits.',
+          },
+          {
+            id: 'default-prime',
+            name: 'Prime Package',
+            badge: 'VIP',
+            minAmount: t3Min,
+            maxAmount: pkgConfig.maxAmount,
+            lockInMonths: selectedTerm,
+            monthlyReturnRate: monthlyRate,
+            aprLabel: currentTermObj.apr,
+            currency: 'USD',
+            isActive: true,
+            isFeatured: false,
+            description: 'Maximum single package size with VIP counter settlement priority.',
+          },
+        ];
 
   const rzpCommPct = Math.max(0, parseFloat(cmsSettings.razorpay_commission_percent || '5.0') || 5.0);
   const rzpGatewayPct = Math.max(0, parseFloat(cmsSettings.razorpay_gateway_fee_percent || '3.0') || 3.0);
   const rzpSpreadPct = Math.max(0, Number((rzpCommPct - rzpGatewayPct).toFixed(2)));
   const presetAmounts = Array.from(
-    new Set([minPkg, t1Max, Math.round((minPkg + maxPkg) / 2), t3Min, maxPkg])
-  ).sort((a, b) => a - b);
+    new Set([
+      minPkg,
+      Math.round(minPkg + (maxPkg - minPkg) * 0.25),
+      Math.round((minPkg + maxPkg) / 2),
+      Math.round(minPkg + (maxPkg - minPkg) * 0.75),
+      maxPkg,
+    ])
+  )
+    .filter((v) => v >= minPkg && v <= maxPkg)
+    .sort((a, b) => a - b);
 
   const handlePurchase = async () => {
     if (!user) {
@@ -180,7 +302,8 @@ export default function PackagesPage() {
       const res = await api.post('/packages/purchase', {
         amount: effectiveSelectedAmount,
         depositMethod,
-        lockInMonths: selectedTerm,
+        lockInMonths: effectiveTermMonths,
+        ...(activeSelectedPlan && pkgConfig.plans.length > 0 ? { planId: activeSelectedPlan.id } : {}),
       });
 
       if (res.data?.success) {
@@ -189,6 +312,7 @@ export default function PackagesPage() {
         setPurchaseSuccess(res.data.message || 'Investment package allocated successfully!');
         refreshBalances(true);
         notifyBalanceUpdated();
+        loadMyPackages();
 
         // If paying via crypto, UPI, Razorpay, or bank wire, automatically open the Deposit modal
         if (depositMethod === 'UPI' || depositMethod === 'USDT_TRC20' || depositMethod === 'BANK_WIRE' || depositMethod === 'RAZORPAY') {
@@ -236,13 +360,16 @@ export default function PackagesPage() {
       )}
 
       {/* DURATION SELECTOR TABS */}
-      <div className="max-w-2xl mx-auto p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex gap-2">
+      <div className="max-w-2xl mx-auto p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap gap-2">
         {terms.map((t) => (
           <button
             key={t.months}
-            onClick={() => setSelectedTerm(t.months)}
-            className={`flex-1 py-3 px-4 rounded-xl text-center transition-all ${
-              selectedTerm === t.months
+            onClick={() => {
+              setSelectedPlanId(null);
+              setSelectedTerm(t.months);
+            }}
+            className={`flex-1 min-w-[110px] py-3 px-4 rounded-xl text-center transition-all cursor-pointer ${
+              effectiveTermMonths === t.months && !activeSelectedPlan
                 ? 'bg-emerald-600 text-white font-black shadow-md'
                 : 'bg-white/70 dark:bg-slate-800/70 text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-slate-800 font-bold border border-slate-200/80 dark:border-slate-700/80'
             }`}
@@ -250,7 +377,7 @@ export default function PackagesPage() {
             <div className="text-sm">{t.label}</div>
             <div
               className={`text-[11px] font-bold ${
-                selectedTerm === t.months
+                effectiveTermMonths === t.months && !activeSelectedPlan
                   ? 'text-emerald-100'
                   : 'text-emerald-600 dark:text-emerald-400'
               }`}
@@ -261,64 +388,213 @@ export default function PackagesPage() {
         ))}
       </div>
 
-      {/* TIERS GRID */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-        {tiers.map((tier, idx) => (
-          <div
-            key={idx}
-            className={`p-8 rounded-2xl bg-white dark:bg-slate-900 border transition-all ${
-              selectedAmount >= tier.min && selectedAmount <= tier.max
-                ? 'border-emerald-600 shadow-xl ring-2 ring-emerald-500/20'
-                : 'border-slate-200 dark:border-slate-800 shadow-sm'
-            }`}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                {tier.title}
-              </span>
-              <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400">
-                {selectedTerm}-Month Term
-              </span>
-            </div>
-
-            <div className="space-y-1">
-              <p className="text-2xl font-black text-slate-900 dark:text-white">
-                ${tier.min.toLocaleString()} – ${tier.max.toLocaleString()}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">USD per allocation</p>
-            </div>
-
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-4 leading-relaxed">
-              {tier.desc}
-            </p>
-
-            <div className="mt-6 pt-6 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                <span>{(monthlyRate * 100).toFixed(2)}% monthly return ({currentTermObj.apr})</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Credited {vars.payout_day} of each month via double-entry ledger</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Principal released automatically at {selectedTerm}-month maturity</span>
-              </div>
-            </div>
-
-            <button
-              onClick={() => setSelectedAmount(tier.min)}
-              className="mt-6 w-full py-2.5 rounded-xl font-bold text-xs border border-emerald-600 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition-colors"
+      {/* LIVE PUBLIC FD PLANS GRID (ADMIN-MANAGED) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+        {displayPlans.map((plan) => {
+          const isPlanSelected =
+            selectedPlanId === plan.id ||
+            (!selectedPlanId && selectedAmount >= plan.minAmount && selectedAmount <= plan.maxAmount && effectiveTermMonths === plan.lockInMonths);
+          const planRatePct = (Number(plan.monthlyReturnRate) * 100).toFixed(2);
+          return (
+            <div
+              key={plan.id}
+              className={`p-8 rounded-2xl bg-white dark:bg-slate-900 border transition-all flex flex-col justify-between ${
+                isPlanSelected
+                  ? 'border-emerald-600 shadow-xl ring-2 ring-emerald-500/20'
+                  : plan.isFeatured
+                  ? 'border-emerald-500/40 shadow-md'
+                  : 'border-slate-200 dark:border-slate-800 shadow-sm'
+              }`}
             >
-              Select Tier (${tier.min.toLocaleString()})
-            </button>
-          </div>
-        ))}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                      {plan.name}
+                    </span>
+                    {plan.badge && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30">
+                        {plan.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                    {plan.lockInMonths}-Month Term
+                  </span>
+                </div>
+
+                <div className="space-y-1">
+                  <p className="text-2xl font-black text-slate-900 dark:text-white">
+                    ${Number(plan.minAmount).toLocaleString()} – ${Number(plan.maxAmount).toLocaleString()}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {plan.currency || 'USD'} per allocation
+                  </p>
+                </div>
+
+                <p className="text-sm text-slate-600 dark:text-slate-400 mt-4 leading-relaxed">
+                  {plan.description}
+                </p>
+
+                <div className="mt-6 pt-6 border-t border-slate-100 dark:border-slate-800 space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>{planRatePct}% monthly return ({plan.aprLabel || `${(Number(plan.monthlyReturnRate) * 1200).toFixed(1)}% APR`})</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>Credited {vars.payout_day} of each month via double-entry ledger</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>Principal released automatically at {plan.lockInMonths}-month maturity</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (pkgConfig.plans.length > 0) setSelectedPlanId(plan.id);
+                  setSelectedTerm(plan.lockInMonths);
+                  setSelectedAmount(plan.minAmount);
+                  document.getElementById('fd-allocation-desk')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className={`mt-6 w-full py-2.5 rounded-xl font-bold text-xs border transition-colors cursor-pointer ${
+                  isPlanSelected
+                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                    : 'border-emerald-600 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
+                }`}
+              >
+                {isPlanSelected
+                  ? `Selected: ${plan.name} ($${Number(plan.minAmount).toLocaleString()}+)`
+                  : `Select ${plan.name} ($${Number(plan.minAmount).toLocaleString()})`}
+              </button>
+            </div>
+          );
+        })}
       </div>
 
+      {/* LIVE USER FIXED DEPOSIT PACKAGES (INCLUDES ADMIN-DEPLOYED & SELF-PURCHASED FDs) */}
+      {user && (
+        <div className="rounded-3xl p-6 sm:p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-500" />
+                <span>My Fixed Deposit Packages ({userPackages.length})</span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                All active, pending, and matured Fixed Deposits on your Avora Bank account — updated in real time.
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={loadMyPackages}
+                disabled={userPackagesLoading}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${userPackagesLoading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+              <Link
+                href="/dashboard?tab=packages"
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <span>Open Full Portfolio</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          {userPackagesLoading && userPackages.length === 0 ? (
+            <div className="py-10 text-center text-slate-500 text-xs flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-emerald-500" />
+              <span>Loading your Fixed Deposit packages...</span>
+            </div>
+          ) : userPackages.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+              You don&apos;t have any Fixed Deposit packages yet. Choose a plan above or allocate below to start earning monthly returns.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {userPackages.map((pkg) => {
+                const statusColors =
+                  pkg.status === 'ACTIVE'
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                    : pkg.status === 'PENDING_PAYMENT'
+                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30'
+                    : pkg.status === 'CANCELLED'
+                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                    : 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30';
+                return (
+                  <div
+                    key={pkg.id}
+                    className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-xs text-emerald-600 dark:text-emerald-400">
+                        {pkg.packageCode}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${statusColors}`}>
+                        {pkg.status}
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline justify-between">
+                      <div>
+                        <p className="text-xl font-black font-mono text-slate-900 dark:text-white">
+                          ${parseFloat(pkg.amount || '0').toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {pkg.currency || 'USD'}
+                        </p>
+                        <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                          +${parseFloat(pkg.projectedMonthly || '0').toFixed(2)}/mo ({pkg.returnRatePercent || '1.0%'})
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400">
+                        {pkg.lockInMonths} Months
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px] pt-2 border-t border-slate-200/80 dark:border-slate-800">
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Start Date</span>
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                          {pkg.lockInStart ? new Date(pkg.lockInStart).toLocaleDateString() : 'Pending'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Maturity Date</span>
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                          {pkg.lockInEnd ? new Date(pkg.lockInEnd).toLocaleDateString() : 'Pending'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {pkg.status === 'ACTIVE' && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                          <span>Earned: +${parseFloat(pkg.totalEarned || '0').toFixed(2)}</span>
+                          <span>{pkg.progressPercent || 0}% ({pkg.daysRemaining ?? 0}d left)</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-500 rounded-full transition-all"
+                            style={{ width: `${Math.min(100, Math.max(2, pkg.progressPercent || 0))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* CUSTOM ALLOCATOR & RETURN CALCULATOR */}
-      <div className="max-w-3xl mx-auto rounded-3xl p-8 sm:p-10 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md space-y-8">
+      <div id="fd-allocation-desk" className="max-w-3xl mx-auto rounded-3xl p-8 sm:p-10 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md space-y-8">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -352,7 +628,7 @@ export default function PackagesPage() {
               />
             </div>
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400">
-              {selectedTerm} Months @ {(monthlyRate * 100).toFixed(2)}%/mo
+              {activeSelectedPlan ? `${activeSelectedPlan.name} · ` : ''}{effectiveTermMonths} Months @ {(monthlyRate * 100).toFixed(2)}%/mo
             </span>
           </div>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
@@ -406,7 +682,7 @@ export default function PackagesPage() {
             <span className="text-[11px] text-slate-400">{(monthlyRate * 100).toFixed(2)}% / month</span>
           </div>
           <div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">Total {selectedTerm}-Month Returns</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">Total {effectiveTermMonths}-Month Returns</span>
             <p className="font-mono text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
               +${totalReturnsEst.toFixed(2)} USD
             </p>
@@ -632,7 +908,7 @@ export default function PackagesPage() {
               </>
             ) : (
               <>
-                Confirm & Activate {selectedTerm}-Month FD Package (${effectiveSelectedAmount.toLocaleString()} USD)
+                Confirm & Activate {effectiveTermMonths}-Month FD Package (${effectiveSelectedAmount.toLocaleString()} USD)
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

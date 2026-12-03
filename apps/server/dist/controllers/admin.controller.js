@@ -64,6 +64,39 @@ const startupCategories_1 = require("../constants/startupCategories");
 const notification_provider_1 = require("../adapters/notification/notification.provider");
 const adminActivityStream_service_1 = require("../services/adminActivityStream.service");
 decimal_js_1.default.set({ precision: 28, rounding: decimal_js_1.default.ROUND_HALF_UP });
+function normalizeMonthlyRateDecimal(rawRate, rawPct) {
+    if (rawPct !== undefined && rawPct !== null && String(rawPct).trim() !== '') {
+        const pctNum = parseFloat(String(rawPct).replace('%', '').trim());
+        if (!Number.isFinite(pctNum) || pctNum <= 0 || pctNum > 50) {
+            throw new Error('Monthly yield rate (%) must be greater than 0% and at most 50%/mo.');
+        }
+        return new decimal_js_1.default(pctNum).div(100);
+    }
+    if (rawRate === undefined || rawRate === null || String(rawRate).trim() === '') {
+        return new decimal_js_1.default('0.0100');
+    }
+    const str = String(rawRate).trim();
+    const hasPercentSign = str.endsWith('%');
+    const parsed = parseFloat(str.replace('%', '').trim());
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error('Monthly yield rate must be a valid positive number.');
+    }
+    let decimalRate;
+    if (hasPercentSign) {
+        decimalRate = new decimal_js_1.default(parsed).div(100);
+    }
+    else if (parsed > 0.5 && parsed <= 50) {
+        // Gracefully normalize accidental percentage input (e.g. "1.5" -> 0.015)
+        decimalRate = new decimal_js_1.default(parsed).div(100);
+    }
+    else {
+        decimalRate = new decimal_js_1.default(parsed);
+    }
+    if (decimalRate.lte(0) || decimalRate.gt(0.5)) {
+        throw new Error('Monthly yield rate cannot exceed 50%/mo (0.50 decimal). Please enter a valid monthly rate.');
+    }
+    return decimalRate;
+}
 class AdminController {
     /**
      * List all packages
@@ -1641,13 +1674,13 @@ class AdminController {
         }
     }
     /**
-     * Update investment package FD lock-in tenure, start date & maturity date
+     * Update investment package FD details: principal, currency, yield rate, lock-in tenure, dates, status & notes
      */
     async updatePackageTenure(req, res, next) {
         try {
-            const adminUserId = req.user.id;
+            const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
             const packageId = req.params.id;
-            const { lockInMonths, newStartDate, newEndDate, returnRateSnapshot, adminNotes } = req.body;
+            const { amount, currency, lockInMonths, newStartDate, newEndDate, returnRateSnapshot, returnRatePct, status, depositMethod, adminNotes, } = req.body;
             const pkg = await prisma_1.prisma.investmentPackage.findUnique({
                 where: { id: packageId },
                 include: { user: true },
@@ -1656,9 +1689,53 @@ class AdminController {
                 return res.status(404).json({ success: false, message: 'Investment package not found' });
             }
             const updateData = {};
-            let calculatedEndDate = null;
+            const oldAmountDec = new decimal_js_1.default(pkg.amount.toString());
+            let nextAmountDec = oldAmountDec;
+            if (amount !== undefined && amount !== null && String(amount).trim() !== '') {
+                const parsedAmt = parseFloat(String(amount));
+                if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+                    return res.status(400).json({ success: false, message: 'Principal amount must be a valid positive number' });
+                }
+                nextAmountDec = new decimal_js_1.default(parsedAmt);
+                updateData.amount = nextAmountDec.toFixed(8);
+            }
+            const oldCurrency = (pkg.currency || 'USD').toUpperCase();
+            let nextCurrency = oldCurrency;
+            if (currency !== undefined && currency !== null && String(currency).trim() !== '') {
+                nextCurrency = String(currency).trim().toUpperCase();
+                if (!/^[A-Z0-9]{2,10}$/.test(nextCurrency)) {
+                    return res.status(400).json({ success: false, message: 'Invalid currency code' });
+                }
+                updateData.currency = nextCurrency;
+            }
+            const allowedStatuses = [
+                client_1.PackageStatus.PENDING_PAYMENT,
+                client_1.PackageStatus.ACTIVE,
+                client_1.PackageStatus.MATURED,
+                client_1.PackageStatus.WITHDRAWAL_REQUESTED,
+                client_1.PackageStatus.SETTLED,
+                client_1.PackageStatus.CANCELLED,
+            ];
+            let nextStatus = pkg.status;
+            if (status !== undefined && status !== null && String(status).trim() !== '') {
+                const upperStatus = String(status).trim().toUpperCase();
+                if (!allowedStatuses.includes(upperStatus)) {
+                    return res.status(400).json({ success: false, message: `Invalid FD status. Allowed: ${allowedStatuses.join(', ')}` });
+                }
+                nextStatus = upperStatus;
+                updateData.status = nextStatus;
+            }
             let effectiveStartDate = new Date(pkg.lockInStart || pkg.purchaseDate || pkg.createdAt || new Date());
-            if (newStartDate) {
+            let nextLockMonths = pkg.lockInMonths || 6;
+            if (lockInMonths !== undefined && lockInMonths !== null && String(lockInMonths).trim() !== '') {
+                const months = parseInt(String(lockInMonths), 10);
+                if (isNaN(months) || months < 1 || months > 60) {
+                    return res.status(400).json({ success: false, message: 'lockInMonths must be an integer between 1 and 60' });
+                }
+                nextLockMonths = months;
+                updateData.lockInMonths = months;
+            }
+            if (newStartDate !== undefined && newStartDate !== null && String(newStartDate).trim() !== '') {
                 const parsedStart = new Date(newStartDate);
                 if (isNaN(parsedStart.getTime())) {
                     return res.status(400).json({ success: false, message: 'Invalid custom start date' });
@@ -1666,28 +1743,25 @@ class AdminController {
                 effectiveStartDate = parsedStart;
                 updateData.lockInStart = parsedStart;
                 updateData.purchaseDate = parsedStart;
-                const targetMonths = lockInMonths !== undefined && lockInMonths !== null && lockInMonths !== ''
-                    ? parseInt(lockInMonths, 10)
-                    : pkg.lockInMonths;
-                if (!isNaN(targetMonths) && targetMonths >= 1 && targetMonths <= 60) {
-                    calculatedEndDate = new Date(effectiveStartDate);
-                    calculatedEndDate.setMonth(calculatedEndDate.getMonth() + targetMonths);
-                    updateData.lockInEnd = calculatedEndDate;
-                    updateData.withdrawalEligibilityDate = calculatedEndDate;
-                }
+                const computedEnd = (0, package_service_1.getCycleDueDate)(effectiveStartDate, nextLockMonths);
+                updateData.lockInEnd = computedEnd;
+                updateData.withdrawalEligibilityDate = computedEnd;
             }
-            if (lockInMonths !== undefined && lockInMonths !== null && lockInMonths !== '') {
-                const months = parseInt(lockInMonths, 10);
-                if (isNaN(months) || months < 1 || months > 60) {
-                    return res.status(400).json({ success: false, message: 'lockInMonths must be an integer between 1 and 60' });
-                }
-                updateData.lockInMonths = months;
-                calculatedEndDate = new Date(effectiveStartDate);
-                calculatedEndDate.setMonth(calculatedEndDate.getMonth() + months);
-                updateData.lockInEnd = calculatedEndDate;
-                updateData.withdrawalEligibilityDate = calculatedEndDate;
+            else if (updateData.lockInMonths !== undefined) {
+                const computedEnd = (0, package_service_1.getCycleDueDate)(effectiveStartDate, nextLockMonths);
+                updateData.lockInEnd = computedEnd;
+                updateData.withdrawalEligibilityDate = computedEnd;
             }
-            if (newEndDate) {
+            // If activating a previously PENDING_PAYMENT FD without dates, populate start & end dates
+            if (nextStatus === client_1.PackageStatus.ACTIVE && !pkg.lockInStart && !updateData.lockInStart) {
+                const now = new Date();
+                const computedEnd = (0, package_service_1.getCycleDueDate)(now, nextLockMonths);
+                updateData.lockInStart = now;
+                updateData.purchaseDate = now;
+                updateData.lockInEnd = computedEnd;
+                updateData.withdrawalEligibilityDate = computedEnd;
+            }
+            if (newEndDate !== undefined && newEndDate !== null && String(newEndDate).trim() !== '') {
                 const customDate = new Date(newEndDate);
                 if (isNaN(customDate.getTime())) {
                     return res.status(400).json({ success: false, message: 'Invalid custom end date' });
@@ -1695,19 +1769,154 @@ class AdminController {
                 updateData.lockInEnd = customDate;
                 updateData.withdrawalEligibilityDate = customDate;
             }
-            if (returnRateSnapshot !== undefined && returnRateSnapshot !== null && returnRateSnapshot !== '') {
-                updateData.returnRateSnapshot = new decimal_js_1.default(returnRateSnapshot);
+            if ((returnRatePct !== undefined && returnRatePct !== null && String(returnRatePct).trim() !== '') ||
+                (returnRateSnapshot !== undefined && returnRateSnapshot !== null && String(returnRateSnapshot).trim() !== '')) {
+                try {
+                    const normalizedRate = normalizeMonthlyRateDecimal(returnRateSnapshot, returnRatePct);
+                    updateData.returnRateSnapshot = normalizedRate.toFixed(4);
+                }
+                catch (rateErr) {
+                    return res.status(400).json({ success: false, message: rateErr.message || 'Invalid monthly yield rate' });
+                }
             }
-            if (adminNotes) {
+            if (depositMethod !== undefined && depositMethod !== null && String(depositMethod).trim() !== '') {
+                updateData.depositMethod = String(depositMethod).trim().slice(0, 50);
+            }
+            if (adminNotes !== undefined && adminNotes !== null && String(adminNotes).trim() !== '') {
+                const noteLine = String(adminNotes).trim();
                 updateData.adminNotes = pkg.adminNotes
-                    ? `${pkg.adminNotes}\n[${new Date().toISOString()}] ${adminNotes}`
-                    : adminNotes;
+                    ? `${pkg.adminNotes}\n[${new Date().toISOString()}] ${noteLine}`
+                    : noteLine;
             }
-            const updated = await prisma_1.prisma.investmentPackage.update({
-                where: { id: packageId },
-                data: updateData,
-                include: { user: true, returns: true },
-            });
+            const wasLocked = pkg.status === client_1.PackageStatus.ACTIVE || pkg.status === client_1.PackageStatus.WITHDRAWAL_REQUESTED;
+            const willBeLocked = nextStatus === client_1.PackageStatus.ACTIVE || nextStatus === client_1.PackageStatus.WITHDRAWAL_REQUESTED;
+            const updated = await prisma_1.prisma.$transaction(async (tx) => {
+                const wallet = await ledger_service_1.ledgerService.ensureWallet(pkg.userId);
+                if (oldCurrency === nextCurrency) {
+                    const prevLockedContribution = wasLocked ? oldAmountDec : new decimal_js_1.default(0);
+                    const nextLockedContribution = willBeLocked ? nextAmountDec : new decimal_js_1.default(0);
+                    const lockedDelta = nextLockedContribution.minus(prevLockedContribution);
+                    if (!lockedDelta.isZero()) {
+                        const lockedBal = await ledger_service_1.ledgerService.lockWalletBalance(tx, wallet.id, nextCurrency);
+                        const currentLocked = new decimal_js_1.default(lockedBal.lockedPrincipal.toString());
+                        const nextLockedTotal = decimal_js_1.default.max(new decimal_js_1.default(0), currentLocked.plus(lockedDelta));
+                        await tx.walletBalance.update({
+                            where: { id: lockedBal.id },
+                            data: { lockedPrincipal: nextLockedTotal.toFixed(8) },
+                        });
+                        const absDelta = lockedDelta.abs();
+                        await ledger_service_1.ledgerService.recordJournal(tx, {
+                            idempotencyKey: `ADMIN-PKG-EDIT-${pkg.id}-${Date.now()}`,
+                            referenceType: client_1.JournalReferenceType.ADJUSTMENT,
+                            referenceId: pkg.packageCode,
+                            notes: `Admin edited FD ${pkg.packageCode}: lockedPrincipal delta ${lockedDelta.isPositive() ? '+' : ''}${lockedDelta.toFixed(2)} ${nextCurrency}`,
+                            createdBy: adminUserId,
+                            entries: lockedDelta.isPositive()
+                                ? [
+                                    {
+                                        accountId: `PLATFORM_TREASURY_${nextCurrency}`,
+                                        direction: 'DEBIT',
+                                        amount: absDelta.toFixed(8),
+                                        currency: nextCurrency,
+                                    },
+                                    {
+                                        accountId: `USER_LOCKED_PRINCIPAL_${nextCurrency}`,
+                                        userId: pkg.userId,
+                                        direction: 'CREDIT',
+                                        amount: absDelta.toFixed(8),
+                                        currency: nextCurrency,
+                                    },
+                                ]
+                                : [
+                                    {
+                                        accountId: `USER_LOCKED_PRINCIPAL_${nextCurrency}`,
+                                        userId: pkg.userId,
+                                        direction: 'DEBIT',
+                                        amount: absDelta.toFixed(8),
+                                        currency: nextCurrency,
+                                    },
+                                    {
+                                        accountId: `PLATFORM_TREASURY_${nextCurrency}`,
+                                        direction: 'CREDIT',
+                                        amount: absDelta.toFixed(8),
+                                        currency: nextCurrency,
+                                    },
+                                ],
+                        });
+                    }
+                }
+                else {
+                    if (wasLocked && oldAmountDec.greaterThan(0)) {
+                        const oldBal = await ledger_service_1.ledgerService.lockWalletBalance(tx, wallet.id, oldCurrency);
+                        const currOldLocked = new decimal_js_1.default(oldBal.lockedPrincipal.toString());
+                        const releaseOld = decimal_js_1.default.min(currOldLocked, oldAmountDec);
+                        await tx.walletBalance.update({
+                            where: { id: oldBal.id },
+                            data: { lockedPrincipal: decimal_js_1.default.max(new decimal_js_1.default(0), currOldLocked.minus(releaseOld)).toFixed(8) },
+                        });
+                        if (releaseOld.greaterThan(0)) {
+                            await ledger_service_1.ledgerService.recordJournal(tx, {
+                                idempotencyKey: `ADMIN-PKG-CUR-OUT-${pkg.id}-${Date.now()}`,
+                                referenceType: client_1.JournalReferenceType.ADJUSTMENT,
+                                referenceId: pkg.packageCode,
+                                notes: `Admin currency change on FD ${pkg.packageCode}: released ${releaseOld.toFixed(2)} ${oldCurrency}`,
+                                createdBy: adminUserId,
+                                entries: [
+                                    {
+                                        accountId: `USER_LOCKED_PRINCIPAL_${oldCurrency}`,
+                                        userId: pkg.userId,
+                                        direction: 'DEBIT',
+                                        amount: releaseOld.toFixed(8),
+                                        currency: oldCurrency,
+                                    },
+                                    {
+                                        accountId: `PLATFORM_TREASURY_${oldCurrency}`,
+                                        direction: 'CREDIT',
+                                        amount: releaseOld.toFixed(8),
+                                        currency: oldCurrency,
+                                    },
+                                ],
+                            });
+                        }
+                    }
+                    if (willBeLocked && nextAmountDec.greaterThan(0)) {
+                        const newBal = await ledger_service_1.ledgerService.lockWalletBalance(tx, wallet.id, nextCurrency);
+                        const currNewLocked = new decimal_js_1.default(newBal.lockedPrincipal.toString());
+                        await tx.walletBalance.update({
+                            where: { id: newBal.id },
+                            data: { lockedPrincipal: currNewLocked.plus(nextAmountDec).toFixed(8) },
+                        });
+                        await ledger_service_1.ledgerService.recordJournal(tx, {
+                            idempotencyKey: `ADMIN-PKG-CUR-IN-${pkg.id}-${Date.now()}`,
+                            referenceType: client_1.JournalReferenceType.ADJUSTMENT,
+                            referenceId: pkg.packageCode,
+                            notes: `Admin currency change on FD ${pkg.packageCode}: locked ${nextAmountDec.toFixed(2)} ${nextCurrency}`,
+                            createdBy: adminUserId,
+                            entries: [
+                                {
+                                    accountId: `PLATFORM_TREASURY_${nextCurrency}`,
+                                    direction: 'DEBIT',
+                                    amount: nextAmountDec.toFixed(8),
+                                    currency: nextCurrency,
+                                },
+                                {
+                                    accountId: `USER_LOCKED_PRINCIPAL_${nextCurrency}`,
+                                    userId: pkg.userId,
+                                    direction: 'CREDIT',
+                                    amount: nextAmountDec.toFixed(8),
+                                    currency: nextCurrency,
+                                },
+                            ],
+                        });
+                    }
+                }
+                return await tx.investmentPackage.update({
+                    where: { id: packageId },
+                    data: updateData,
+                    include: { user: true, returns: true },
+                });
+            }, { timeout: 30000, maxWait: 10000 });
+            const finalRateDec = new decimal_js_1.default(updated.returnRateSnapshot.toString());
             // Audit Log
             await prisma_1.prisma.adminAuditLog.create({
                 data: {
@@ -1715,17 +1924,431 @@ class AdminController {
                     action: 'UPDATE_PACKAGE_TENURE',
                     entity: 'InvestmentPackage',
                     entityId: packageId,
-                    details: `Updated package ${pkg.packageCode} tenure to ${updateData.lockInMonths || pkg.lockInMonths} months. Start: ${updated.lockInStart?.toISOString()}, Lock end: ${updated.lockInEnd?.toISOString()}. Notes: ${adminNotes || 'None'}`,
+                    details: `Updated FD ${pkg.packageCode}: Amount ${oldAmountDec.toFixed(2)} ${oldCurrency} -> ${nextAmountDec.toFixed(2)} ${nextCurrency}, Status ${pkg.status} -> ${updated.status}, Rate ${(finalRateDec.times(100)).toFixed(2)}%/mo, Tenure ${updated.lockInMonths}m, Start ${updated.lockInStart?.toISOString() || 'N/A'}, End ${updated.lockInEnd?.toISOString() || 'N/A'}. Notes: ${adminNotes || 'None'}`,
+                },
+            });
+            adminActivityStream_service_1.adminActivityStreamService
+                .recordEvent({
+                referenceCode: updated.packageCode,
+                userId: updated.userId,
+                userName: `${updated.user?.firstName || ''} ${updated.user?.lastName || ''}`.trim() || updated.user?.email,
+                userEmail: updated.user?.email,
+                category: 'FIXED_DEPOSIT',
+                action: 'INVEST',
+                asset: updated.currency,
+                amount: nextAmountDec.toFixed(2),
+                fiatValueUsd: nextAmountDec.toFixed(2),
+                status: updated.status === 'PENDING_PAYMENT'
+                    ? 'PENDING'
+                    : updated.status === 'CANCELLED'
+                        ? 'CANCELLED'
+                        : 'COMPLETED',
+                paymentStatus: 'SETTLED',
+                lifecycleStage: `Admin Edited FD (${updated.lockInMonths}m @ ${finalRateDec.times(100).toFixed(2)}%/mo, ${updated.status})`,
+                paymentMethod: updated.depositMethod || 'ADMIN_EDIT',
+                edgeCaseFlag: 'NONE',
+                summary: `Admin updated FD ${updated.packageCode} (${nextAmountDec.toFixed(2)} ${updated.currency}, ${finalRateDec.times(100).toFixed(2)}%/mo, ${updated.lockInMonths}m, ${updated.status})`,
+                metadata: { adminUserId },
+            })
+                .catch(() => { });
+            res.json({
+                success: true,
+                message: `Fixed Deposit ${pkg.packageCode} updated (${nextAmountDec.toFixed(2)} ${updated.currency} · ${finalRateDec.times(100).toFixed(2)}%/mo · ${updated.lockInMonths} months · ${updated.status}).`,
+                data: {
+                    ...updated,
+                    amount: nextAmountDec.toFixed(2),
+                    monthlyRateDecimal: finalRateDec.toNumber(),
+                    returnRateSnapshot: finalRateDec.times(100).toFixed(2).replace(/\.00$/, '.0') + '%',
+                    returnRatePercent: finalRateDec.times(100).toFixed(2).replace(/\.00$/, '.0') + '%',
+                },
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * Admin: Delete an existing/old Fixed Deposit package cleanly with safe balance & FK reconciliation
+     */
+    async deletePackage(req, res, next) {
+        try {
+            const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
+            const packageId = req.params.id;
+            const refundToAvailable = req.body?.refundToAvailable === true ||
+                req.body?.refundToAvailable === 'true' ||
+                req.query?.refundToAvailable === 'true';
+            const reason = String(req.body?.reason || req.body?.adminNotes || 'Deleted by administrator').trim();
+            const pkg = await prisma_1.prisma.investmentPackage.findUnique({
+                where: { id: packageId },
+                include: {
+                    user: { select: { id: true, email: true, firstName: true, lastName: true } },
+                    returns: true,
+                },
+            });
+            if (!pkg) {
+                return res.status(404).json({ success: false, message: 'Investment package not found' });
+            }
+            const amountDec = new decimal_js_1.default(pkg.amount.toString());
+            const upperCurrency = (pkg.currency || 'USD').toUpperCase();
+            const wasLocked = pkg.status === client_1.PackageStatus.ACTIVE || pkg.status === client_1.PackageStatus.WITHDRAWAL_REQUESTED;
+            let refundedAmountStr = '0.00';
+            let releasedLockedStr = '0.00';
+            await prisma_1.prisma.$transaction(async (tx) => {
+                if (wasLocked && amountDec.greaterThan(0)) {
+                    const wallet = await ledger_service_1.ledgerService.ensureWallet(pkg.userId);
+                    const lockedBal = await ledger_service_1.ledgerService.lockWalletBalance(tx, wallet.id, upperCurrency);
+                    const currentLocked = new decimal_js_1.default(lockedBal.lockedPrincipal.toString());
+                    const currentAvail = new decimal_js_1.default(lockedBal.availableBalance.toString());
+                    const releaseAmt = decimal_js_1.default.min(currentLocked, amountDec);
+                    const newLocked = decimal_js_1.default.max(new decimal_js_1.default(0), currentLocked.minus(releaseAmt));
+                    releasedLockedStr = releaseAmt.toFixed(2);
+                    if (refundToAvailable) {
+                        const newAvail = currentAvail.plus(amountDec);
+                        refundedAmountStr = amountDec.toFixed(2);
+                        await tx.walletBalance.update({
+                            where: { id: lockedBal.id },
+                            data: {
+                                lockedPrincipal: newLocked.toFixed(8),
+                                availableBalance: newAvail.toFixed(8),
+                            },
+                        });
+                        const journalIdemp = `ADMIN-PKG-DEL-REFUND-${pkg.id}-${Date.now()}`;
+                        await ledger_service_1.ledgerService.recordJournal(tx, {
+                            idempotencyKey: journalIdemp,
+                            referenceType: client_1.JournalReferenceType.REVERSAL,
+                            referenceId: pkg.packageCode,
+                            notes: `Admin deleted FD ${pkg.packageCode} and refunded ${amountDec.toFixed(2)} ${upperCurrency} to available wallet (${reason})`,
+                            createdBy: adminUserId,
+                            entries: [
+                                {
+                                    accountId: `USER_LOCKED_PRINCIPAL_${upperCurrency}`,
+                                    userId: pkg.userId,
+                                    direction: 'DEBIT',
+                                    amount: amountDec.toFixed(8),
+                                    currency: upperCurrency,
+                                },
+                                {
+                                    accountId: `USER_AVAILABLE_${upperCurrency}`,
+                                    userId: pkg.userId,
+                                    direction: 'CREDIT',
+                                    amount: amountDec.toFixed(8),
+                                    currency: upperCurrency,
+                                },
+                            ],
+                        });
+                        await tx.transaction.create({
+                            data: {
+                                transactionCode: `TX-FD-DEL-${Date.now()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
+                                userId: pkg.userId,
+                                packageId: null,
+                                type: client_1.TransactionType.REVERSAL,
+                                amount: amountDec.toFixed(8),
+                                currency: upperCurrency,
+                                status: client_1.TransactionStatus.COMPLETED,
+                                balanceBefore: currentAvail.toFixed(8),
+                                balanceAfter: newAvail.toFixed(8),
+                                settlementReference: pkg.packageCode,
+                                createdBy: adminUserId,
+                                idempotencyKey: journalIdemp,
+                                notes: `FD ${pkg.packageCode} removed by admin; principal refunded to available wallet (${reason})`,
+                            },
+                        });
+                    }
+                    else {
+                        await tx.walletBalance.update({
+                            where: { id: lockedBal.id },
+                            data: { lockedPrincipal: newLocked.toFixed(8) },
+                        });
+                        if (releaseAmt.greaterThan(0)) {
+                            await ledger_service_1.ledgerService.recordJournal(tx, {
+                                idempotencyKey: `ADMIN-PKG-DEL-REV-${pkg.id}-${Date.now()}`,
+                                referenceType: client_1.JournalReferenceType.REVERSAL,
+                                referenceId: pkg.packageCode,
+                                notes: `Admin deleted FD ${pkg.packageCode} and reversed ${releaseAmt.toFixed(2)} ${upperCurrency} locked principal (${reason})`,
+                                createdBy: adminUserId,
+                                entries: [
+                                    {
+                                        accountId: `USER_LOCKED_PRINCIPAL_${upperCurrency}`,
+                                        userId: pkg.userId,
+                                        direction: 'DEBIT',
+                                        amount: releaseAmt.toFixed(8),
+                                        currency: upperCurrency,
+                                    },
+                                    {
+                                        accountId: `PLATFORM_TREASURY_${upperCurrency}`,
+                                        direction: 'CREDIT',
+                                        amount: releaseAmt.toFixed(8),
+                                        currency: upperCurrency,
+                                    },
+                                ],
+                            });
+                        }
+                    }
+                }
+                // Unlink non-cascading foreign keys before deleting InvestmentPackage
+                await tx.transaction.updateMany({
+                    where: { packageId },
+                    data: { packageId: null },
+                });
+                await tx.withdrawalRequest.updateMany({
+                    where: { packageId },
+                    data: { packageId: null },
+                });
+                await tx.packageReturn.deleteMany({
+                    where: { packageId },
+                });
+                // Clean up any early redemption requests referencing this package
+                await tx
+                    .$executeRawUnsafe(`DELETE FROM \`diw_fd_early_redemptions\` WHERE \`packageId\` = ?`, packageId)
+                    .catch(() => { });
+                // Reject any paired PENDING deposit request tied to this packageCode
+                await tx.depositRequest.updateMany({
+                    where: {
+                        userId: pkg.userId,
+                        status: client_1.DepositStatus.PENDING,
+                        adminNotes: { contains: pkg.packageCode },
+                    },
+                    data: {
+                        status: client_1.DepositStatus.REJECTED,
+                        reviewedBy: adminUserId,
+                        reviewedAt: new Date(),
+                        adminNotes: `Auto-cancelled because linked FD package ${pkg.packageCode} was deleted by admin (${reason})`,
+                    },
+                });
+                await tx.investmentPackage.delete({
+                    where: { id: packageId },
+                });
+            }, { timeout: 30000, maxWait: 10000 });
+            await prisma_1.prisma.adminAuditLog.create({
+                data: {
+                    userId: adminUserId,
+                    action: 'ADMIN_DELETE_PACKAGE',
+                    entity: 'InvestmentPackage',
+                    entityId: packageId,
+                    details: `Deleted FD package ${pkg.packageCode} (${amountDec.toFixed(2)} ${upperCurrency}, prior status: ${pkg.status}) for ${pkg.user?.email || pkg.userId}. Released Locked: ${releasedLockedStr}, Refunded to Wallet: ${refundedAmountStr}. Reason: ${reason}`,
+                },
+            });
+            adminActivityStream_service_1.adminActivityStreamService
+                .recordEvent({
+                referenceCode: pkg.packageCode,
+                userId: pkg.userId,
+                userName: `${pkg.user?.firstName || ''} ${pkg.user?.lastName || ''}`.trim() || pkg.user?.email || 'Investor',
+                userEmail: pkg.user?.email,
+                category: 'FIXED_DEPOSIT',
+                action: 'REDEMPTION',
+                asset: upperCurrency,
+                amount: amountDec.toFixed(2),
+                fiatValueUsd: amountDec.toFixed(2),
+                status: 'CANCELLED',
+                paymentStatus: refundToAvailable ? 'REFUNDED' : 'CANCELLED',
+                lifecycleStage: refundToAvailable
+                    ? 'Admin Deleted FD & Refunded Principal to Wallet'
+                    : 'Admin Deleted FD Record',
+                balanceDelta: refundToAvailable
+                    ? `+$${refundedAmountStr} ${upperCurrency} (Refunded to Available)`
+                    : wasLocked
+                        ? `-$${releasedLockedStr} ${upperCurrency} (Locked Released)`
+                        : '0.00',
+                paymentMethod: pkg.depositMethod || 'ADMIN_DELETE',
+                edgeCaseFlag: 'NONE',
+                summary: `Admin deleted FD ${pkg.packageCode} (${amountDec.toFixed(2)} ${upperCurrency}, prior status ${pkg.status}). Reason: ${reason}`,
+                metadata: { adminUserId, refundToAvailable, priorStatus: pkg.status },
+            })
+                .catch(() => { });
+            res.json({
+                success: true,
+                message: refundToAvailable && wasLocked
+                    ? `FD package ${pkg.packageCode} deleted and $${refundedAmountStr} ${upperCurrency} refunded to ${pkg.user?.email}'s available wallet.`
+                    : `FD package ${pkg.packageCode} permanently deleted.${wasLocked ? ` ($${releasedLockedStr} ${upperCurrency} locked principal released)` : ''}`,
+                data: {
+                    deletedId: packageId,
+                    packageCode: pkg.packageCode,
+                    releasedLocked: releasedLockedStr,
+                    refundedToAvailable: refundedAmountStr,
+                },
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * Admin: List all Public FD Plans (shown on /packages frontend catalog)
+     */
+    async getPublicFdPlans(req, res, next) {
+        try {
+            const plans = await package_service_1.packageService.getPublicFdPlans(true);
+            res.json({ success: true, data: plans, plans });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * Admin: Create a new Public FD Plan visible on /packages frontend
+     */
+    async createPublicFdPlan(req, res, next) {
+        try {
+            const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
+            const { name, badge, description, minAmount, maxAmount, lockInMonths, monthlyReturnPct, monthlyReturnRate, currency = 'USD', isActive = true, isFeatured = false, } = req.body;
+            if (!name || !String(name).trim()) {
+                return res.status(400).json({ success: false, message: 'Plan name is required' });
+            }
+            const minAmt = Number(minAmount);
+            const maxAmt = Number(maxAmount);
+            const months = parseInt(String(lockInMonths), 10);
+            if (!Number.isFinite(minAmt) || minAmt <= 0 || !Number.isFinite(maxAmt) || maxAmt < minAmt) {
+                return res.status(400).json({ success: false, message: 'Valid minAmount and maxAmount (maxAmount >= minAmount) are required' });
+            }
+            if (isNaN(months) || months < 1 || months > 60) {
+                return res.status(400).json({ success: false, message: 'lockInMonths must be between 1 and 60' });
+            }
+            let rateDec;
+            try {
+                rateDec = normalizeMonthlyRateDecimal(monthlyReturnRate, monthlyReturnPct);
+            }
+            catch (e) {
+                return res.status(400).json({ success: false, message: e.message || 'Invalid monthly return rate' });
+            }
+            const existing = await package_service_1.packageService.getPublicFdPlans(true);
+            const nowIso = new Date().toISOString();
+            const newPlan = {
+                id: `fd-plan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                name: String(name).trim(),
+                badge: badge ? String(badge).trim() : '',
+                description: String(description || `${months}-month Fixed Deposit plan earning ${rateDec.times(100).toFixed(2)}% monthly returns.`).trim(),
+                minAmount: minAmt,
+                maxAmount: maxAmt,
+                lockInMonths: months,
+                monthlyReturnRate: Number(rateDec.toFixed(4)),
+                aprLabel: `${rateDec.times(1200).toFixed(1)}% APR`,
+                currency: String(currency || 'USD').trim().toUpperCase(),
+                isActive: isActive !== false && isActive !== 'false',
+                isFeatured: isFeatured === true || isFeatured === 'true',
+                sortOrder: existing.length + 1,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+            };
+            const saved = await package_service_1.packageService.savePublicFdPlans([...existing, newPlan]);
+            await prisma_1.prisma.adminAuditLog.create({
+                data: {
+                    userId: adminUserId,
+                    action: 'ADMIN_CREATE_FD_PLAN',
+                    entity: 'PublicFdPlan',
+                    entityId: newPlan.id,
+                    details: `Created Public FD Plan "${newPlan.name}" ($${minAmt}-$${maxAmt} ${newPlan.currency}, ${months}m @ ${(newPlan.monthlyReturnRate * 100).toFixed(2)}%/mo, active=${newPlan.isActive})`,
+                },
+            });
+            res.status(201).json({
+                success: true,
+                message: `Public FD Plan "${newPlan.name}" created and published to /packages.`,
+                data: newPlan,
+                plans: saved,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * Admin: Edit an existing Public FD Plan
+     */
+    async updatePublicFdPlan(req, res, next) {
+        try {
+            const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
+            const planId = String(req.params.planId || '').trim();
+            const existing = await package_service_1.packageService.getPublicFdPlans(true);
+            const idx = existing.findIndex((p) => p.id === planId);
+            if (idx === -1) {
+                return res.status(404).json({ success: false, message: 'Public FD Plan not found' });
+            }
+            const current = existing[idx];
+            const { name, badge, description, minAmount, maxAmount, lockInMonths, monthlyReturnPct, monthlyReturnRate, currency, isActive, isFeatured, sortOrder, } = req.body;
+            const nextMin = minAmount !== undefined && minAmount !== '' ? Number(minAmount) : current.minAmount;
+            const nextMax = maxAmount !== undefined && maxAmount !== '' ? Number(maxAmount) : current.maxAmount;
+            const nextMonths = lockInMonths !== undefined && lockInMonths !== '' ? parseInt(String(lockInMonths), 10) : current.lockInMonths;
+            if (!Number.isFinite(nextMin) || nextMin <= 0 || !Number.isFinite(nextMax) || nextMax < nextMin) {
+                return res.status(400).json({ success: false, message: 'Invalid minAmount / maxAmount range' });
+            }
+            if (isNaN(nextMonths) || nextMonths < 1 || nextMonths > 60) {
+                return res.status(400).json({ success: false, message: 'lockInMonths must be between 1 and 60' });
+            }
+            let nextRate = current.monthlyReturnRate;
+            if ((monthlyReturnPct !== undefined && monthlyReturnPct !== null && String(monthlyReturnPct).trim() !== '') ||
+                (monthlyReturnRate !== undefined && monthlyReturnRate !== null && String(monthlyReturnRate).trim() !== '')) {
+                try {
+                    nextRate = Number(normalizeMonthlyRateDecimal(monthlyReturnRate, monthlyReturnPct).toFixed(4));
+                }
+                catch (e) {
+                    return res.status(400).json({ success: false, message: e.message || 'Invalid monthly return rate' });
+                }
+            }
+            const updatedPlan = {
+                ...current,
+                name: name !== undefined && String(name).trim() ? String(name).trim() : current.name,
+                badge: badge !== undefined ? String(badge).trim() : current.badge,
+                description: description !== undefined ? String(description).trim() : current.description,
+                minAmount: nextMin,
+                maxAmount: nextMax,
+                lockInMonths: nextMonths,
+                monthlyReturnRate: nextRate,
+                aprLabel: `${(nextRate * 12 * 100).toFixed(1)}% APR`,
+                currency: currency ? String(currency).trim().toUpperCase() : current.currency,
+                isActive: isActive !== undefined ? isActive === true || isActive === 'true' : current.isActive,
+                isFeatured: isFeatured !== undefined ? isFeatured === true || isFeatured === 'true' : current.isFeatured,
+                sortOrder: sortOrder !== undefined && Number.isFinite(Number(sortOrder)) ? Number(sortOrder) : current.sortOrder,
+                updatedAt: new Date().toISOString(),
+            };
+            const nextList = [...existing];
+            nextList[idx] = updatedPlan;
+            const saved = await package_service_1.packageService.savePublicFdPlans(nextList);
+            await prisma_1.prisma.adminAuditLog.create({
+                data: {
+                    userId: adminUserId,
+                    action: 'ADMIN_UPDATE_FD_PLAN',
+                    entity: 'PublicFdPlan',
+                    entityId: planId,
+                    details: `Updated Public FD Plan "${updatedPlan.name}" ($${nextMin}-$${nextMax} ${updatedPlan.currency}, ${nextMonths}m @ ${(nextRate * 100).toFixed(2)}%/mo, active=${updatedPlan.isActive})`,
                 },
             });
             res.json({
                 success: true,
-                message: `Package ${pkg.packageCode} FD dates/tenure updated (${updated.lockInMonths} months, Maturity: ${updated.lockInEnd ? new Date(updated.lockInEnd).toLocaleDateString() : 'Active'}).`,
+                message: `Public FD Plan "${updatedPlan.name}" updated.`,
+                data: updatedPlan,
+                plans: saved,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * Admin: Delete a Public FD Plan from /packages frontend catalog
+     */
+    async deletePublicFdPlan(req, res, next) {
+        try {
+            const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
+            const planId = String(req.params.planId || '').trim();
+            const existing = await package_service_1.packageService.getPublicFdPlans(true);
+            const target = existing.find((p) => p.id === planId);
+            if (!target) {
+                return res.status(404).json({ success: false, message: 'Public FD Plan not found' });
+            }
+            const remaining = existing.filter((p) => p.id !== planId);
+            const saved = await package_service_1.packageService.savePublicFdPlans(remaining);
+            await prisma_1.prisma.adminAuditLog.create({
                 data: {
-                    ...updated,
-                    amount: new decimal_js_1.default(updated.amount.toString()).toFixed(2),
-                    returnRateSnapshot: new decimal_js_1.default(updated.returnRateSnapshot.toString()).toFixed(4),
+                    userId: adminUserId,
+                    action: 'ADMIN_DELETE_FD_PLAN',
+                    entity: 'PublicFdPlan',
+                    entityId: planId,
+                    details: `Deleted Public FD Plan "${target.name}" (${target.id}) from /packages catalog`,
                 },
+            });
+            res.json({
+                success: true,
+                message: `Public FD Plan "${target.name}" deleted.`,
+                plans: saved,
             });
         }
         catch (err) {
@@ -7306,69 +7929,159 @@ class AdminController {
         }
     }
     /**
-     * Admin: Deploy/Issue an active Fixed Deposit investment package for any user
+     * Admin: Deploy/Issue a Fixed Deposit investment package for any user
      */
     async createPackage(req, res, next) {
         try {
             const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
-            const { userId, userEmail, amount, currency = 'USD', lockInMonths = 6, returnRateSnapshot = '0.0100', fundingSource = 'DIRECT_CREDIT', } = req.body;
+            const { userId, userEmail, amount, currency = 'USD', lockInMonths = 6, returnRateSnapshot, returnRatePct, fundingSource = 'DIRECT_CREDIT', startDate, customEndDate, status = 'ACTIVE', adminNotes, } = req.body;
             if (!amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
                 return res.status(400).json({ success: false, message: 'Valid positive package amount required' });
             }
             let targetUser = null;
             if (userId) {
-                targetUser = await prisma_1.prisma.user.findUnique({ where: { id: String(userId) } });
+                targetUser = await prisma_1.prisma.user.findUnique({ where: { id: String(userId).trim() } });
             }
             else if (userEmail) {
-                targetUser = await prisma_1.prisma.user.findUnique({ where: { email: String(userEmail).toLowerCase().trim() } });
+                const cleanEmail = String(userEmail).toLowerCase().trim();
+                targetUser = await prisma_1.prisma.user.findFirst({
+                    where: {
+                        OR: [{ email: cleanEmail }, { normalizedEmail: cleanEmail }],
+                    },
+                });
             }
             if (!targetUser) {
-                return res.status(404).json({ success: false, message: 'Target client user not found' });
+                return res.status(404).json({
+                    success: false,
+                    message: `Target client user not found${userEmail ? ` (${String(userEmail).trim()})` : ''}`,
+                });
             }
             const amountDec = new decimal_js_1.default(amount.toString());
+            const upperCurrency = String(currency || 'USD').trim().toUpperCase();
             const months = parseInt(lockInMonths?.toString() || '6', 10);
-            const rate = new decimal_js_1.default(returnRateSnapshot?.toString() || '0.0100');
+            if (isNaN(months) || months < 1 || months > 60) {
+                return res.status(400).json({ success: false, message: 'Lock-in tenure must be between 1 and 60 months' });
+            }
+            let rate;
+            try {
+                rate = normalizeMonthlyRateDecimal(returnRateSnapshot, returnRatePct);
+            }
+            catch (rateErr) {
+                return res.status(400).json({ success: false, message: rateErr.message || 'Invalid monthly yield rate' });
+            }
+            const startDt = startDate && String(startDate).trim() ? new Date(startDate) : new Date();
+            if (isNaN(startDt.getTime())) {
+                return res.status(400).json({ success: false, message: 'Invalid deployment start date' });
+            }
+            const endDt = customEndDate && String(customEndDate).trim()
+                ? new Date(customEndDate)
+                : (0, package_service_1.getCycleDueDate)(startDt, months);
+            if (isNaN(endDt.getTime())) {
+                return res.status(400).json({ success: false, message: 'Invalid custom maturity date' });
+            }
+            const targetStatus = String(status || 'ACTIVE').toUpperCase() === 'PENDING_PAYMENT'
+                ? client_1.PackageStatus.PENDING_PAYMENT
+                : client_1.PackageStatus.ACTIVE;
             let investmentPackage;
             if (fundingSource === 'WALLET') {
                 investmentPackage = await ledger_service_1.ledgerService.purchasePackageFromWallet({
                     userId: targetUser.id,
                     amount: amountDec.toFixed(8),
-                    currency,
+                    currency: upperCurrency,
                     returnRateSnapshot: rate.toFixed(4),
                     lockInMonths: months,
                     idempotencyKey: `ADMIN-PKG-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
                 });
+                // Apply custom dates / notes if provided
+                if (startDate || customEndDate || adminNotes) {
+                    investmentPackage = await prisma_1.prisma.investmentPackage.update({
+                        where: { id: investmentPackage.id },
+                        data: {
+                            ...(startDate ? { lockInStart: startDt, purchaseDate: startDt } : {}),
+                            ...(startDate || customEndDate ? { lockInEnd: endDt, withdrawalEligibilityDate: endDt } : {}),
+                            adminNotes: adminNotes
+                                ? `${String(adminNotes).trim()} (Deployed by admin ${adminUserId})`
+                                : `Deployed from client wallet by admin ${adminUserId}`,
+                        },
+                    });
+                }
             }
             else {
-                const now = new Date();
-                const lockInEnd = new Date(now);
-                lockInEnd.setMonth(lockInEnd.getMonth() + months);
                 const packageCode = `PKG-INST-${Date.now().toString().slice(-6)}${Math.random().toString(36).substring(2, 5).toUpperCase()}`;
+                const idempotencyKey = `ADMIN-PKG-DC-${packageCode}`;
                 investmentPackage = await prisma_1.prisma.$transaction(async (tx) => {
                     const wallet = await ledger_service_1.ledgerService.ensureWallet(targetUser.id);
-                    const lockedBal = await ledger_service_1.ledgerService.lockWalletBalance(tx, wallet.id, currency);
-                    const newLocked = new decimal_js_1.default(lockedBal.lockedPrincipal.toString()).plus(amountDec);
-                    await tx.walletBalance.update({
-                        where: { id: lockedBal.id },
-                        data: { lockedPrincipal: newLocked.toFixed(8) },
-                    });
-                    return await tx.investmentPackage.create({
+                    const lockedBal = await ledger_service_1.ledgerService.lockWalletBalance(tx, wallet.id, upperCurrency);
+                    const availBefore = new decimal_js_1.default(lockedBal.availableBalance.toString());
+                    if (targetStatus === client_1.PackageStatus.ACTIVE) {
+                        const newLocked = new decimal_js_1.default(lockedBal.lockedPrincipal.toString()).plus(amountDec);
+                        await tx.walletBalance.update({
+                            where: { id: lockedBal.id },
+                            data: { lockedPrincipal: newLocked.toFixed(8) },
+                        });
+                    }
+                    const createdPkg = await tx.investmentPackage.create({
                         data: {
                             packageCode,
                             userId: targetUser.id,
                             amount: amountDec.toFixed(8),
-                            currency,
+                            currency: upperCurrency,
                             returnRateSnapshot: rate.toFixed(4),
                             lockInMonths: months,
-                            status: client_1.PackageStatus.ACTIVE,
-                            lockInStart: now,
-                            lockInEnd,
-                            purchaseDate: now,
+                            status: targetStatus,
+                            lockInStart: targetStatus === client_1.PackageStatus.ACTIVE ? startDt : null,
+                            lockInEnd: targetStatus === client_1.PackageStatus.ACTIVE ? endDt : null,
+                            withdrawalEligibilityDate: targetStatus === client_1.PackageStatus.ACTIVE ? endDt : null,
+                            purchaseDate: targetStatus === client_1.PackageStatus.ACTIVE ? startDt : null,
                             depositMethod: 'ADMIN_DIRECT_CREDIT',
-                            adminNotes: `Deployed by admin ${adminUserId}`,
+                            adminNotes: adminNotes
+                                ? `${String(adminNotes).trim()} (Deployed by admin ${adminUserId})`
+                                : `Deployed by admin ${adminUserId}`,
                         },
                     });
-                });
+                    if (targetStatus === client_1.PackageStatus.ACTIVE) {
+                        await ledger_service_1.ledgerService.recordJournal(tx, {
+                            idempotencyKey,
+                            referenceType: client_1.JournalReferenceType.PACKAGE_PURCHASE,
+                            referenceId: packageCode,
+                            notes: `Admin deployed FD ${packageCode} (${amountDec.toFixed(2)} ${upperCurrency}, ${months}m @ ${rate.times(100).toFixed(2)}%/mo) for ${targetUser.email}`,
+                            createdBy: adminUserId,
+                            entries: [
+                                {
+                                    accountId: `PLATFORM_TREASURY_${upperCurrency}`,
+                                    direction: 'DEBIT',
+                                    amount: amountDec.toFixed(8),
+                                    currency: upperCurrency,
+                                },
+                                {
+                                    accountId: `USER_LOCKED_PRINCIPAL_${upperCurrency}`,
+                                    userId: targetUser.id,
+                                    direction: 'CREDIT',
+                                    amount: amountDec.toFixed(8),
+                                    currency: upperCurrency,
+                                },
+                            ],
+                        });
+                        await tx.transaction.create({
+                            data: {
+                                transactionCode: `TX-PKG-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`,
+                                userId: targetUser.id,
+                                packageId: createdPkg.id,
+                                type: client_1.TransactionType.PACKAGE_PURCHASE,
+                                amount: amountDec.toFixed(8),
+                                currency: upperCurrency,
+                                status: client_1.TransactionStatus.COMPLETED,
+                                balanceBefore: availBefore.toFixed(8),
+                                balanceAfter: availBefore.toFixed(8),
+                                settlementReference: packageCode,
+                                createdBy: adminUserId,
+                                idempotencyKey,
+                                notes: `Admin deployed Fixed Deposit ${packageCode} (${months} mo. lock-in, ${rate.times(100).toFixed(2)}%/mo return)`,
+                            },
+                        });
+                    }
+                    return createdPkg;
+                }, { timeout: 30000, maxWait: 10000 });
             }
             await prisma_1.prisma.adminAuditLog.create({
                 data: {
@@ -7376,13 +8089,61 @@ class AdminController {
                     action: 'ADMIN_CREATE_PACKAGE',
                     entity: 'InvestmentPackage',
                     entityId: investmentPackage.id,
-                    details: `Admin deployed ${months}-mo FD package ${investmentPackage.packageCode} for $${amountDec.toFixed(2)} ${currency} to ${targetUser.email} (Source: ${fundingSource})`,
+                    details: `Admin deployed ${months}-mo FD package ${investmentPackage.packageCode} for $${amountDec.toFixed(2)} ${upperCurrency} @ ${rate.times(100).toFixed(2)}%/mo to ${targetUser.email} (Source: ${fundingSource}, Status: ${investmentPackage.status})`,
                 },
             });
+            adminActivityStream_service_1.adminActivityStreamService
+                .recordEvent({
+                referenceCode: investmentPackage.packageCode,
+                userId: targetUser.id,
+                userName: `${targetUser.firstName || ''} ${targetUser.lastName || ''}`.trim() || targetUser.email,
+                userEmail: targetUser.email,
+                category: 'FIXED_DEPOSIT',
+                action: 'INVEST',
+                asset: upperCurrency,
+                amount: amountDec.toFixed(2),
+                fiatValueUsd: amountDec.toFixed(2),
+                status: investmentPackage.status === client_1.PackageStatus.ACTIVE ? 'COMPLETED' : 'PENDING',
+                paymentStatus: investmentPackage.status === client_1.PackageStatus.ACTIVE ? 'SETTLED' : 'AWAITING_PAYMENT',
+                lifecycleStage: `Admin Deployed FD (${months}m @ ${rate.times(100).toFixed(2)}%/mo)`,
+                balanceDelta: fundingSource === 'WALLET'
+                    ? `-$${amountDec.toFixed(2)} ${upperCurrency} (Locked)`
+                    : `+$${amountDec.toFixed(2)} ${upperCurrency} (Locked Principal)`,
+                paymentMethod: fundingSource === 'WALLET' ? 'WALLET_BALANCE' : 'ADMIN_DIRECT_CREDIT',
+                edgeCaseFlag: 'NONE',
+                summary: `Admin deployed ${months}-month FD ${investmentPackage.packageCode} ($${amountDec.toFixed(2)} ${upperCurrency} @ ${rate.times(100).toFixed(2)}%/mo) for ${targetUser.email}`,
+                metadata: { adminUserId, fundingSource },
+            })
+                .catch(() => { });
+            prisma_1.prisma.userNotification
+                .create({
+                data: {
+                    userId: targetUser.id,
+                    category: 'TRANSACTION',
+                    type: 'FD_DEPLOYED',
+                    severity: 'SUCCESS',
+                    title: `Fixed Deposit ${investmentPackage.packageCode} Activated`,
+                    message: `Your ${months}-month Fixed Deposit (${investmentPackage.packageCode}) for ${amountDec.toFixed(2)} ${upperCurrency} earning ${rate.times(100).toFixed(2)}%/mo is now live in your portfolio.`,
+                    referenceCode: investmentPackage.packageCode,
+                    amount: amountDec.toFixed(2),
+                    currency: upperCurrency,
+                    status: investmentPackage.status,
+                    actionUrl: '/dashboard?tab=packages',
+                    actionLabel: 'View Fixed Deposit',
+                },
+            })
+                .catch(() => { });
             res.status(201).json({
                 success: true,
                 message: `Fixed Deposit package ${investmentPackage.packageCode} successfully deployed for ${targetUser.email}.`,
-                data: { package: investmentPackage },
+                data: {
+                    package: {
+                        ...investmentPackage,
+                        amount: amountDec.toFixed(2),
+                        monthlyRateDecimal: rate.toNumber(),
+                        returnRatePercent: rate.times(100).toFixed(2).replace(/\.00$/, '.0') + '%',
+                    },
+                },
             });
         }
         catch (err) {
