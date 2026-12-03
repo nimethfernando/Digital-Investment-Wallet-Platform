@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { useFeatureControls } from '../context/FeatureControlContext';
 import { api, extractErrorMessage, resolveMediaUrl } from '../lib/api';
 import {
   BLOG_POSTS_DATA,
@@ -55,6 +56,8 @@ import {
 export default function HomePage() {
   const { t } = useLanguage();
   const { user } = useAuth();
+  const { isFeatureEnabled } = useFeatureControls();
+  const remittanceEnabled = isFeatureEnabled('REMITTANCE');
 
   const [calcAmount, setCalcAmount] = useState<number>(5000);
   const [settings, setSettings] = useState<Record<string, string>>({});
@@ -656,13 +659,23 @@ export default function HomePage() {
                   <ChevronRight className="w-4 h-4 text-emerald-300" />
                 </Link>
 
-                <Link
-                  href="/transfer"
-                  className="flex-1 sm:flex-none px-4 sm:px-6 py-3.5 rounded-2xl font-bold text-xs sm:text-sm text-cyan-800 dark:text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 hover:bg-cyan-500/20 transition-all flex items-center justify-center gap-2"
-                >
-                  <Globe className="w-4 h-4 text-cyan-500" />
-                  <span>Global Transfer</span>
-                </Link>
+                {remittanceEnabled ? (
+                  <Link
+                    href="/transfer"
+                    className="flex-1 sm:flex-none px-4 sm:px-6 py-3.5 rounded-2xl font-bold text-xs sm:text-sm text-cyan-800 dark:text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 hover:bg-cyan-500/20 transition-all flex items-center justify-center gap-2"
+                  >
+                    <Globe className="w-4 h-4 text-cyan-500" />
+                    <span>Global Transfer</span>
+                  </Link>
+                ) : (
+                  <Link
+                    href="/p2p"
+                    className="flex-1 sm:flex-none px-4 sm:px-6 py-3.5 rounded-2xl font-bold text-xs sm:text-sm text-cyan-800 dark:text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 hover:bg-cyan-500/20 transition-all flex items-center justify-center gap-2"
+                  >
+                    <Users className="w-4 h-4 text-cyan-500" />
+                    <span>P2P Marketplace</span>
+                  </Link>
+                )}
 
                 <Link
                   href="/exchange"
@@ -1091,28 +1104,53 @@ export default function HomePage() {
                 <div className="w-12 h-12 rounded-2xl bg-cyan-50 dark:bg-slate-900 border border-cyan-200 dark:border-cyan-500/30 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shadow-md shadow-cyan-500/10 dark:shadow-[0_0_20px_rgba(6,182,212,0.18)] transition-transform group-hover:scale-105">
                   <Globe className="w-6 h-6" />
                 </div>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
-                  {platformVars.corridors_count} CORRIDORS
-                </span>
+                {remittanceEnabled ? (
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+                    {platformVars.corridors_count} CORRIDORS
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30">
+                    COMING SOON
+                  </span>
+                )}
               </div>
               <h4 className="text-lg font-bold text-slate-900 dark:text-white">
                 Global Remittance Corridors
               </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Send USD/EUR directly to bank accounts across {platformVars.countries_count} countries including India (INR), Sri Lanka (LKR), UAE (AED), Georgia (GEL), EU (SEPA), and UK (GBP) with {platformVars.fx_margin} margin and {platformVars.transfer_fee} transfer fee.
+                {remittanceEnabled
+                  ? `Send USD/EUR directly to bank accounts across ${platformVars.countries_count} countries including India (INR), Sri Lanka (LKR), UAE (AED), Georgia (GEL), EU (SEPA), and UK (GBP) with ${platformVars.fx_margin} margin and ${platformVars.transfer_fee} transfer fee.`
+                  : 'Outbound international bank wire corridors (INR, LKR, AED, GEL, SEPA, GBP) are launching soon. Instant zero-fee Avora Account & QR transfers are live today.'}
               </p>
             </div>
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
-              <Link
-                href={user ? '/transfer' : '/login?redirect=/transfer'}
-                className="text-xs font-bold text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
-              >
-                {user ? 'Launch Corridors' : 'Sign In to Remit'}
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-              <Link href="/transfer" className="text-[11px] font-mono text-slate-400 hover:text-slate-600">
-                rates
-              </Link>
+              {remittanceEnabled ? (
+                <>
+                  <Link
+                    href={user ? '/transfer' : '/login?redirect=/transfer'}
+                    className="text-xs font-bold text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1"
+                  >
+                    {user ? 'Launch Corridors' : 'Sign In to Remit'}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                  <Link href="/transfer" className="text-[11px] font-mono text-slate-400 hover:text-slate-600">
+                    rates
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5" />
+                    Coming Soon
+                  </span>
+                  <Link
+                    href={user ? '/dashboard?tab=transfers' : '/login?redirect=/dashboard?tab=transfers'}
+                    className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
+                  >
+                    Account &amp; QR Pay →
+                  </Link>
+                </>
+              )}
             </div>
           </div>
 

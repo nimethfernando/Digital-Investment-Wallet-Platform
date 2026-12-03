@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '../lib/api';
 import { notifyBalanceUpdated } from '../context/WalletBalanceContext';
+import { useFeatureControls } from '../context/FeatureControlContext';
 import { PortfolioBreakdownModal } from './PortfolioBreakdownModal';
 import {
   Wallet,
@@ -133,6 +134,8 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
   onRefresh,
 }) => {
   const router = useRouter();
+  const { isFeatureEnabled } = useFeatureControls();
+  const remittanceEnabled = isFeatureEnabled('REMITTANCE');
 
   const [showBalance, setShowBalance] = useState(true);
   const [assetsSubTab, setAssetsSubTab] = useState<'crypto' | 'fiat'>('crypto');
@@ -1295,9 +1298,19 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
                   <Coins className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 dark:text-white">Send &amp; Remittance Calculator</h3>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-extrabold text-base text-slate-900 dark:text-white">Send &amp; Remittance Calculator</h3>
+                    {!remittanceEnabled && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30 text-[10px] font-black uppercase tracking-wider">
+                        <Clock className="w-3 h-3" />
+                        Coming Soon
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {showSpreadControls
+                    {!remittanceEnabled
+                      ? 'Live FX rate preview • Outbound international bank wire payouts launching soon'
+                      : showSpreadControls
                       ? 'Live interbank rates with protected bank margin and 0% forex risk'
                       : 'Live interbank exchange rates with instant cross-border settlement'}
                   </p>
@@ -1451,16 +1464,23 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
             )}
 
             {/* Direct Send Action */}
-            <button
-              onClick={() => {
-                setIntlCurrency(calcReceiveCurrency);
-                setIntlRecipientModalOpen(true);
-              }}
-              className="w-full py-3.5 rounded-2xl bg-slate-900 hover:bg-black text-white dark:bg-slate-800 dark:hover:bg-slate-700 font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border border-slate-800 dark:border-slate-700 shadow-sm"
-            >
-              <span>Transfer with These Quoted Rates</span>
-              <ArrowRight className="w-4 h-4 text-emerald-400" />
-            </button>
+            {remittanceEnabled ? (
+              <button
+                onClick={() => {
+                  setIntlCurrency(calcReceiveCurrency);
+                  setIntlRecipientModalOpen(true);
+                }}
+                className="w-full py-3.5 rounded-2xl bg-slate-900 hover:bg-black text-white dark:bg-slate-800 dark:hover:bg-slate-700 font-extrabold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border border-slate-800 dark:border-slate-700 shadow-sm"
+              >
+                <span>Transfer with These Quoted Rates</span>
+                <ArrowRight className="w-4 h-4 text-emerald-400" />
+              </button>
+            ) : (
+              <div className="w-full py-3.5 px-4 rounded-2xl bg-slate-100 dark:bg-slate-950 text-slate-500 dark:text-slate-400 font-bold text-xs flex items-center justify-center gap-2 border border-slate-200 dark:border-slate-800">
+                <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+                <span>Outbound International Bank Wire Transfers — Coming Soon</span>
+              </div>
+            )}
           </div>
 
         </div>

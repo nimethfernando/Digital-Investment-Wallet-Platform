@@ -3,6 +3,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../context/AuthContext';
+import { useFeatureControls } from '../context/FeatureControlContext';
 import {
   Rocket,
   Briefcase,
@@ -152,6 +153,8 @@ const CATEGORY_TABS = [
 
 export function PersonaIndustryCarousel() {
   const { user } = useAuth();
+  const { isFeatureEnabled } = useFeatureControls();
+  const remittanceEnabled = isFeatureEnabled('REMITTANCE');
   const scrollRef = useRef<HTMLDivElement>(null);
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -159,7 +162,10 @@ export function PersonaIndustryCarousel() {
 
   const resolvePersonaHref = (persona: PersonaCard) => {
     if (persona.id === 'freelancers') {
-      return '/transfer';
+      return remittanceEnabled ? '/transfer' : user ? '/dashboard?tab=transfers' : '/register';
+    }
+    if (persona.id === 'medical') {
+      return remittanceEnabled ? '/transfer' : user ? '/dashboard' : '/register';
     }
     if (persona.id === 'entrepreneurs') {
       return user ? '/dashboard?tab=swap' : '/register';

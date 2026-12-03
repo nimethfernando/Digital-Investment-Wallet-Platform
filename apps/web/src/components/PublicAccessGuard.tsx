@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
 import { useFeatureControls } from '../context/FeatureControlContext';
 import { ADMIN_PORTAL_PATH } from '../lib/api';
-import { LockKeyhole, ArrowRight, ShieldCheck, AlertTriangle, Wrench, ShieldAlert } from 'lucide-react';
+import { LockKeyhole, ArrowRight, ShieldCheck, AlertTriangle, Wrench, ShieldAlert, Clock, QrCode } from 'lucide-react';
 
 /**
  * Approved public marketing & legal paths accessible to non-registered visitors.
@@ -211,12 +211,20 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // Block direct URL access to disabled/maintenance/suspended platform modules for regular users
   if (disabledRouteFeature && !isAdminOrStaff) {
-    const statusLabel = disabledRouteFeature.effectiveStatus.replace(/_/g, ' ');
+    const isComingSoon =
+      disabledRouteFeature.key === 'REMITTANCE' ||
+      disabledRouteFeature.key === 'VIRTUAL_CARDS' ||
+      String(disabledRouteFeature.reason || '').toLowerCase().includes('coming soon');
+    const statusLabel = isComingSoon
+      ? 'COMING SOON'
+      : disabledRouteFeature.effectiveStatus.replace(/_/g, ' ');
     return (
       <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
         <div className="max-w-lg w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-amber-500/30 shadow-2xl text-center space-y-5">
           <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto">
-            {disabledRouteFeature.effectiveStatus === 'MAINTENANCE' ? (
+            {isComingSoon ? (
+              <Clock className="w-7 h-7" />
+            ) : disabledRouteFeature.effectiveStatus === 'MAINTENANCE' ? (
               <Wrench className="w-7 h-7" />
             ) : (
               <ShieldAlert className="w-7 h-7" />
@@ -227,11 +235,15 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
               {statusLabel}
             </span>
             <h1 className="text-xl font-black text-slate-900 dark:text-white">
-              {disabledRouteFeature.label} is Currently Unavailable
+              {isComingSoon
+                ? `${disabledRouteFeature.label} — Coming Soon`
+                : `${disabledRouteFeature.label} is Currently Unavailable`}
             </h1>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               {disabledRouteFeature.reason ||
-                'This module is temporarily unavailable while our operations team completes scheduled maintenance or policy updates. Existing balances and transaction history remain safely preserved.'}
+                (isComingSoon
+                  ? 'Outbound international bank wire payouts are coming soon while Avora Bank finalizes regulated clearing rails. Instant zero-fee Account & QR Transfers between Avora Bank accounts remain available 24/7.'
+                  : 'This module is temporarily unavailable while our operations team completes scheduled maintenance or policy updates. Existing balances and transaction history remain safely preserved.')}
             </p>
             {disabledRouteFeature.scheduledEndAt && disabledRouteFeature.autoEnable && (
               <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 pt-1">
@@ -240,9 +252,22 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
             )}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            {disabledRouteFeature.key === 'REMITTANCE' && (
+              <Link
+                href="/dashboard?tab=transfers"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>Account &amp; QR Transfers (0% Fee)</span>
+              </Link>
+            )}
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-colors"
+              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition-colors ${
+                disabledRouteFeature.key === 'REMITTANCE'
+                  ? 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+              }`}
             >
               <span>Return to Dashboard</span>
               <ArrowRight className="w-3.5 h-3.5" />

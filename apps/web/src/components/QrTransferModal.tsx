@@ -5,6 +5,7 @@ import Link from 'next/link';
 import QRCode from 'qrcode';
 import { api, extractErrorMessage } from '../lib/api';
 import { useWalletBalance, notifyBalanceUpdated } from '../context/WalletBalanceContext';
+import { useFeatureControls } from '../context/FeatureControlContext';
 import { AvailableBalanceBanner } from './AvailableBalanceBanner';
 import {
   QrCode,
@@ -52,6 +53,8 @@ export function QrTransferModal({
 }: QrTransferModalProps) {
   const [tab, setTab] = useState<'RECEIVE' | 'SEND'>(initialTab);
   const { refreshBalances } = useWalletBalance();
+  const { isFeatureEnabled } = useFeatureControls();
+  const remittanceEnabled = isFeatureEnabled('REMITTANCE');
   const [receiveMode, setReceiveMode] = useState<'AVORA_ACCOUNT' | 'USDT_CRYPTO'>('AVORA_ACCOUNT');
 
   // Receive State
@@ -790,22 +793,36 @@ export function QrTransferModal({
         </div>
 
         {/* Clean Switcher to International Wire / Remittance */}
-        <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-            <Globe className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span className="text-[11px] leading-snug">
-              Need to send funds to an external bank or e-wallet abroad?
+        {remittanceEnabled ? (
+          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+              <Globe className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span className="text-[11px] leading-snug">
+                Need to send funds to an external bank or e-wallet abroad?
+              </span>
+            </div>
+            <Link
+              href="/transfer"
+              onClick={onClose}
+              className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+            >
+              <span>International</span>
+              <ExternalLink className="w-3 h-3" />
+            </Link>
+          </div>
+        ) : (
+          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
+              <Globe className="w-4 h-4 text-amber-500 shrink-0" />
+              <span className="text-[11px] leading-snug">
+                Outbound international bank wire transfers are launching soon. Avora-to-Avora transfers are instant with 0% fee.
+              </span>
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30 font-extrabold text-[10px] uppercase tracking-wider shrink-0">
+              Coming Soon
             </span>
           </div>
-          <Link
-            href="/transfer"
-            onClick={onClose}
-            className="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold text-[11px] flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
-          >
-            <span>International</span>
-            <ExternalLink className="w-3 h-3" />
-          </Link>
-        </div>
+        )}
 
         {/* ===================================================================== */}
         {/* TAB 1: RECEIVE VIA ACCOUNT QR CODE */}

@@ -54,12 +54,14 @@ const FEATURE_ALIASES: Record<string, string> = {
   REMITTANCE_ENABLED: 'REMITTANCE',
 };
 
-const ROUTE_TO_FEATURE_KEY: Array<{ prefix: string; key: string }> = [
+const DEFAULT_DISABLED_FEATURES = new Set<string>(['REMITTANCE']);
+
+const ROUTE_TO_FEATURE_KEY: Array<{ prefix: string; key: string; excludePrefixes?: string[] }> = [
   { prefix: '/p2p', key: 'P2P_TRADING' },
   { prefix: '/exchange', key: 'OTC_DESK' },
   { prefix: '/packages', key: 'FD_PACKAGES' },
   { prefix: '/investments', key: 'VENTURE_INVESTMENTS' },
-  { prefix: '/transfer', key: 'REMITTANCE' },
+  { prefix: '/transfer', key: 'REMITTANCE', excludePrefixes: ['/transfer/track'] },
   { prefix: '/buy-crypto', key: 'BUY_CRYPTO_ONRAMP' },
   { prefix: '/token', key: 'AVR_TOKEN_SALE' },
 ];
@@ -151,17 +153,22 @@ export const FeatureControlProvider: React.FC<{ children: React.ReactNode }> = (
 
   const isFeatureEnabled = useCallback(
     (rawKey: string): boolean => {
-      const feat = getFeature(rawKey);
-      if (!feat) return true;
+      const norm = String(rawKey || '').trim().toUpperCase();
+      const key = FEATURE_ALIASES[norm] || norm;
+      const feat = featureMap[key];
+      if (!feat) return !DEFAULT_DISABLED_FEATURES.has(key);
       return feat.effectiveEnabled !== false;
     },
-    [getFeature]
+    [featureMap]
   );
 
   const getDisabledFeatureForPath = useCallback(
     (pathname: string): FrontendFeatureControl | null => {
       const clean = (pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
       for (const mapping of ROUTE_TO_FEATURE_KEY) {
+        if (mapping.excludePrefixes?.some((ex) => clean === ex || clean.startsWith(`${ex}/`))) {
+          continue;
+        }
         if (clean === mapping.prefix || clean.startsWith(`${mapping.prefix}/`)) {
           const feat = getFeature(mapping.key);
           if (feat && !feat.effectiveEnabled) {

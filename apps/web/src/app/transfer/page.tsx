@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { useFeatureControls } from '../../context/FeatureControlContext';
 import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
 import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage } from '../../lib/api';
@@ -145,7 +146,9 @@ function validateRoutingOrSwiftClient(
 export default function GlobalMoneyTransferPage() {
   const router = useRouter();
   const { user } = useAuth();
-  const { refreshBalances } = useWalletBalance();
+  const { isFeatureEnabled } = useFeatureControls();
+  const remittanceEnabled = isFeatureEnabled('REMITTANCE');
+  const { getAvailable, refreshBalances } = useWalletBalance();
 
   // Step state: 1 = Form & Quote, 2 = Recipient Details, 3 = Confirmation & Live Tracking
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -528,6 +531,12 @@ export default function GlobalMoneyTransferPage() {
   // Handle Submit & Fund Transfer
   const handleConfirmAndFund = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!remittanceEnabled) {
+      setSubmitError(
+        'Global Money Transfer is coming soon while Avora Bank finalizes regulated outbound bank-wire corridors. Please use instant zero-fee Account & QR Transfers in the meantime.'
+      );
+      return;
+    }
     if (!user) {
       router.push('/login?redirect=/transfer');
       return;
@@ -674,6 +683,36 @@ export default function GlobalMoneyTransferPage() {
           Send funds directly to bank accounts worldwide in local currencies. Guaranteed exchange rates, transparent {quote?.transferFeePct ?? cmsSettings.remittance_fee_percent ?? '3.0'}% transfer fee, automated sanctions screening, and delivery within {cmsSettings.remittance_delivery_days || '2'} business days.
         </p>
       </div>
+
+      {/* Coming Soon Banner when REMITTANCE is disabled */}
+      {!remittanceEnabled && (
+        <div className="max-w-3xl mx-auto p-5 sm:p-6 rounded-3xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-500/40 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-black text-sm text-amber-950 dark:text-amber-200">
+                  Outbound International Bank Wire Transfers — Coming Soon
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-black uppercase tracking-wider">
+                  Coming Soon
+                </span>
+              </div>
+              <p className="text-xs text-amber-900/80 dark:text-amber-200/80 leading-relaxed">
+                Sending outbound international bank wires directly from Avora Bank is currently disabled while our regulated payout corridors are finalized. Instant 0%-fee Account &amp; QR Transfers between Avora Bank accounts remain available 24/7.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/dashboard?tab=transfers"
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs whitespace-nowrap shrink-0 shadow-sm transition-colors"
+          >
+            Account &amp; QR Transfers →
+          </Link>
+        </div>
+      )}
 
       {/* Guest Preview Notice */}
       {!user && (
@@ -950,10 +989,10 @@ export default function GlobalMoneyTransferPage() {
                 setShowTermsBox(false);
                 setStep(2);
               }}
-              disabled={sendingAmount < minSendingLimit}
+              disabled={!remittanceEnabled || sendingAmount < minSendingLimit}
               className="w-full py-4 rounded-2xl font-bold text-sm bg-slate-900 hover:bg-black dark:bg-emerald-600 dark:hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white shadow-lg flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
-              <span>Continue to Recipient Information</span>
+              <span>{remittanceEnabled ? 'Continue to Recipient Information' : 'Global Remittance — Coming Soon'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -1556,16 +1595,33 @@ export default function GlobalMoneyTransferPage() {
             />
           )}
 
-          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-            <div className="flex justify-between font-bold text-slate-900 dark:text-white">
-              <span>Debit from Avora Balance:</span>
-              <span className="font-mono text-emerald-600">${quote?.totalPaidAmount} USD</span>
-            </div>
-            <div className="flex justify-between text-slate-500">
-              <span>Recipient Delivery:</span>
-              <span className="font-mono font-bold text-slate-900 dark:text-white">{quote?.recipientAmount} {quote?.recipientCurrency}</span>
-            </div>
-          </div>
+          {(() => {
+            const totalReq = parseFloat(quote?.totalPaidAmount || displayQuote.totalPaidAmount || '0') || 0;
+            const usdAvail = getAvailable('USD');
+            const usdtAvail = getAvailable('USDT');
+            const willDebitUsdt = usdAvail < totalReq && usdtAvail >= totalReq;
+            const formattedDebit = totalReq.toLocaleString('en-US', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            });
+            return (
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                <div className="flex justify-between font-bold text-slate-900 dark:text-white">
+                  <span>Debit from Avora {willDebitUsdt ? 'USDT' : 'USD'} Wallet:</span>
+                  <span className="font-mono text-emerald-600">
+                    {willDebitUsdt ? `${formattedDebit} USDT` : `$${formattedDebit} USD`}
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-500">
+                  <span>Recipient Delivery:</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    {quote?.recipientAmount || displayQuote.recipientAmount}{' '}
+                    {quote?.recipientCurrency || displayQuote.recipientCurrency}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Beneficiary Accuracy Review & Mandatory Terms & Conditions */}
           <div className="p-4 sm:p-5 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-700/60 space-y-4 text-xs">
@@ -1668,6 +1724,7 @@ export default function GlobalMoneyTransferPage() {
           <button
             type="submit"
             disabled={
+              !remittanceEnabled ||
               submitting ||
               !accountValidation.valid ||
               !routingValidation.valid ||
@@ -1677,7 +1734,13 @@ export default function GlobalMoneyTransferPage() {
             className="w-full py-4 rounded-2xl font-bold text-sm bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Send className="w-4 h-4" />
-            <span>{submitting ? 'Confirming & Funding Transfer...' : 'Confirm and Fund Transfer'}</span>
+            <span>
+              {!remittanceEnabled
+                ? 'Global Remittance — Coming Soon'
+                : submitting
+                ? 'Confirming & Funding Transfer...'
+                : 'Confirm and Fund Transfer'}
+            </span>
           </button>
         </form>
       )}

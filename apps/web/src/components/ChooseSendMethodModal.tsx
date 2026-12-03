@@ -9,7 +9,9 @@ import {
   ChevronRight,
   ShieldCheck,
   Zap,
+  Clock,
 } from 'lucide-react';
+import { useFeatureControls } from '../context/FeatureControlContext';
 
 interface ChooseSendMethodModalProps {
   isOpen: boolean;
@@ -24,6 +26,9 @@ export const ChooseSendMethodModal: React.FC<ChooseSendMethodModalProps> = ({
   onSelectInternational,
   onSelectAvoraUser,
 }) => {
+  const { isFeatureEnabled } = useFeatureControls();
+  const remittanceEnabled = isFeatureEnabled('REMITTANCE');
+
   if (!isOpen) return null;
 
   return (
@@ -86,28 +91,49 @@ export const ChooseSendMethodModal: React.FC<ChooseSendMethodModalProps> = ({
         <div className="space-y-3">
           
           {/* OPTION 1: International transfer */}
-          <button
-            onClick={() => {
-              onClose();
-              onSelectInternational();
-            }}
-            className="w-full p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-all flex items-start gap-3.5 text-left group cursor-pointer shadow-sm active:scale-[0.99]"
-          >
-            <div className="w-11 h-11 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/60 flex items-center justify-center shrink-0 text-slate-700 dark:text-slate-300 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 group-hover:border-emerald-500/40 transition-colors shadow-xs">
-              <Landmark className="w-5 h-5" />
-            </div>
-
-            <div className="flex-1 min-w-0 pr-1">
-              <div className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors flex items-center gap-2">
-                <span>International transfer</span>
+          {remittanceEnabled ? (
+            <button
+              onClick={() => {
+                onClose();
+                onSelectInternational();
+              }}
+              className="w-full p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-all flex items-start gap-3.5 text-left group cursor-pointer shadow-sm active:scale-[0.99]"
+            >
+              <div className="w-11 h-11 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/60 flex items-center justify-center shrink-0 text-slate-700 dark:text-slate-300 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 group-hover:border-emerald-500/40 transition-colors shadow-xs">
+                <Landmark className="w-5 h-5" />
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">
-                Send crypto, receive local currency in a bank account or e-wallet
-              </p>
-            </div>
 
-            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white shrink-0 mt-3.5 group-hover:translate-x-0.5 transition-all" />
-          </button>
+              <div className="flex-1 min-w-0 pr-1">
+                <div className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors flex items-center gap-2">
+                  <span>International transfer</span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">
+                  Send crypto, receive local currency in a bank account or e-wallet
+                </p>
+              </div>
+
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white shrink-0 mt-3.5 group-hover:translate-x-0.5 transition-all" />
+            </button>
+          ) : (
+            <div className="w-full p-4 rounded-2xl bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800/80 flex items-start gap-3.5 text-left opacity-75 cursor-not-allowed">
+              <div className="w-11 h-11 rounded-full bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60 flex items-center justify-center shrink-0 text-slate-400">
+                <Landmark className="w-5 h-5" />
+              </div>
+
+              <div className="flex-1 min-w-0 pr-1">
+                <div className="font-bold text-sm text-slate-700 dark:text-slate-300 flex items-center gap-2 flex-wrap">
+                  <span>International bank transfer</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30 text-[9px] font-black uppercase tracking-wider">
+                    <Clock className="w-2.5 h-2.5" />
+                    Coming Soon
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">
+                  Outbound international bank wire payouts are launching soon. Use Transfer to Avora Bank user below for instant zero-fee transfers.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* OPTION 2: Transfer to Avora Bank user */}
           <button

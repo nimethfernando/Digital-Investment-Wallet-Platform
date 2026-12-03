@@ -362,9 +362,9 @@ const DEFAULT_FEATURES: FeatureDefInput[] = [
     key: 'REMITTANCE',
     label: 'Global Cross-Border Remittance',
     category: 'CORE_MODULES',
-    description: 'Controls international money transfer corridors, FX quotes, and wire bookings.',
+    description: 'Controls international money transfer corridors, FX quotes, and wire bookings (Coming Soon).',
     routes: ['/transfer'],
-    enabled: true,
+    enabled: false,
     isSensitive: true,
   },
   {
@@ -1196,7 +1196,11 @@ export class FeatureControlService {
       let scheduledStartAt: string | null = saved?.scheduledStartAt || null;
       let scheduledEndAt: string | null = saved?.scheduledEndAt || null;
       let autoEnable = Boolean(saved?.autoEnable);
-      let reason: string | null = saved?.reason ?? null;
+      let reason: string | null =
+        saved?.reason ??
+        (def.key === 'REMITTANCE' && status !== 'ENABLED'
+          ? 'Global Cross-Border Remittance is coming soon while Avora Bank finalizes regulated outbound international bank-wire payout corridors. Instant zero-fee Account & QR Transfers between Avora Bank accounts remain available 24/7.'
+          : null);
 
       // Sync with LiquidityRiskService when no explicit V2 override saved
       if (swapCfg && saved?.status === undefined && saved?.enabled === undefined) {
