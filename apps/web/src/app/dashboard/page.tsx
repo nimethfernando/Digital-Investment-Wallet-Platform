@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { BALANCE_UPDATED_EVENT, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
 import { useFeatureControls } from '../../context/FeatureControlContext';
 import { api, resolveMediaUrl, ADMIN_PORTAL_PATH } from '../../lib/api';
 import { VirtualCardModule } from '../../components/VirtualCardModule';
@@ -619,8 +620,13 @@ function DashboardContent() {
   // Handle query params on initial load
   useEffect(() => {
     const tab = searchParams.get('tab');
+    const depositParam = searchParams.get('deposit');
     const payTo = searchParams.get('payTo') || searchParams.get('to');
     const payAmount = searchParams.get('amount') || '';
+
+    if (depositParam === 'true' || depositParam === '1' || tab === 'deposit') {
+      setDepositModalOpen(true);
+    }
 
     if (payTo) {
       setActiveTab('transfers');
@@ -971,10 +977,13 @@ function DashboardContent() {
       fetchDashboardData();
       const poll = setInterval(syncCustomerNotifications, 25000);
       const onBellSync = () => syncCustomerNotifications();
+      const onBalanceSync = () => fetchDashboardData();
       window.addEventListener('avora-bell-read-sync', onBellSync);
+      window.addEventListener(BALANCE_UPDATED_EVENT, onBalanceSync);
       return () => {
         clearInterval(poll);
         window.removeEventListener('avora-bell-read-sync', onBellSync);
+        window.removeEventListener(BALANCE_UPDATED_EVENT, onBalanceSync);
       };
     }
   }, [token, inspectUserId, user?.role]);
@@ -1125,6 +1134,7 @@ function DashboardContent() {
         setP2PPreview(null);
         setP2PRecipientInput('');
         fetchDashboardData();
+        notifyBalanceUpdated();
         refreshUser();
       }
     } catch (err: any) {
@@ -1196,6 +1206,7 @@ function DashboardContent() {
         setDepositAmount('');
         setDepositTxHash('');
         fetchDashboardData();
+        notifyBalanceUpdated();
       }
     } catch (err: any) {
       setDepositError(err.response?.data?.message || err.message || 'Deposit submission failed');
@@ -1382,6 +1393,7 @@ function DashboardContent() {
         setWthWalletAddress('');
         setWth2FACode('');
         fetchDashboardData();
+        notifyBalanceUpdated();
         refreshUser();
       }
     } catch (err: any) {
@@ -7440,6 +7452,7 @@ function DashboardContent() {
                       const refreshed = await api.get(`/packages/${fdEarlyRedeemModalPkg.id}/early-redemption/quote`);
                       setFdEarlyQuote(refreshed.data?.data || null);
                       fetchDashboardData();
+                      notifyBalanceUpdated();
                     } catch (err: any) {
                       setFdEarlyMsg({
                         type: 'error',

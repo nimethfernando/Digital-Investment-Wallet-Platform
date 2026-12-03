@@ -3,6 +3,7 @@ import './globals.css';
 import { ThemeProvider } from '../context/ThemeContext';
 import { LanguageProvider } from '../context/LanguageContext';
 import { AuthProvider } from '../context/AuthContext';
+import { WalletBalanceProvider } from '../context/WalletBalanceContext';
 import { FeatureControlProvider } from '../context/FeatureControlContext';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
@@ -42,15 +43,17 @@ export default function RootLayout({
         <ThemeProvider>
           <LanguageProvider>
             <AuthProvider>
-              <FeatureControlProvider>
-                <Header />
-                <main className="flex-1">
-                  <PublicAccessGuard>
-                    {children}
-                  </PublicAccessGuard>
-                </main>
-                <Footer />
-              </FeatureControlProvider>
+              <WalletBalanceProvider>
+                <FeatureControlProvider>
+                  <Header />
+                  <main className="flex-1">
+                    <PublicAccessGuard>
+                      {children}
+                    </PublicAccessGuard>
+                  </main>
+                  <Footer />
+                </FeatureControlProvider>
+              </WalletBalanceProvider>
             </AuthProvider>
           </LanguageProvider>
         </ThemeProvider>

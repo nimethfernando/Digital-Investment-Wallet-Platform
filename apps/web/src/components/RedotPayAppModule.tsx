@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '../lib/api';
+import { notifyBalanceUpdated } from '../context/WalletBalanceContext';
 import { PortfolioBreakdownModal } from './PortfolioBreakdownModal';
 import {
   Wallet,
@@ -699,6 +700,7 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
 
       if (res.data?.success) {
         setSwapReceipt(res.data.data);
+        notifyBalanceUpdated();
         onRefresh?.();
       } else {
         setSwapError(res.data?.message || 'Failed to complete swap transaction');

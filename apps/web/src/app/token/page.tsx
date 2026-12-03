@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../context/AuthContext';
+import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
+import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage } from '../../lib/api';
 import {
   Coins,
@@ -28,6 +30,7 @@ import { InvestmentInfoTip } from '../../components/InvestmentInfoTip';
 
 export default function AvoraTokenPage() {
   const { user } = useAuth();
+  const { getAvailable, hasLoaded: balanceLoaded, refreshBalances } = useWalletBalance();
 
   const [tokenInfo, setTokenInfo] = useState<any>(null);
   const [userStatus, setUserStatus] = useState<any>(null);
@@ -120,6 +123,8 @@ export default function AvoraTokenPage() {
         setAllocMsg({ type: 'success', text: res.data.message });
         setLastReceipt(res.data.data);
         await loadData();
+        refreshBalances(true);
+        notifyBalanceUpdated();
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new Event('avora-notifications-refresh'));
         }
@@ -158,6 +163,8 @@ export default function AvoraTokenPage() {
           res.data.data?.remainingTokens > 0 ? String(res.data.data.remainingTokens) : ''
         );
         await loadData();
+        refreshBalances(true);
+        notifyBalanceUpdated();
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new Event('avora-notifications-refresh'));
         }
@@ -442,28 +449,39 @@ export default function AvoraTokenPage() {
           )}
 
           {user && (
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              {(['USD', 'USDT', 'USDC'] as const).map((cur) => {
-                const avail = Number(userStatus?.purchasingBalances?.[cur] ?? 0);
-                const selected = payCurrency === cur;
-                return (
-                  <button
-                    key={cur}
-                    type="button"
-                    onClick={() => setPayCurrency(cur)}
-                    className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                      selected
-                        ? 'bg-emerald-600/15 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500'
-                        : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-400'
-                    }`}
-                  >
-                    <div className="text-[10px] font-bold uppercase opacity-75">Pay with {cur}</div>
-                    <div className="font-mono font-black text-xs mt-0.5 text-slate-900 dark:text-white">
-                      {cur === 'USD' ? `$${avail.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : `${avail.toLocaleString('en-US', { minimumFractionDigits: 2 })} ${cur}`}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                {(['USD', 'USDT', 'USDC'] as const).map((cur) => {
+                  const avail = balanceLoaded
+                    ? getAvailable(cur)
+                    : Number(userStatus?.purchasingBalances?.[cur] ?? 0);
+                  const selected = payCurrency === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => setPayCurrency(cur)}
+                      className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-emerald-600/15 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500'
+                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-400'
+                      }`}
+                    >
+                      <div className="text-[10px] font-bold uppercase opacity-75">Pay with {cur}</div>
+                      <div className="font-mono font-black text-xs mt-0.5 text-slate-900 dark:text-white">
+                        {cur === 'USD' ? `$${avail.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `${avail.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <AvailableBalanceBanner
+                mode="single"
+                currency={payCurrency}
+                requiredAmount={numericAllocAmount}
+                compact
+                onUseMax={(max) => setAllocAmount(max.toFixed(2))}
+              />
             </div>
           )}
 
@@ -533,7 +551,12 @@ export default function AvoraTokenPage() {
                 {user && (
                   <span className="font-mono">
                     After purchase: <strong className="text-slate-700 dark:text-slate-200">
-                      {Math.max(0, Number(userStatus?.purchasingBalances?.[payCurrency] ?? 0) - numericAllocAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })} {payCurrency}
+                      {Math.max(
+                        0,
+                        (balanceLoaded ? getAvailable(payCurrency) : Number(userStatus?.purchasingBalances?.[payCurrency] ?? 0)) -
+                          numericAllocAmount
+                      ).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+                      {payCurrency}
                     </strong>
                   </span>
                 )}

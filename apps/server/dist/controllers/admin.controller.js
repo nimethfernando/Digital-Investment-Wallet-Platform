@@ -1357,19 +1357,7 @@ class AdminController {
                 return c.sourceType === 'REAL_WALLET' ? 'REAL_WALLET' : 'ADMIN_EXTERNAL_VERIFIED';
             };
             const now = new Date();
-            // Auto-expire any PUBLISHED startup listing whose deadline has passed
-            try {
-                await prisma_1.prisma.$executeRawUnsafe(`
-          UPDATE diw_startup_listings
-          SET status = 'EXPIRED'
-          WHERE status = 'PUBLISHED'
-            AND deadline IS NOT NULL
-            AND deadline < NOW()
-        `);
-            }
-            catch {
-                // Ignore
-            }
+            // Startups never auto-expire; they remain PUBLISHED until Admin explicitly closes, suspends, or deletes them.
             const lifecycleMetaRows = (await prisma_1.prisma
                 .$queryRawUnsafe(`SELECT id, status, visibility, approvedBy, approvedByEmail, approvedAt, publishedBy, publishedByEmail, publishedAt, rejectedReason,
                   changeRequestNotes, categories,
@@ -1461,8 +1449,13 @@ class AdminController {
                 const rawLexitPct = Number(lMeta.earlyExitFeePct ?? 5.0);
                 const earlyExitFeePct = rawLexitPct === 15.0 ? 5.0 : rawLexitPct;
                 const remainingRequirement = Math.max(0, Number((Number(l.fundingTarget || 0) - Number(l.verifiedFundsRaised || 0)).toFixed(2)));
+                const parsedListDeadline = l.deadline ? new Date(l.deadline) : null;
+                const normalizedAdminDeadline = parsedListDeadline && !isNaN(parsedListDeadline.getTime()) && parsedListDeadline.getUTCFullYear() < 2090
+                    ? l.deadline
+                    : null;
                 return {
                     ...l,
+                    deadline: normalizedAdminDeadline,
                     categories: (0, startupCategories_1.parseCategoryList)(lMeta.categories, l.industry),
                     changeRequestNotes: lMeta.changeRequestNotes || null,
                     status: effectiveStatus,
@@ -1857,8 +1850,9 @@ class AdminController {
             }
             if (startDate !== undefined)
                 updateData.startDate = startDate ? new Date(startDate) : null;
-            if (deadline !== undefined && deadline !== '')
-                updateData.deadline = new Date(deadline);
+            if (deadline !== undefined) {
+                updateData.deadline = deadline && String(deadline).trim() ? new Date(deadline) : new Date('2099-12-31T23:59:59.000Z');
+            }
             if (maturityDate !== undefined)
                 updateData.maturityDate = maturityDate ? new Date(maturityDate) : null;
             if (lockInMonths !== undefined && lockInMonths !== '') {
@@ -1956,17 +1950,14 @@ class AdminController {
                 const normSt = String(status).toUpperCase();
                 updateData.status = normSt === 'ACTIVE' ? 'PUBLISHED' : normSt;
             }
-            // If publishing a listing whose campaign deadline has already passed, auto-extend by 90 days
-            // so the listing stays live on /investments instead of immediately re-expiring on the next fetch.
-            let deadlineAutoExtendedTo = null;
+            // Clear any legacy past deadline when publishing so the startup remains open-ended until Admin delists it
             const effectiveTargetStatus = String(updateData.status || listing.status || '').toUpperCase();
             const effectiveDeadline = updateData.deadline !== undefined ? updateData.deadline : listing.deadline;
             if (effectiveTargetStatus === 'PUBLISHED' &&
                 effectiveDeadline &&
                 !isNaN(new Date(effectiveDeadline).getTime()) &&
                 new Date(effectiveDeadline).getTime() <= Date.now()) {
-                deadlineAutoExtendedTo = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
-                updateData.deadline = deadlineAutoExtendedTo;
+                updateData.deadline = new Date('2099-12-31T23:59:59.000Z');
             }
             // Update Listing
             const updatedListing = await prisma_1.prisma.startupListing.update({
@@ -2127,13 +2118,10 @@ class AdminController {
             });
             res.json({
                 success: true,
-                message: `Updated ${updatedListing.companyName} (${Number(updatedListing.performancePct) >= 0 ? '+' : ''}${Number(updatedListing.performancePct).toFixed(2)}% performance, Valuation $${newValuation.toLocaleString()}).${deadlineAutoExtendedTo
-                    ? ` Expired campaign deadline was automatically extended to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)}.`
-                    : ''}`,
+                message: `Updated ${updatedListing.companyName} (${Number(updatedListing.performancePct) >= 0 ? '+' : ''}${Number(updatedListing.performancePct).toFixed(2)}% performance, Valuation $${newValuation.toLocaleString()}).`,
                 data: {
                     listing: updatedListing,
                     gainPct: Number(updatedListing.performancePct).toFixed(2),
-                    deadlineAutoExtendedTo,
                 },
             });
         }
@@ -4109,7 +4097,7 @@ class AdminController {
                     minInvestment: new decimal_js_1.default(minInvestment.toString()),
                     pitchOverview,
                     startDate: startDt,
-                    deadline: deadline ? new Date(deadline) : new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+                    deadline: deadline && String(deadline).trim() ? new Date(deadline) : new Date('2099-12-31T23:59:59.000Z'),
                     lockInMonths: lockM,
                     maturityDate: matDt,
                     expectedReturnPct: new decimal_js_1.default((expectedReturnPct || 0).toString()),
@@ -4288,8 +4276,9 @@ class AdminController {
                 updateData.maturityDate = maturityDate ? new Date(maturityDate) : null;
             if (startDate !== undefined)
                 updateData.startDate = startDate ? new Date(startDate) : null;
-            if (deadline !== undefined && deadline !== '')
-                updateData.deadline = new Date(deadline);
+            if (deadline !== undefined) {
+                updateData.deadline = deadline && String(deadline).trim() ? new Date(deadline) : new Date('2099-12-31T23:59:59.000Z');
+            }
             if (expectedReturnPct !== undefined && expectedReturnPct !== '')
                 updateData.expectedReturnPct = new decimal_js_1.default(expectedReturnPct.toString());
             if (performancePct !== undefined && performancePct !== '')
@@ -4324,16 +4313,14 @@ class AdminController {
                 updateData.supportingDocuments =
                     typeof supportingDocuments === 'string' ? supportingDocuments : JSON.stringify(supportingDocuments);
             }
-            // Prevent immediate re-expiration when Admin publishes a listing whose deadline is in the past
-            let deadlineAutoExtendedTo = null;
+            // Clear any legacy past deadline when publishing so the listing remains open until Admin manually delists it
             const targetStatusForPublish = String(updateData.status || existingListing.status || '').toUpperCase();
             const targetDeadlineForPublish = updateData.deadline !== undefined ? updateData.deadline : existingListing.deadline;
             if (targetStatusForPublish === 'PUBLISHED' &&
                 targetDeadlineForPublish &&
                 !isNaN(new Date(targetDeadlineForPublish).getTime()) &&
                 new Date(targetDeadlineForPublish).getTime() <= Date.now()) {
-                deadlineAutoExtendedTo = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
-                updateData.deadline = deadlineAutoExtendedTo;
+                updateData.deadline = new Date('2099-12-31T23:59:59.000Z');
             }
             const updated = await prisma_1.prisma.startupListing.update({
                 where: { id },
@@ -4499,12 +4486,9 @@ class AdminController {
             res.json({
                 success: true,
                 message: finalSt === 'PUBLISHED'
-                    ? deadlineAutoExtendedTo
-                        ? `Startup listing "${updated.companyName}" published live on /investments! (Past deadline auto-extended by 90 days to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)})`
-                        : `Startup listing "${updated.companyName}" published live on /investments!`
+                    ? `Startup listing "${updated.companyName}" published live on /investments! (No auto-expiry — remains live until manually closed or delisted)`
                     : `Startup listing "${updated.companyName}" updated successfully`,
                 data: updated,
-                deadlineAutoExtendedTo,
             });
         }
         catch (err) {
@@ -4581,10 +4565,8 @@ class AdminController {
                 return res.status(404).json({ success: false, message: 'Startup listing not found' });
             }
             const restoreData = { status: 'PUBLISHED' };
-            let deadlineAutoExtendedTo = null;
             if (existing.deadline && new Date(existing.deadline).getTime() <= Date.now()) {
-                deadlineAutoExtendedTo = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
-                restoreData.deadline = deadlineAutoExtendedTo;
+                restoreData.deadline = new Date('2099-12-31T23:59:59.000Z');
             }
             const listing = await prisma_1.prisma.startupListing.update({
                 where: { id },
@@ -4596,16 +4578,13 @@ class AdminController {
                     action: 'RESTORE_STARTUP_LISTING',
                     entity: 'StartupListing',
                     entityId: id,
-                    details: `Restored startup portfolio ${listing.companyName} from Deleted List to Active Portfolios${deadlineAutoExtendedTo ? ` (past deadline extended to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)})` : ''}`,
+                    details: `Restored startup portfolio ${listing.companyName} from Deleted List to Active Portfolios`,
                 },
             });
             res.json({
                 success: true,
-                message: deadlineAutoExtendedTo
-                    ? `Startup portfolio "${listing.companyName}" restored & published live (past deadline extended to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)})`
-                    : `Startup portfolio "${listing.companyName}" restored & published live on /investments`,
+                message: `Startup portfolio "${listing.companyName}" restored & published live on /investments`,
                 data: listing,
-                deadlineAutoExtendedTo,
             });
         }
         catch (err) {

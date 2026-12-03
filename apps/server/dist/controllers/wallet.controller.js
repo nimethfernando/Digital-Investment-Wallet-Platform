@@ -41,6 +41,8 @@ class WalletController {
      */
     async getWalletOverview(req, res, next) {
         try {
+            res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+            res.set('Pragma', 'no-cache');
             const userId = req.user.id;
             const role = req.user.role;
             const summary = await ledger_service_1.ledgerService.getUserWalletSummary(userId);

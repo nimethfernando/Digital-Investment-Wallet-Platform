@@ -9,6 +9,8 @@ import { useAuth } from '../context/AuthContext';
 import { useFeatureControls } from '../context/FeatureControlContext';
 import { AvoraBankLogo } from './AvoraBankLogo';
 import { CustomerNotificationBell } from './CustomerNotificationBell';
+import { HeaderBalancePill } from './HeaderBalancePill';
+import { AvailableBalanceBanner } from './AvailableBalanceBanner';
 import { api, ADMIN_PORTAL_PATH } from '../lib/api';
 import {
   Sun,
@@ -514,6 +516,9 @@ export const Header: React.FC = () => {
             )}
           </button>
 
+          {/* Live Available Balance Pill (Visible across every page) */}
+          {user && <HeaderBalancePill />}
+
           {/* Customer Real-Time Notification Bell */}
           {user && <CustomerNotificationBell />}
 
@@ -693,16 +698,19 @@ export const Header: React.FC = () => {
       {mobileMenuOpen && (
         <div className="xl:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-5 space-y-5 max-h-[82vh] overflow-y-auto">
           {user && (
-            <Link
-              href="/dashboard"
-              className="flex items-center justify-between px-4 py-3 rounded-2xl bg-emerald-600 text-white font-bold text-sm shadow-md"
-            >
-              <span className="flex items-center gap-2">
-                <LayoutDashboard className="w-4 h-4" />
-                Open Client Portal & Wallets
-              </span>
-              <span className="text-xs bg-white/20 px-2 py-0.5 rounded-lg">Dashboard →</span>
-            </Link>
+            <div className="space-y-3">
+              <AvailableBalanceBanner mode="overview" currencies={['USD', 'USDT']} compact />
+              <Link
+                href="/dashboard"
+                className="flex items-center justify-between px-4 py-3 rounded-2xl bg-emerald-600 text-white font-bold text-sm shadow-md"
+              >
+                <span className="flex items-center gap-2">
+                  <LayoutDashboard className="w-4 h-4" />
+                  Open Client Portal & Wallets
+                </span>
+                <span className="text-xs bg-white/20 px-2 py-0.5 rounded-lg">Dashboard →</span>
+              </Link>
+            </div>
           )}
 
           {/* Mobile Home Link */}

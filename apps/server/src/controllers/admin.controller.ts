@@ -2153,9 +2153,7 @@ export class AdminController {
         updateData.status = normSt === 'ACTIVE' ? 'PUBLISHED' : normSt;
       }
 
-      // If publishing a listing whose campaign deadline has already passed, auto-extend by 90 days
-      // so the listing stays live on /investments instead of immediately re-expiring on the next fetch.
-      let deadlineAutoExtendedTo: Date | null = null;
+      // Clear any legacy past deadline when publishing so the startup remains open-ended until Admin delists it
       const effectiveTargetStatus = String(updateData.status || listing.status || '').toUpperCase();
       const effectiveDeadline = updateData.deadline !== undefined ? updateData.deadline : listing.deadline;
       if (
@@ -2164,8 +2162,7 @@ export class AdminController {
         !isNaN(new Date(effectiveDeadline).getTime()) &&
         new Date(effectiveDeadline).getTime() <= Date.now()
       ) {
-        deadlineAutoExtendedTo = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
-        updateData.deadline = deadlineAutoExtendedTo;
+        updateData.deadline = new Date('2099-12-31T23:59:59.000Z');
       }
 
       // Update Listing
@@ -2366,15 +2363,10 @@ export class AdminController {
 
       res.json({
         success: true,
-        message: `Updated ${updatedListing.companyName} (${Number(updatedListing.performancePct) >= 0 ? '+' : ''}${Number(updatedListing.performancePct).toFixed(2)}% performance, Valuation $${newValuation.toLocaleString()}).${
-          deadlineAutoExtendedTo
-            ? ` Expired campaign deadline was automatically extended to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)}.`
-            : ''
-        }`,
+        message: `Updated ${updatedListing.companyName} (${Number(updatedListing.performancePct) >= 0 ? '+' : ''}${Number(updatedListing.performancePct).toFixed(2)}% performance, Valuation $${newValuation.toLocaleString()}).`,
         data: {
           listing: updatedListing,
           gainPct: Number(updatedListing.performancePct).toFixed(2),
-          deadlineAutoExtendedTo,
         },
       });
     } catch (err) {
@@ -4572,7 +4564,7 @@ export class AdminController {
           minInvestment: new Decimal(minInvestment.toString()),
           pitchOverview,
           startDate: startDt,
-          deadline: deadline ? new Date(deadline) : new Date(Date.now() + 60 * 24 * 60 * 60 * 1000),
+          deadline: deadline && String(deadline).trim() ? new Date(deadline) : new Date('2099-12-31T23:59:59.000Z'),
           lockInMonths: lockM,
           maturityDate: matDt,
           expectedReturnPct: new Decimal((expectedReturnPct || 0).toString()),
@@ -4818,8 +4810,7 @@ export class AdminController {
           typeof supportingDocuments === 'string' ? supportingDocuments : JSON.stringify(supportingDocuments);
       }
 
-      // Prevent immediate re-expiration when Admin publishes a listing whose deadline is in the past
-      let deadlineAutoExtendedTo: Date | null = null;
+      // Clear any legacy past deadline when publishing so the listing remains open until Admin manually delists it
       const targetStatusForPublish = String(updateData.status || existingListing.status || '').toUpperCase();
       const targetDeadlineForPublish = updateData.deadline !== undefined ? updateData.deadline : existingListing.deadline;
       if (
@@ -4828,8 +4819,7 @@ export class AdminController {
         !isNaN(new Date(targetDeadlineForPublish).getTime()) &&
         new Date(targetDeadlineForPublish).getTime() <= Date.now()
       ) {
-        deadlineAutoExtendedTo = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
-        updateData.deadline = deadlineAutoExtendedTo;
+        updateData.deadline = new Date('2099-12-31T23:59:59.000Z');
       }
 
       const updated = await prisma.startupListing.update({
@@ -5046,12 +5036,9 @@ export class AdminController {
         success: true,
         message:
           finalSt === 'PUBLISHED'
-            ? deadlineAutoExtendedTo
-              ? `Startup listing "${updated.companyName}" published live on /investments! (Past deadline auto-extended by 90 days to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)})`
-              : `Startup listing "${updated.companyName}" published live on /investments!`
+            ? `Startup listing "${updated.companyName}" published live on /investments! (No auto-expiry — remains live until manually closed or delisted)`
             : `Startup listing "${updated.companyName}" updated successfully`,
         data: updated,
-        deadlineAutoExtendedTo,
       });
     } catch (err) {
       next(err);
@@ -5137,10 +5124,8 @@ export class AdminController {
       }
 
       const restoreData: any = { status: 'PUBLISHED' };
-      let deadlineAutoExtendedTo: Date | null = null;
       if (existing.deadline && new Date(existing.deadline).getTime() <= Date.now()) {
-        deadlineAutoExtendedTo = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
-        restoreData.deadline = deadlineAutoExtendedTo;
+        restoreData.deadline = new Date('2099-12-31T23:59:59.000Z');
       }
 
       const listing = await prisma.startupListing.update({
@@ -5154,19 +5139,14 @@ export class AdminController {
           action: 'RESTORE_STARTUP_LISTING',
           entity: 'StartupListing',
           entityId: id,
-          details: `Restored startup portfolio ${listing.companyName} from Deleted List to Active Portfolios${
-            deadlineAutoExtendedTo ? ` (past deadline extended to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)})` : ''
-          }`,
+          details: `Restored startup portfolio ${listing.companyName} from Deleted List to Active Portfolios`,
         },
       });
 
       res.json({
         success: true,
-        message: deadlineAutoExtendedTo
-          ? `Startup portfolio "${listing.companyName}" restored & published live (past deadline extended to ${deadlineAutoExtendedTo.toISOString().slice(0, 10)})`
-          : `Startup portfolio "${listing.companyName}" restored & published live on /investments`,
+        message: `Startup portfolio "${listing.companyName}" restored & published live on /investments`,
         data: listing,
-        deadlineAutoExtendedTo,
       });
     } catch (err) {
       next(err);

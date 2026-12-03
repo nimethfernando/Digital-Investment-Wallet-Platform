@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
+import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage } from '../../lib/api';
 import PaginationControls, { usePagination } from '../../components/PaginationControls';
 import {
@@ -143,6 +145,7 @@ function validateRoutingOrSwiftClient(
 export default function GlobalMoneyTransferPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const { refreshBalances } = useWalletBalance();
 
   // Step state: 1 = Form & Quote, 2 = Recipient Details, 3 = Confirmation & Live Tracking
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -643,6 +646,8 @@ export default function GlobalMoneyTransferPage() {
         setShowTermsBox(false);
         setStep(3);
         loadUserTransfers();
+        refreshBalances(true);
+        notifyBalanceUpdated();
       }
     } catch (err: any) {
       setSubmitError(extractErrorMessage(err, 'Transfer submission failed. Please verify your available balance.'));
@@ -906,6 +911,17 @@ export default function GlobalMoneyTransferPage() {
                 </p>
               )}
             </div>
+
+            {/* Live Available Balance Check */}
+            {user && (
+              <AvailableBalanceBanner
+                mode="usd_or_usdt"
+                requiredAmount={parseFloat(displayQuote.totalPaidAmount || '0') || 0}
+                label="Available Spendable Balance for Transfer"
+                compact
+                helperNote={`Total debit including ${displayQuote.transferFeePct}% transfer fee: $${Number(displayQuote.totalPaidAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD (auto-debits USD, or USDT if USD is lower).`}
+              />
+            )}
 
             {/* Recipient Estimated Receive */}
             <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-500/30 space-y-1">
@@ -1530,6 +1546,15 @@ export default function GlobalMoneyTransferPage() {
               </div>
             </div>
           </div>
+
+          {user && (
+            <AvailableBalanceBanner
+              mode="usd_or_usdt"
+              requiredAmount={parseFloat(quote?.totalPaidAmount || displayQuote.totalPaidAmount || '0') || 0}
+              label="Available Balance Before Execution"
+              compact
+            />
+          )}
 
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
             <div className="flex justify-between font-bold text-slate-900 dark:text-white">

@@ -20,6 +20,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { api, extractErrorMessage, resolveMediaUrl } from '../../lib/api';
+import { AvailableBalanceBanner } from '../AvailableBalanceBanner';
 
 const SOURCE_OF_FUNDS_OPTIONS = [
   'Salary / Employment Income',
@@ -513,6 +514,16 @@ export function P2POnboardingWizard({
               <p className="text-xs text-slate-400 leading-relaxed">
                 Your P2P trading account is approved to place Buy/Sell escrow orders immediately. To also publish your own custom-rate Buy/Sell ads on the marketplace (and optionally Sponsor listings for top placement), lock a <strong>100% refundable ${effectiveP2pDeposit.toFixed(2)} USD/USDT security deposit</strong>.
               </p>
+
+              {!isMerchant && (
+                <AvailableBalanceBanner
+                  mode="usd_or_usdt"
+                  requiredAmount={effectiveP2pDeposit}
+                  label={`Available Balance for $${effectiveP2pDeposit.toFixed(2)} Merchant Bond`}
+                  compact
+                  darkSurface
+                />
+              )}
 
               {!isMerchant ? (
                 <button

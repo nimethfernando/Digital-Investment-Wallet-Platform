@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
+import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage } from '../../lib/api';
 import { OutsideSystemDisclaimer } from '../../components/OutsideSystemDisclaimer';
 import {
@@ -310,6 +312,13 @@ export default function ExchangeDeskPage() {
   const [quoteLoading, setQuoteLoading] = useState<boolean>(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [walletBalances, setWalletBalances] = useState<Record<string, number>>({});
+  const { balancesMap: globalBalancesMap, refreshBalances } = useWalletBalance();
+
+  useEffect(() => {
+    if (user && Object.keys(globalBalancesMap).length > 0) {
+      setWalletBalances(globalBalancesMap);
+    }
+  }, [user, globalBalancesMap]);
 
   // Close OTC Desk & Refund Security Deposit State
   const [closeDeskConfirmOpen, setCloseDeskConfirmOpen] = useState<boolean>(false);
@@ -330,10 +339,11 @@ export default function ExchangeDeskPage() {
         }
         setWalletBalances(mapped);
       }
+      refreshBalances(true).catch(() => {});
     } catch {
       // ignore
     }
-  }, [user]);
+  }, [user, refreshBalances]);
 
   useEffect(() => {
     fetchWalletBalances();
@@ -358,6 +368,7 @@ export default function ExchangeDeskPage() {
           fetchWalletBalances(),
           typeof refreshUser === 'function' ? refreshUser() : Promise.resolve(),
         ]);
+        notifyBalanceUpdated();
       }
     } catch (err: any) {
       setCloseDeskMsg({
@@ -963,6 +974,8 @@ export default function ExchangeDeskPage() {
         refreshUser();
         fetchDesks();
         fetchMyDesk();
+        fetchWalletBalances();
+        notifyBalanceUpdated();
         setTimeout(() => {
           setApplyModalOpen(false);
           setApplySuccess(null);
@@ -1137,6 +1150,8 @@ export default function ExchangeDeskPage() {
           },
         ]);
         fetchMyTrades();
+        fetchWalletBalances();
+        notifyBalanceUpdated();
       }
     } catch (err: any) {
       setQuoteError(extractErrorMessage(err, 'Failed to initiate escrow trade. Check balance.'));
@@ -1194,6 +1209,8 @@ export default function ExchangeDeskPage() {
           },
         ]);
         fetchMyTrades();
+        fetchWalletBalances();
+        notifyBalanceUpdated();
       }
     } catch (err: any) {
       setQuoteError(extractErrorMessage(err, 'Failed to release escrow.'));
@@ -1255,6 +1272,8 @@ export default function ExchangeDeskPage() {
           },
         ]);
         fetchMyTrades();
+        fetchWalletBalances();
+        notifyBalanceUpdated();
       }
     } catch (err: any) {
       setQuoteError(extractErrorMessage(err, 'Failed to cancel trade.'));
@@ -1401,6 +1420,17 @@ export default function ExchangeDeskPage() {
           )}
         </div>
       </div>
+
+      {/* Live Available Balance Overview for OTC Traders & Operators */}
+      {user && (
+        <div className="max-w-4xl mx-auto">
+          <AvailableBalanceBanner
+            mode="overview"
+            currencies={['USDT', 'USD', 'EUR', 'INR', 'AED', 'GEL']}
+            label="Your Available OTC Trading Balance (Live)"
+          />
+        </div>
+      )}
 
       {/* Operator Application / Live Rate & Pricing Control Card */}
       {user && myDesk && (
@@ -2419,6 +2449,15 @@ export default function ExchangeDeskPage() {
                     An OTC Desk requires ${otcDepositUsd.toLocaleString()} locked from your available balance plus a verified physical location on Google Maps. Deposit is 100% refundable when you close your desk.
                   </p>
                 </div>
+
+                {user && (
+                  <AvailableBalanceBanner
+                    mode="usd_or_usdt"
+                    requiredAmount={otcDepositUsd}
+                    label={`Available Balance for $${otcDepositUsd.toLocaleString()} Security Deposit`}
+                    compact
+                  />
+                )}
 
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">

@@ -144,7 +144,7 @@ export default function AdminStartupsTab({
     lockInMonths: '12',
     expectedReturnPct: '18.0',
     startDate: new Date().toISOString().slice(0, 10),
-    deadline: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    deadline: '',
     maturityDate: new Date(new Date().setMonth(new Date().getMonth() + 12)).toISOString().slice(0, 10),
     termsAndNotes: '',
     registrationDetails: '',
@@ -418,7 +418,12 @@ export default function AdminStartupsTab({
     setNewMinInvestment(String(listing.minInvestment ?? '250'));
     setNewInvestorCount(String(listing.investorCount ?? '0'));
     setNewStartDate(toDateInput(listing.startDate || listing.createdAt));
-    setNewDeadline(toDateInput(listing.deadline));
+    const parsedDl = listing.deadline ? new Date(listing.deadline) : null;
+    setNewDeadline(
+      parsedDl && !isNaN(parsedDl.getTime()) && parsedDl.getUTCFullYear() < 2090
+        ? toDateInput(listing.deadline)
+        : ''
+    );
     setNewLockInMonths(String(listing.lockInMonths ?? '12'));
     setNewMaturityDate(toDateInput(listing.maturityDate));
     setNewStage(listing.stage || 'SEED');
@@ -527,7 +532,7 @@ export default function AdminStartupsTab({
           minInvestment: minNum,
           investorCount: Number.isFinite(investorsNum) && investorsNum >= 0 ? investorsNum : 0,
           startDate: newStartDate || null,
-          deadline: newDeadline || undefined,
+          deadline: newDeadline || null,
           lockInMonths: parseInt(newLockInMonths || '12', 10),
           maturityDate: newMaturityDate || null,
           stage: newStage,
@@ -1384,12 +1389,12 @@ export default function AdminStartupsTab({
                     <span className="font-bold">
                       Display Destination:{' '}
                       {l.status === 'EXPIRED'
-                        ? 'Hidden on /investments — Campaign Deadline Expired (Click "Publish Live" to auto-extend +90d & publish)'
+                        ? 'Hidden on /investments — Legacy Expired Status (Click "Publish Live" to restore as Open-Ended)'
                         : l.status === 'SUSPENDED' || l.status === 'DELETED'
-                        ? 'Hidden on /investments — Suspended / Deleted (Click "Restore Portfolio" or "Publish Live" to show live)'
+                        ? 'Hidden on /investments — Suspended / Delisted (Click "Restore Portfolio" or "Publish Live" to re-list)'
                         : l.displayDestination?.label ||
                           (l.status === 'PUBLISHED'
-                            ? 'Live in Client Portal → Curated Startup Portfolio (/investments)'
+                            ? 'Live in Client Portal → Curated Startup Portfolio (/investments) • Open Until Delisted'
                             : l.status === 'APPROVED'
                             ? 'Approved (Unpublished) — Not Publicly Visible Yet'
                             : 'Hidden from Public Client Dealflow')}
@@ -1403,15 +1408,11 @@ export default function AdminStartupsTab({
                       Approved: {l.approvedByEmail || l.approvedBy || (l.status === 'PUBLISHED' ? 'Desk Verified' : 'Pending')}
                       {l.approvedAt ? ` (${new Date(l.approvedAt).toLocaleDateString()})` : ''}
                     </span>
-                    <span
-                      className={
-                        l.deadline && new Date(l.deadline).getTime() <= Date.now()
-                          ? 'text-orange-300 font-bold'
-                          : ''
-                      }
-                    >
-                      Deadline: {l.deadline ? new Date(l.deadline).toLocaleDateString() : 'No expiry'}
-                      {l.deadline && new Date(l.deadline).getTime() <= Date.now() ? ' (Expired)' : ''}
+                    <span>
+                      Listing Expiry:{' '}
+                      {l.deadline && new Date(l.deadline).getUTCFullYear() < 2090
+                        ? `${new Date(l.deadline).toLocaleDateString()} (Manual Delist)`
+                        : 'None (Manual Delist)'}
                     </span>
                     <span>
                       Published: {l.publishedAt ? new Date(l.publishedAt).toLocaleDateString() : l.status === 'PUBLISHED' ? 'Live' : 'Unpublished'}
@@ -2381,11 +2382,23 @@ export default function AdminStartupsTab({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Closing Date</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Target Close (Opt.)</label>
+                      {newDeadline && (
+                        <button
+                          type="button"
+                          onClick={() => setNewDeadline('')}
+                          className="text-[10px] text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="date"
                       value={newDeadline}
                       onChange={(e) => setNewDeadline(e.target.value)}
+                      title="Optional informational date — startups never auto-expire; Admin delists manually"
                       className="w-full px-2.5 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white font-mono outline-none"
                     />
                   </div>

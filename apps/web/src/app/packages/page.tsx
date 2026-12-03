@@ -27,11 +27,14 @@ import {
 } from 'lucide-react';
 import { DepositModal } from '../../components/DepositModal';
 import { InvestmentInfoTip } from '../../components/InvestmentInfoTip';
+import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
+import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
 
 export default function PackagesPage() {
   const router = useRouter();
   const { t } = useLanguage();
   const { user } = useAuth();
+  const { getAvailable, hasLoaded: balanceLoaded, refreshBalances } = useWalletBalance();
   const { isFeatureEnabled } = useFeatureControls();
   const [hasActiveUpiOptions, setHasActiveUpiOptions] = useState<boolean>(false);
 
@@ -184,6 +187,8 @@ export default function PackagesPage() {
         const pkgCode = res.data?.package?.packageCode;
         if (pkgCode) setCreatedPackageCode(pkgCode);
         setPurchaseSuccess(res.data.message || 'Investment package allocated successfully!');
+        refreshBalances(true);
+        notifyBalanceUpdated();
 
         // If paying via crypto, UPI, Razorpay, or bank wire, automatically open the Deposit modal
         if (depositMethod === 'UPI' || depositMethod === 'USDT_TRC20' || depositMethod === 'BANK_WIRE' || depositMethod === 'RAZORPAY') {
@@ -217,6 +222,18 @@ export default function PackagesPage() {
           Structured capital deployment with configurable terms and automated double-entry ledger settlement on the {vars.payout_day} of every month.
         </p>
       </div>
+
+      {/* LIVE AVAILABLE BALANCE OVERVIEW */}
+      {user && (
+        <div className="max-w-3xl mx-auto">
+          <AvailableBalanceBanner
+            mode="overview"
+            currencies={['USD', 'USDT']}
+            label="Your Available Wallet Balance"
+            onDepositClick={() => setIsDepositModalOpen(true)}
+          />
+        </div>
+      )}
 
       {/* DURATION SELECTOR TABS */}
       <div className="max-w-2xl mx-auto p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex gap-2">
@@ -423,7 +440,13 @@ export default function PackagesPage() {
                 <Wallet className="w-4 h-4 text-emerald-600" />
                 <span className="text-xs font-bold text-slate-900 dark:text-white">Avora Balance</span>
               </div>
-              <span className="text-[11px] text-slate-500">Instant 1-Click • 0% Fee</span>
+              {user && balanceLoaded ? (
+                <span className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  Avail: ${getAvailable('USD').toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-500">Instant 1-Click • 0% Fee</span>
+              )}
             </button>
 
             {upiFundingAvailable && (
@@ -502,6 +525,17 @@ export default function PackagesPage() {
               </button>
             )}
           </div>
+
+          {depositMethod === 'WALLET_BALANCE' && user && (
+            <AvailableBalanceBanner
+              mode="single"
+              currency="USD"
+              requiredAmount={effectiveSelectedAmount}
+              label="Available USD Wallet Balance"
+              onDepositClick={() => setIsDepositModalOpen(true)}
+              helperNote="Fixed Deposit packages funded via Avora Balance debit your Available USD Wallet instantaneously with 0% fee."
+            />
+          )}
 
           {depositMethod === 'UPI' && (
             <div className="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-500/25 text-xs text-slate-700 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -637,6 +671,8 @@ export default function PackagesPage() {
         intendedPackageCode={createdPackageCode || undefined}
         onDepositSuccess={() => {
           setPurchaseSuccess('Deposit transaction submitted! Our desk will verify payment and activate your package.');
+          refreshBalances(true);
+          notifyBalanceUpdated();
         }}
       />
     </div>

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
 import { api, extractErrorMessage, resolveMediaUrl } from '../lib/api';
+import { notifyBalanceUpdated } from '../context/WalletBalanceContext';
 import { getExplorerInfo } from '../lib/blockchain';
 import { useFeatureControls } from '../context/FeatureControlContext';
 import {
@@ -692,6 +693,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                     txHashOrRef: response.razorpay_payment_id,
                     feeBreakdown: orderData.feeBreakdown,
                   });
+                  notifyBalanceUpdated();
                   if (onDepositSuccess) onDepositSuccess();
                 }
               } catch (vErr: any) {
@@ -730,6 +732,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
           txHashOrRef: paymentRef,
           feeBreakdown: orderData.feeBreakdown,
         });
+        notifyBalanceUpdated();
         if (onDepositSuccess) onDepositSuccess();
       }
     } catch (err: any) {
@@ -776,6 +779,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
       if (res.data?.success) {
         setSuccessData(res.data.data);
+        notifyBalanceUpdated();
         if (onDepositSuccess) onDepositSuccess();
       }
     } catch (err: any) {
@@ -856,6 +860,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
 
       if (res.data?.success) {
         setSuccessData(res.data.data);
+        notifyBalanceUpdated();
         if (onDepositSuccess) onDepositSuccess();
       }
     } catch (err: any) {

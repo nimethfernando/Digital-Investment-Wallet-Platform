@@ -4,6 +4,8 @@ import React, { useState, useEffect, useRef, useMemo, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
+import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage, resolveMediaUrl } from '../../lib/api';
 import { OutsideSystemDisclaimer } from '../../components/OutsideSystemDisclaimer';
 import {
@@ -896,6 +898,13 @@ function P2PPageContent() {
   const [myOffers, setMyOffers] = useState<any[]>([]);
   const [loadingMyOffers, setLoadingMyOffers] = useState(false);
   const [walletBalances, setWalletBalances] = useState<Record<string, number>>({});
+  const { balancesMap: globalBalancesMap, refreshBalances } = useWalletBalance();
+
+  useEffect(() => {
+    if (user && Object.keys(globalBalancesMap).length > 0) {
+      setWalletBalances(globalBalancesMap);
+    }
+  }, [user, globalBalancesMap]);
 
   // Dynamic Regional & Feature Controls
   const [featureMap, setFeatureMap] = useState<Record<string, any>>({});
@@ -1430,6 +1439,7 @@ function P2PPageContent() {
           setActiveChatOrder(res.data.data);
           fetchOrders();
           fetchWalletBalances();
+          notifyBalanceUpdated();
           window.dispatchEvent(new Event('avora-notifications-refresh'));
           return;
         }
@@ -1477,6 +1487,7 @@ function P2PPageContent() {
         }
         setWalletBalances(mapped);
       }
+      refreshBalances(true).catch(() => {});
     } catch {
       // Ignore if unauthenticated
     }
@@ -1517,6 +1528,7 @@ function P2PPageContent() {
           fetchMyOffers(),
           typeof refreshUser === 'function' ? refreshUser() : Promise.resolve(),
         ]);
+        notifyBalanceUpdated();
       }
     } catch (err: any) {
       const status = err?.response?.status;
@@ -1563,6 +1575,7 @@ function P2PPageContent() {
           fetchOffers(),
           typeof refreshUser === 'function' ? refreshUser() : Promise.resolve(),
         ]);
+        notifyBalanceUpdated();
       }
     } catch (err: any) {
       setMerchantMsg({
@@ -2266,6 +2279,8 @@ function P2PPageContent() {
         setNewAdPromote(false);
         fetchOffers();
         fetchMyOffers();
+        fetchWalletBalances();
+        notifyBalanceUpdated();
         setTimeout(() => {
           navigateTo('marketplace');
         }, 1200);
@@ -2364,7 +2379,8 @@ function P2PPageContent() {
       });
       if (res.data?.success) {
         setPromoteSuccess(res.data.message || 'Listing promoted to top marketplace placement!');
-        await Promise.all([fetchMyOffers(), fetchOffers()]);
+        await Promise.all([fetchMyOffers(), fetchOffers(), fetchWalletBalances()]);
+        notifyBalanceUpdated();
         setTimeout(() => {
           setPromoteModalOffer(null);
           setPromoteSuccess(null);
@@ -5227,30 +5243,40 @@ function P2PPageContent() {
                 </label>
 
                 {newAdPromote && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                    {promoTiers.map((tier) => {
-                      const active = newAdPromotionTier === tier.id;
-                      return (
-                        <button
-                          key={tier.id}
-                          type="button"
-                          onClick={() => setNewAdPromotionTier(tier.id)}
-                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                            active
-                              ? 'bg-amber-500/20 border-amber-500 text-amber-950 dark:text-white shadow-sm'
-                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-extrabold">${tier.feeUsd}</span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 font-bold">
-                              {tier.durationHours >= 168 ? '7 Days' : `${tier.durationHours} Hours`}
-                            </span>
-                          </div>
-                          <div className="font-bold text-[11px] mt-1">{tier.name}</div>
-                        </button>
-                      );
-                    })}
+                  <div className="space-y-3 pt-1">
+                    {user && (
+                      <AvailableBalanceBanner
+                        mode="usd_or_usdt"
+                        requiredAmount={promoTiers.find((t) => t.id === newAdPromotionTier)?.feeUsd ?? 10}
+                        label="Available Balance for Sponsored Boost"
+                        compact
+                      />
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {promoTiers.map((tier) => {
+                        const active = newAdPromotionTier === tier.id;
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            onClick={() => setNewAdPromotionTier(tier.id)}
+                            className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                              active
+                                ? 'bg-amber-500/20 border-amber-500 text-amber-950 dark:text-white shadow-sm'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-extrabold">${tier.feeUsd}</span>
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 font-bold">
+                                {tier.durationHours >= 168 ? '7 Days' : `${tier.durationHours} Hours`}
+                              </span>
+                            </div>
+                            <div className="font-bold text-[11px] mt-1">{tier.name}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </div>
@@ -6572,6 +6598,16 @@ function P2PPageContent() {
             <p className="text-xs text-slate-300 leading-relaxed">
               Pin your verified merchant offer at the top of the P2P Marketplace with a visible <strong>Sponsored</strong> placement badge. Fee is deducted immediately from your USD or USDT balance.
             </p>
+
+            {user && (
+              <AvailableBalanceBanner
+                mode="usd_or_usdt"
+                requiredAmount={promoTiers.find((t) => t.id === promoteTierChoice)?.feeUsd ?? 10}
+                label="Available Balance for Sponsored Placement"
+                compact
+                darkSurface
+              />
+            )}
 
             {promoteError && (
               <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold">

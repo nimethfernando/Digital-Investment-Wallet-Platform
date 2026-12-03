@@ -4,6 +4,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 import { api, extractErrorMessage } from '../lib/api';
+import { useWalletBalance, notifyBalanceUpdated } from '../context/WalletBalanceContext';
+import { AvailableBalanceBanner } from './AvailableBalanceBanner';
 import {
   QrCode,
   Send,
@@ -49,6 +51,7 @@ export function QrTransferModal({
   onOpenExternalDeposit,
 }: QrTransferModalProps) {
   const [tab, setTab] = useState<'RECEIVE' | 'SEND'>(initialTab);
+  const { refreshBalances } = useWalletBalance();
   const [receiveMode, setReceiveMode] = useState<'AVORA_ACCOUNT' | 'USDT_CRYPTO'>('AVORA_ACCOUNT');
 
   // Receive State
@@ -708,6 +711,8 @@ export function QrTransferModal({
         setTwoFactorCode('');
         setVerifiedRecipient(null);
         setRecipientInput('');
+        refreshBalances(true);
+        notifyBalanceUpdated();
         if (onTransferSuccess) onTransferSuccess();
       }
     } catch (err: any) {
@@ -1246,6 +1251,20 @@ export function QrTransferModal({
                 </div>
               </div>
             )}
+
+            {/* Live Available Balance for Selected Transfer Currency */}
+            <AvailableBalanceBanner
+              mode="single"
+              currency={sendCurrency}
+              requiredAmount={parseFloat(sendAmount || '0') || 0}
+              label={`Available ${sendCurrency} Balance`}
+              compact
+              onDepositClick={onOpenExternalDeposit}
+              onUseMax={(max) => {
+                const dp = ['BTC', 'ETH'].includes(sendCurrency) ? 6 : 2;
+                setSendAmount(max.toFixed(dp));
+              }}
+            />
 
             {/* Currency & Amount Input */}
             <div className="space-y-2">

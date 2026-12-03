@@ -21,9 +21,11 @@ import {
   Upload,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
 import { useFeatureControls } from '../../context/FeatureControlContext';
 import { api, extractErrorMessage } from '../../lib/api';
 import { DepositModal } from '../../components/DepositModal';
+import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 
 interface ActiveBankAccount {
   id: string;
@@ -78,6 +80,7 @@ const INITIAL_PER_USD: Record<string, number> = {
 export default function BuyCryptoPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const { refreshBalances } = useWalletBalance();
 
   const [perUsdRates, setPerUsdRates] = useState<Record<string, number>>(INITIAL_PER_USD);
   const [cryptoPrices, setCryptoPrices] = useState<{ USDT: number; BTC: number; ETH: number }>({
@@ -549,6 +552,8 @@ export default function BuyCryptoPage() {
                   status: vRes.data.data?.status || 'APPROVED',
                   txHashOrRef: response.razorpay_payment_id,
                 });
+                refreshBalances(true);
+                notifyBalanceUpdated();
               }
             } catch (vErr: any) {
               setOrderError(extractErrorMessage(vErr, 'Card payment verification failed.'));
@@ -578,6 +583,8 @@ export default function BuyCryptoPage() {
 
       if (res.data?.success) {
         setCreatedOrder(res.data.data);
+        refreshBalances(true);
+        notifyBalanceUpdated();
       } else {
         setOrderError(res.data?.message || 'Unable to submit Bank Wire crypto purchase order.');
       }
@@ -605,7 +612,16 @@ export default function BuyCryptoPage() {
       </div>
 
       {/* Main Aggregator Card */}
-      <div className="max-w-2xl mx-auto">
+      <div className="max-w-2xl mx-auto space-y-5">
+        {user && (
+          <AvailableBalanceBanner
+            mode="overview"
+            currencies={[selectedCrypto.code, 'USD', 'USDT', 'BTC', 'ETH']}
+            label="Your Current Wallet Balances (Live)"
+            compact
+            onDepositClick={() => setDepositQrModalOpen(true)}
+          />
+        )}
         <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
           {/* STEP 1: TOP INPUT BOX (Fiat or Target Crypto depending on arrow toggle) */}
           {inputSide === 'FIAT' ? (

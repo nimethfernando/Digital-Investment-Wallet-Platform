@@ -322,19 +322,7 @@ class InvestmentsService {
      */
     async listCampaignsPaginated(filters) {
         await this.ensureVentureSchema();
-        // Auto-expire any PUBLISHED campaign whose deadline has passed
-        try {
-            await prisma_1.prisma.$executeRawUnsafe(`
-        UPDATE diw_startup_listings
-        SET status = 'EXPIRED'
-        WHERE status = 'PUBLISHED'
-          AND deadline IS NOT NULL
-          AND deadline < NOW()
-      `);
-        }
-        catch {
-            // Ignore
-        }
+        // Startups remain PUBLISHED until Admin manually closes, suspends, or deletes them (no automatic expiry).
         const where = filters?.includeClosedHistory
             ? { status: { in: ['PUBLISHED', 'CLOSED', 'EXPIRED'] } }
             : { status: 'PUBLISHED' };
@@ -854,8 +842,13 @@ class InvestmentsService {
             ? 'MATCHED_ONLY'
             : 'CLIENT_DEALFLOW';
         const categories = (0, startupCategories_1.parseCategoryList)(c.categories, c.industry);
+        const parsedDeadline = c.deadline ? new Date(c.deadline) : null;
+        const effectivePublicDeadline = parsedDeadline && !isNaN(parsedDeadline.getTime()) && parsedDeadline.getUTCFullYear() < 2090
+            ? c.deadline
+            : null;
         return {
             ...publicFields,
+            deadline: effectivePublicDeadline,
             categories,
             changeRequestNotes: c.changeRequestNotes || null,
             visibility,
@@ -982,12 +975,7 @@ class InvestmentsService {
         if (!campaign || campaign.status !== 'PUBLISHED') {
             throw new Error(`Startup campaign is currently ${campaign?.status || 'unavailable'} and is not actively open for investment.`);
         }
-        if (campaign.deadline && new Date(campaign.deadline) < new Date()) {
-            await prisma_1.prisma.startupListing
-                .update({ where: { id: campaign.id }, data: { status: 'EXPIRED' } })
-                .catch(() => { });
-            throw new Error('This startup campaign has passed its closing deadline and is closed to new investments.');
-        }
+        // Startups remain open for investment while PUBLISHED; Admin closes or delists manually.
         const extraRows = (await prisma_1.prisma
             .$queryRawUnsafe(`SELECT commitmentPeriodMonths, earlyExitPermitted, earlyExitFeePct, earlyExitConditions, termsVersion
          FROM diw_startup_listings
@@ -1608,8 +1596,8 @@ class InvestmentsService {
             .replace(/^-|-$/g, '') +
             '-' +
             Date.now().toString().slice(-4);
-        const deadline = new Date();
-        deadline.setDate(deadline.getDate() + 60); // 60-day campaign
+        // Open-ended listing by default (no automatic expiry — Admin closes/delists manually)
+        const deadline = new Date('2099-12-31T23:59:59.000Z');
         const feeCfg = await this.getStartupFeeConfig();
         const lockMonths = Math.max(1, Number(data.lockInMonths ?? 24));
         const commitMonths = Math.max(lockMonths, Number(data.commitmentPeriodMonths ?? lockMonths));

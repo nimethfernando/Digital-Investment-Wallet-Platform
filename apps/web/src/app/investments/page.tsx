@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
+import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
+import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage, resolveMediaUrl } from '../../lib/api';
 import {
   TrendingUp,
@@ -287,6 +289,7 @@ const getYouTubeEmbedUrl = (rawUrl?: string): string | null => {
 export default function InvestmentsMarketplacePage() {
   const router = useRouter();
   const { user } = useAuth();
+  const { refreshBalances } = useWalletBalance();
 
   // Top-Level Navigation Tab: 'PORTFOLIO' (Curated Campaigns) vs 'DEALFLOW' (Capital & Dealflow Matchmaking Desk)
   const [activeInvestmentTab, setActiveInvestmentTab] = useState<'PORTFOLIO' | 'DEALFLOW'>('PORTFOLIO');
@@ -589,6 +592,8 @@ export default function InvestmentsMarketplacePage() {
         setInvestMsg({ type: 'success', text: res.data.message });
         fetchCampaigns();
         loadInvestorDashboard();
+        refreshBalances(true);
+        notifyBalanceUpdated();
         setTimeout(() => {
           setInvestModalOpen(false);
           setInvestMsg(null);
@@ -631,6 +636,8 @@ export default function InvestmentsMarketplacePage() {
         });
         loadInvestorDashboard();
         fetchCampaigns();
+        refreshBalances(true);
+        notifyBalanceUpdated();
       }
     } catch (err: any) {
       setRedeemFeedback({
@@ -829,6 +836,18 @@ export default function InvestmentsMarketplacePage() {
           />
         </div>
       </div>
+
+      {/* Live Available Balance Bar for Logged-In Investors */}
+      {user && (
+        <div className="max-w-4xl mx-auto">
+          <AvailableBalanceBanner
+            mode="overview"
+            currencies={['USD', 'USDT']}
+            label="Your Available Investment Balance (Live)"
+            helperNote="Startup allocations automatically debit your Available USD Wallet (or USDT Wallet if USD is lower)."
+          />
+        </div>
+      )}
 
       {/* Guest Preview Notice */}
       {!user && (
@@ -1621,9 +1640,11 @@ export default function InvestmentsMarketplacePage() {
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Round Closing</span>
+                    <span className="text-[10px] text-slate-400 block">Round Availability</span>
                     <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
-                      {selectedCampaign.deadline ? new Date(selectedCampaign.deadline).toLocaleDateString() : '—'}
+                      {selectedCampaign.deadline && new Date(selectedCampaign.deadline).getUTCFullYear() < 2090
+                        ? new Date(selectedCampaign.deadline).toLocaleDateString()
+                        : 'Open Until Closed'}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
@@ -2269,6 +2290,15 @@ export default function InvestmentsMarketplacePage() {
             )}
 
             <form onSubmit={handleExecuteInvest} className="space-y-4">
+              {user && (
+                <AvailableBalanceBanner
+                  mode="usd_or_usdt"
+                  requiredAmount={totalRequired}
+                  label="Available Spendable Wallet Balance"
+                  compact
+                />
+              )}
+
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">

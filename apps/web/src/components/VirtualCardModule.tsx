@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { api } from '../lib/api';
+import { notifyBalanceUpdated, useWalletBalance } from '../context/WalletBalanceContext';
+import { AvailableBalanceBanner } from './AvailableBalanceBanner';
 import {
   CreditCard,
   ShieldCheck,
@@ -65,6 +67,7 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
   defaultOpenChooseModal = false,
 }) => {
   // Card states
+  const { refreshBalances } = useWalletBalance();
   const [showSensitive, setShowSensitive] = useState(false);
   const [isFrozen, setIsFrozen] = useState(false);
   const [cardTheme, setCardTheme] = useState<string>('obsidian');
@@ -229,6 +232,10 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
             : `Card edition successfully updated to ${name}!`,
           'success'
         );
+        if (charged > 0) {
+          refreshBalances(true);
+          notifyBalanceUpdated();
+        }
         onRefresh?.();
       }
     } catch (err: any) {
@@ -340,6 +347,14 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Live Spendable Card Balance */}
+      <AvailableBalanceBanner
+        mode="overview"
+        currencies={['USD', 'USDT', 'EUR', 'GEL']}
+        label="Available Balance Linked to Your Avora Card"
+        compact
+      />
 
       {issuerStatus === 'PENDING_ISSUER_CONFIG' && (
         <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3 text-xs text-amber-200">
@@ -947,6 +962,18 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
                       </p>
                     </div>
 
+                    {/* Live Balance Check Before Issuance Fee */}
+                    {cardTheme !== 'obsidian' && virtualIssuanceFee > 0 && (
+                      <AvailableBalanceBanner
+                        mode="usd_or_usdt"
+                        requiredAmount={virtualIssuanceFee}
+                        label={`Available Balance (${virtualIssuanceFee} USD Fee)`}
+                        compact
+                        darkSurface
+                        className="w-full"
+                      />
+                    )}
+
                     {/* CTA Button */}
                     <button
                       onClick={() => handleApplyCardEdition('obsidian', 'virtual')}
@@ -1041,6 +1068,18 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
                       ))}
                     </div>
 
+                    {/* Live Balance Check Before Issuance Fee */}
+                    {cardTheme !== `fifa-${selectedFifaCountry}` && virtualIssuanceFee > 0 && (
+                      <AvailableBalanceBanner
+                        mode="usd_or_usdt"
+                        requiredAmount={virtualIssuanceFee}
+                        label={`Available Balance (${virtualIssuanceFee} USD Fee)`}
+                        compact
+                        darkSurface
+                        className="w-full"
+                      />
+                    )}
+
                     {/* CTA Button */}
                     <button
                       onClick={() => handleApplyCardEdition(`fifa-${selectedFifaCountry}`, 'virtual')}
@@ -1103,6 +1142,18 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
                     No annual fees or hidden costs. Global ATM access
                   </p>
                 </div>
+
+                {/* Live Balance Check Before Physical Card Fee */}
+                {cardTheme !== 'physical' && (
+                  <AvailableBalanceBanner
+                    mode="usd_or_usdt"
+                    requiredAmount={100}
+                    label="Available Balance (100 USD Physical Card Fee)"
+                    compact
+                    darkSurface
+                    className="w-full"
+                  />
+                )}
 
                 {/* CTA Button */}
                 <button
