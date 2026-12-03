@@ -1688,10 +1688,10 @@ export default function AdminUsersTab({
 
       {/* DOUBLE-ENTRY BALANCE ADJUSTMENT MODAL */}
       {adjustModalOpen && adjustTarget && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
           <form
             onSubmit={handleExecuteBalanceAdjustment}
-            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl animate-in zoom-in-95"
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 space-y-5 shadow-2xl animate-in zoom-in-95"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2.5">
@@ -1811,8 +1811,8 @@ export default function AdminUsersTab({
 
       {/* TEMPORARY PASSWORD RESULT MODAL */}
       {tempPassResult && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-950 border border-slate-800 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl animate-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+          <div className="bg-slate-950 border border-slate-800 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 space-y-4 shadow-2xl animate-in zoom-in-95">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold">
                 <Check className="w-5 h-5" />

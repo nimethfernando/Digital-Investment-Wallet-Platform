@@ -1317,10 +1317,10 @@ export default function AdminLiquidityTab({
 
       {/* MODAL: Approve / Reject Pending Swap */}
       {reviewSwapModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
           <form
             onSubmit={handleConfirmSwapDecision}
-            className="bg-[#0e1520] border border-gray-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
+            className="bg-[#0e1520] border border-gray-700 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-white">
@@ -1444,10 +1444,10 @@ export default function AdminLiquidityTab({
 
       {/* MODAL: Edit Per-Asset Risk Limits & Liquidity Threshold */}
       {editingAsset && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
           <form
             onSubmit={handleSaveAssetPolicy}
-            className="bg-[#0e1520] border border-gray-700 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+            className="bg-[#0e1520] border border-gray-700 rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-white">

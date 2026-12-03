@@ -3053,8 +3053,8 @@ export default function AdminP2PTab({
 
       {/* PROOF / DOCUMENT PREVIEW MODAL */}
       {proofModalUrl && (
-        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-950 border border-slate-800 rounded-3xl max-w-3xl w-full p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+          <div className="bg-slate-950 border border-slate-800 rounded-3xl max-w-3xl w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3">
               <div className="space-y-0.5 min-w-0">
                 <h3 className="text-base font-extrabold text-white truncate flex items-center gap-2">

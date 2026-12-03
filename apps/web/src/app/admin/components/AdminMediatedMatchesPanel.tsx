@@ -1117,10 +1117,10 @@ export default function AdminMediatedMatchesPanel({ onFeedback }: AdminMediatedM
 
       {/* MODAL 3: CONTACT MATCHED PARTIES */}
       {contactMatch && (
-        <div className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
           <form
             onSubmit={handleSendContact}
-            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 max-w-lg w-full space-y-4 text-xs text-white"
+            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto space-y-4 text-xs text-white"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <h4 className="font-black text-base">Contact Matched Parties — {contactMatch.matchCode}</h4>

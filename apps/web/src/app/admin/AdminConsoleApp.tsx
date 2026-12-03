@@ -9145,10 +9145,14 @@ export default function AdminPortalPage() {
 
       {/* SETTLE WITHDRAWAL MODAL */}
       {settleModalOpen && selectedWithdrawal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
+        <div
+          onClick={() => setSettleModalOpen(false)}
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSettleWithdrawal}
-            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl text-white"
+            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 max-w-sm w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto space-y-4 shadow-2xl text-white"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold text-base">Settle Withdrawal Payout</h3>
@@ -9228,12 +9232,16 @@ export default function AdminPortalPage() {
 
       {/* FD TENURE MODAL */}
       {tenureModalOpen && selectedPackage && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
+        <div
+          onClick={() => setTenureModalOpen(false)}
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSavePackageTenure}
-            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full space-y-5 shadow-2xl text-white animate-in zoom-in-95"
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-white animate-in zoom-in-95 my-auto"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+            <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-3.5 border-b border-slate-800 bg-slate-950">
               <div className="flex items-center gap-2">
                 <Clock className="w-5 h-5 text-amber-400" />
                 <h3 className="font-extrabold text-base">Modify FD Plan, Yield Rate &amp; Tenure</h3>
@@ -9241,11 +9249,14 @@ export default function AdminPortalPage() {
               <button
                 type="button"
                 onClick={() => setTenureModalOpen(false)}
-                className="text-slate-400 hover:text-white"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="Close modal"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 space-y-4">
 
             <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 text-xs space-y-1.5">
               <div className="flex justify-between">
@@ -9425,8 +9436,9 @@ export default function AdminPortalPage() {
                 className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white outline-none"
               />
             </div>
+            </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-2">
+            <div className="shrink-0 grid grid-cols-2 gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950">
               <button
                 type="button"
                 onClick={() => setTenureModalOpen(false)}
@@ -9449,10 +9461,14 @@ export default function AdminPortalPage() {
 
       {/* UPDATE STARTUP VALUATION MODAL */}
       {valuationModalOpen && selectedListing && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
+        <div
+          onClick={() => setValuationModalOpen(false)}
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveValuation}
-            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full space-y-5 shadow-2xl text-white animate-in zoom-in-95"
+            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto space-y-5 shadow-2xl text-white animate-in zoom-in-95"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <div className="flex items-center gap-2">
@@ -9541,10 +9557,14 @@ export default function AdminPortalPage() {
 
       {/* DISTRIBUTE STARTUP EXIT / DIVIDENDS MODAL */}
       {exitModalOpen && selectedListing && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
+        <div
+          onClick={() => setExitModalOpen(false)}
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleDistributeExit}
-            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full space-y-5 shadow-2xl text-white animate-in zoom-in-95"
+            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto space-y-5 shadow-2xl text-white animate-in zoom-in-95"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <div className="flex items-center gap-2">

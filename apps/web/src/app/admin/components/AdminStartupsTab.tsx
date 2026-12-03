@@ -3699,10 +3699,10 @@ export default function AdminStartupsTab({
 
       {/* REALIZED EXIT DISTRIBUTION MODAL */}
       {exitModalOpen && selectedListing && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
           <form
             onSubmit={handleExecuteExit}
-            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl animate-in zoom-in-95"
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 space-y-5 shadow-2xl animate-in zoom-in-95"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2.5">

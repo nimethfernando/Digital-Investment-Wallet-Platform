@@ -1946,8 +1946,8 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
       {/* CONNECT PARTIES & NOTIFY MODAL                                            */}
       {/* ========================================================================= */}
       {connectModalOpen && selectedAppForConnect && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-slate-900 w-full max-w-xl rounded-3xl p-6 sm:p-8 border border-slate-800 shadow-2xl relative space-y-5 text-xs">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm overflow-y-auto overscroll-contain animate-in fade-in">
+          <div className="bg-slate-900 w-full max-w-xl max-h-[90dvh] overflow-y-auto overscroll-contain my-auto rounded-3xl p-6 sm:p-8 border border-slate-800 shadow-2xl relative space-y-5 text-xs">
             <button
               onClick={() => {
                 setConnectModalOpen(false);
