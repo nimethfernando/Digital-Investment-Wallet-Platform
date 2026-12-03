@@ -247,7 +247,7 @@ class WalletController {
     async submitDeposit(req, res, next) {
         try {
             const userId = req.user.id;
-            const { amount, currency, depositMethod, proofUrl, txHashOrRef, upiMethodId, bankAccountId, intendedPackageCode } = req.body;
+            const { amount, currency, depositMethod, proofUrl, txHashOrRef, upiMethodId, bankAccountId, fiatAmount, fiatCurrency, intendedPackageCode, } = req.body;
             if (!amount || !depositMethod) {
                 return res.status(400).json({ success: false, message: 'Amount and deposit method are required' });
             }
@@ -259,6 +259,8 @@ class WalletController {
                 txHashOrRef,
                 upiMethodId,
                 bankAccountId,
+                fiatAmount,
+                fiatCurrency,
                 intendedPackageCode,
             });
             res.status(201).json({

@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   CreditCard,
-  Smartphone,
   Landmark,
   ArrowRight,
   ShieldCheck,
@@ -17,11 +16,30 @@ import {
   AlertCircle,
   Loader2,
   QrCode,
+  Copy,
+  Check,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatureControls } from '../../context/FeatureControlContext';
 import { api, extractErrorMessage } from '../../lib/api';
 import { DepositModal } from '../../components/DepositModal';
+
+interface ActiveBankAccount {
+  id: string;
+  label: string;
+  currency: string;
+  bankName: string;
+  beneficiaryName: string;
+  accountNumberOrIban: string;
+  swiftOrBic?: string;
+  routingOrIfsc?: string;
+  branchAddress?: string;
+  country?: string;
+  minDeposit?: number;
+  instructions?: string;
+  isActive: boolean;
+}
 
 interface FiatCurrency {
   code: string;
@@ -73,9 +91,16 @@ export default function BuyCryptoPage() {
   const [cryptoInput, setCryptoInput] = useState<string>('1000');
   const [inputSide, setInputSide] = useState<'FIAT' | 'CRYPTO'>('FIAT');
   const [selectedFiatCode, setSelectedFiatCode] = useState<string>('USD');
-  const [selectedCryptoKey, setSelectedCryptoKey] = useState<string>('USDT_TRC-20');
-  const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'upi' | 'card' | 'apple_pay' | 'google_pay' | 'wire'>('razorpay');
+  const [selectedCryptoKey, setSelectedCryptoKey] = useState<string>('USDT_BEP-20');
+  const [paymentMethod, setPaymentMethod] = useState<'razorpay' | 'upi' | 'wire'>('razorpay');
   const [paymentRef, setPaymentRef] = useState<string>('');
+  const [proofUrl, setProofUrl] = useState<string>('');
+  const [proofFileName, setProofFileName] = useState<string>('');
+  const [uploadingProof, setUploadingProof] = useState<boolean>(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [bankAccounts, setBankAccounts] = useState<ActiveBankAccount[]>([]);
+  const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>('');
+  const [razorpayHasLiveKeys, setRazorpayHasLiveKeys] = useState<boolean>(true);
   const [razorpayCommPct, setRazorpayCommPct] = useState<number>(5.0);
   const [razorpayGatewayPct, setRazorpayGatewayPct] = useState<number>(3.0);
 
@@ -194,8 +219,6 @@ export default function BuyCryptoPage() {
   }, [fiatList, selectedFiatCode]);
 
   const cryptoList: CryptoToken[] = [
-    { code: 'USDT', name: 'Tether USD', chain: 'TRC-20', icon: '₮', priceInUsd: cryptoPrices.USDT },
-    { code: 'USDT', name: 'Tether USD', chain: 'ERC-20', icon: '₮', priceInUsd: cryptoPrices.USDT },
     { code: 'USDT', name: 'Tether USD', chain: 'BEP-20', icon: '₮', priceInUsd: cryptoPrices.USDT },
     { code: 'BTC', name: 'Bitcoin', chain: 'Native', icon: '₿', priceInUsd: cryptoPrices.BTC },
     { code: 'ETH', name: 'Ethereum', chain: 'Native', icon: 'Ξ', priceInUsd: cryptoPrices.ETH },
@@ -205,7 +228,7 @@ export default function BuyCryptoPage() {
   const selectedCrypto =
     cryptoList.find((c) => `${c.code}_${c.chain}` === selectedCryptoKey) || cryptoList[0];
 
-  const isRazorpayRail = paymentMethod !== 'wire' && paymentMethod !== 'upi';
+  const isRazorpayRail = paymentMethod === 'razorpay';
   const activeCommissionPercent = isRazorpayRail ? razorpayCommPct : 0;
   const activeGatewayFeePercent = isRazorpayRail ? razorpayGatewayPct : 0;
   const activePlatformMarginPercent = Math.max(0, activeCommissionPercent - activeGatewayFeePercent);
@@ -236,7 +259,7 @@ export default function BuyCryptoPage() {
       : selectedCrypto.priceInUsd > 0
       ? netConvertedUsd / selectedCrypto.priceInUsd
       : 0;
-  const networkFee = selectedCrypto.code === 'USDT' && selectedCrypto.chain === 'TRC-20' ? 0.0 : 1.5;
+  const networkFee = 0.0;
 
   const handleToggleDirection = () => {
     if (inputSide === 'FIAT') {
@@ -251,25 +274,86 @@ export default function BuyCryptoPage() {
 
   const { isFeatureEnabled } = useFeatureControls();
   const [hasActiveUpiOptions, setHasActiveUpiOptions] = useState<boolean>(false);
+  const [hasActiveBankAccounts, setHasActiveBankAccounts] = useState<boolean>(true);
   const [instructionsLoaded, setInstructionsLoaded] = useState<boolean>(false);
 
+  // Publicly load commission settings for guests & logged-in users
   useEffect(() => {
-    api.get('/wallet/deposit/instructions', { params: { _t: Date.now() } })
+    api
+      .get('/cms/settings')
       .then((res) => {
-        const rzp = res.data?.data?.razorpay;
+        const s = res.data?.settings;
+        if (s) {
+          if (s.razorpay_commission_percent) {
+            const c = parseFloat(s.razorpay_commission_percent);
+            if (Number.isFinite(c)) setRazorpayCommPct(c);
+          }
+          if (s.razorpay_gateway_fee_percent) {
+            const g = parseFloat(s.razorpay_gateway_fee_percent);
+            if (Number.isFinite(g)) setRazorpayGatewayPct(g);
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Load authenticated deposit instructions (live Razorpay status, active Bank Accounts, active UPI methods)
+  useEffect(() => {
+    if (!user) {
+      setBankAccounts([]);
+      setHasActiveUpiOptions(false);
+      setHasActiveBankAccounts(true);
+      setInstructionsLoaded(true);
+      return;
+    }
+    setInstructionsLoaded(false);
+    api
+      .get('/wallet/deposit/instructions', { params: { _t: Date.now() } })
+      .then((res) => {
+        const d = res.data?.data;
+        const rzp = d?.razorpay;
         if (rzp) {
           if (rzp.commissionPercent !== undefined) setRazorpayCommPct(Number(rzp.commissionPercent));
           if (rzp.gatewayFeePercent !== undefined) setRazorpayGatewayPct(Number(rzp.gatewayFeePercent));
+          if (rzp.hasLiveKeys !== undefined) setRazorpayHasLiveKeys(Boolean(rzp.hasLiveKeys));
         }
-        const upi = res.data?.data?.upi;
+        const upi = d?.upi;
         const methods = Array.isArray(upi?.methods) ? upi.methods : [];
         setHasActiveUpiOptions(Boolean(upi?.enabled && methods.length > 0));
+
+        const bAccounts: ActiveBankAccount[] = Array.isArray(d?.bankWire?.accounts)
+          ? d.bankWire.accounts.filter((a: any) => a.isActive !== false)
+          : [];
+        setBankAccounts(bAccounts);
+        setHasActiveBankAccounts(Boolean(d?.bankWire?.enabled && bAccounts.length > 0));
+        if (bAccounts.length > 0) {
+          setSelectedBankAccountId((prev) =>
+            prev && bAccounts.some((a) => a.id === prev) ? prev : bAccounts[0].id
+          );
+        }
       })
       .catch(() => {
         setHasActiveUpiOptions(false);
       })
       .finally(() => setInstructionsLoaded(true));
   }, [user]);
+
+  const activeBankAccount = useMemo(() => {
+    if (bankAccounts.length === 0) return null;
+    return (
+      bankAccounts.find((a) => a.id === selectedBankAccountId) ||
+      bankAccounts.find((a) => a.currency === selectedFiat.code) ||
+      bankAccounts[0]
+    );
+  }, [bankAccounts, selectedBankAccountId, selectedFiat.code]);
+
+  // Exact wire amount converted into the selected Bank Account's accepted currency
+  const wireAmountInBankCurrency = useMemo(() => {
+    const bankCur = (activeBankAccount?.currency || 'USD').toUpperCase();
+    if (bankCur === selectedFiat.code) return numFiat;
+    const bankPerUsd = perUsdRates[bankCur] || 1.0;
+    return fiatValueInUsd * bankPerUsd;
+  }, [activeBankAccount, selectedFiat.code, numFiat, fiatValueInUsd, perUsdRates]);
 
   const isFlagOn = (key: string) => {
     if (!isFeatureEnabled(key)) return false;
@@ -278,20 +362,56 @@ export default function BuyCryptoPage() {
     return true;
   };
   const upiBuyAvailable = isFlagOn('DEPOSITS') && isFlagOn('GATEWAY_UPI_IMPS') && instructionsLoaded && hasActiveUpiOptions;
-  const cardsBuyAvailable = isFlagOn('GATEWAY_RAZORPAY') && isFlagOn('GATEWAY_CARD_PAYMENT');
-  const wireBuyAvailable = isFlagOn('DEPOSITS') && isFlagOn('GATEWAY_BANK_WIRE');
+  const cardsBuyAvailable = isFlagOn('GATEWAY_RAZORPAY') && isFlagOn('GATEWAY_CARD_PAYMENT') && razorpayHasLiveKeys;
+  const wireBuyAvailable =
+    isFlagOn('DEPOSITS') && isFlagOn('GATEWAY_BANK_WIRE') && (!user || !instructionsLoaded || hasActiveBankAccounts);
 
   useEffect(() => {
     const currentAllowed =
       (paymentMethod === 'upi' && upiBuyAvailable) ||
       (paymentMethod === 'wire' && wireBuyAvailable) ||
-      (paymentMethod !== 'upi' && paymentMethod !== 'wire' && cardsBuyAvailable);
+      (paymentMethod === 'razorpay' && cardsBuyAvailable);
     if (!currentAllowed) {
       if (cardsBuyAvailable) setPaymentMethod('razorpay');
       else if (wireBuyAvailable) setPaymentMethod('wire');
       else if (upiBuyAvailable) setPaymentMethod('upi');
     }
   }, [paymentMethod, upiBuyAvailable, cardsBuyAvailable, wireBuyAvailable]);
+
+  const handleCopyText = (val: string, fieldKey: string) => {
+    if (!val || typeof navigator === 'undefined') return;
+    navigator.clipboard?.writeText(val).catch(() => {});
+    setCopiedField(fieldKey);
+    setTimeout(() => setCopiedField(null), 1800);
+  };
+
+  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setOrderError('Transfer receipt file size must not exceed 10MB.');
+      return;
+    }
+    setOrderError(null);
+    setUploadingProof(true);
+    try {
+      const formData = new FormData();
+      formData.append('proof', file);
+      const res = await api.post('/upload/document', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (res.data?.success && res.data?.url) {
+        setProofUrl(res.data.url);
+        setProofFileName(file.name);
+      } else {
+        throw new Error('Could not upload transfer receipt.');
+      }
+    } catch (err: any) {
+      setOrderError(extractErrorMessage(err, 'Failed to upload transfer receipt.'));
+    } finally {
+      setUploadingProof(false);
+    }
+  };
 
   const handleQuickAmount = (val: number) => {
     setFiatAmount(val.toString());
@@ -308,6 +428,13 @@ export default function BuyCryptoPage() {
     }
     setOrderError(null);
     setCreatedOrder(null);
+    setPaymentRef('');
+    setProofUrl('');
+    setProofFileName('');
+    if (paymentMethod === 'wire' && bankAccounts.length > 0) {
+      const matchCur = bankAccounts.find((a) => a.currency === selectedFiat.code);
+      if (matchCur) setSelectedBankAccountId(matchCur.id);
+    }
     setOrderModalOpen(true);
   };
 
@@ -328,6 +455,24 @@ export default function BuyCryptoPage() {
       return;
     }
 
+    if (paymentMethod === 'wire') {
+      if (!activeBankAccount) {
+        setOrderError('No active receiving bank account is currently available. Please use Card Checkout or contact support.');
+        return;
+      }
+      const minWire = activeBankAccount.minDeposit || 500;
+      if (wireAmountInBankCurrency < minWire) {
+        setOrderError(
+          `Minimum Bank Wire amount for ${activeBankAccount.label} is ${minWire.toLocaleString()} ${activeBankAccount.currency}.`
+        );
+        return;
+      }
+      if (!paymentRef.trim() || paymentRef.trim().length < 4) {
+        setOrderError('Please enter your Bank Wire Reference / UTR / SWIFT Transfer ID after sending the wire.');
+        return;
+      }
+    }
+
     setOrderProcessing(true);
     setOrderError(null);
 
@@ -343,118 +488,98 @@ export default function BuyCryptoPage() {
           creditAmount: targetCryptoAmount,
           checkoutCurrency: 'USD',
           feeMode: 'DEDUCT_FROM_GROSS',
-          purpose: `BUY_${selectedCrypto.code}_${selectedCrypto.chain}_${paymentMethod.toUpperCase()}`,
+          purpose: `BUY_CRYPTO_${selectedCrypto.code}_${selectedCrypto.chain}_CARDS`,
         });
 
         const orderData = orderRes.data?.data;
         if (!orderData?.deposit) {
-          throw new Error('Unable to initialize Razorpay order');
+          throw new Error('Unable to initialize Card Checkout order');
         }
 
         const activeKeyId = orderData.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || '';
-        if (orderData.mode === 'LIVE' && activeKeyId && typeof window !== 'undefined') {
-          const loadScript = (): Promise<boolean> =>
-            new Promise((resolve) => {
-              if ((window as any).Razorpay) return resolve(true);
-              const script = document.createElement('script');
-              script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-              script.async = true;
-              script.onload = () => resolve(true);
-              script.onerror = () => resolve(false);
-              document.body.appendChild(script);
-            });
-
-          const loaded = await loadScript();
-          if (loaded && (window as any).Razorpay) {
-            const rzp = new (window as any).Razorpay({
-              key: activeKeyId,
-              amount: orderData.amountSubunits,
-              currency: orderData.checkoutCurrency || 'USD',
-              name: 'Avora Bank',
-              description: `Buy ${selectedCrypto.code} (${selectedCrypto.chain}) • Net $${orderData.feeBreakdown?.netWalletCredit} USD`,
-              order_id: orderData.razorpayOrderId,
-              notes: {
-                project: 'AVORA_BANK',
-                application: 'avora-bank-wallet',
-                isolatedFrom: 'avora-library',
-                depositCode: orderData.deposit.depositCode,
-              },
-              prefill: {
-                name: orderData.user?.name || '',
-                email: orderData.user?.email || '',
-              },
-              theme: { color: '#059669' },
-              handler: async (response: any) => {
-                try {
-                  const vRes = await api.post('/wallet/razorpay/verify', {
-                    depositId: orderData.deposit.id,
-                    razorpay_order_id: response.razorpay_order_id,
-                    razorpay_payment_id: response.razorpay_payment_id,
-                    razorpay_signature: response.razorpay_signature,
-                  });
-                  if (vRes.data?.success) {
-                    setCreatedOrder({
-                      ...orderData.deposit,
-                      status: vRes.data.data?.status || 'APPROVED',
-                      txHashOrRef: response.razorpay_payment_id,
-                    });
-                  }
-                } catch (vErr: any) {
-                  setOrderError(extractErrorMessage(vErr, 'Razorpay verification failed.'));
-                } finally {
-                  setOrderProcessing(false);
-                }
-              },
-              modal: {
-                ondismiss: () => setOrderProcessing(false),
-              },
-            });
-            rzp.open();
-            return;
-          }
+        if (orderData.mode !== 'LIVE' || !activeKeyId || typeof window === 'undefined') {
+          throw new Error('Live Card Gateway (Razorpay) is temporarily unavailable. Please try Bank Wire or retry shortly.');
         }
 
-        const payRef = paymentRef.trim() || `pay_avr_${Date.now().toString(36).toUpperCase()}`;
-        const verifyRes = await api.post('/wallet/razorpay/verify', {
-          depositId: orderData.deposit.id,
-          razorpay_order_id: orderData.razorpayOrderId,
-          razorpay_payment_id: payRef,
-        });
-
-        if (verifyRes.data?.success) {
-          setCreatedOrder({
-            ...orderData.deposit,
-            status: verifyRes.data.data?.status || orderData.deposit.status,
-            txHashOrRef: payRef,
+        const loadScript = (): Promise<boolean> =>
+          new Promise((resolve) => {
+            if ((window as any).Razorpay) return resolve(true);
+            const script = document.createElement('script');
+            script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+            script.async = true;
+            script.onload = () => resolve(true);
+            script.onerror = () => resolve(false);
+            document.body.appendChild(script);
           });
-        } else {
-          setOrderError(verifyRes.data?.message || 'Unable to verify Razorpay payment.');
+
+        const loaded = await loadScript();
+        if (!loaded || !(window as any).Razorpay) {
+          throw new Error('Could not load Razorpay Card Checkout. Please disable ad/script blockers and try again.');
         }
+
+        const rzp = new (window as any).Razorpay({
+          key: activeKeyId,
+          amount: orderData.amountSubunits,
+          currency: orderData.checkoutCurrency || 'USD',
+          name: 'Avora Bank',
+          description: `Buy ${selectedCrypto.code} (${selectedCrypto.chain}) • Net ${orderData.feeBreakdown?.netWalletCredit} ${selectedCrypto.code}`,
+          order_id: orderData.razorpayOrderId,
+          notes: {
+            project: 'AVORA_BANK',
+            application: 'avora-bank-wallet',
+            isolatedFrom: 'avora-library',
+            depositCode: orderData.deposit.depositCode,
+          },
+          prefill: {
+            name: orderData.user?.name || '',
+            email: orderData.user?.email || '',
+          },
+          theme: { color: '#059669' },
+          handler: async (response: any) => {
+            try {
+              const vRes = await api.post('/wallet/razorpay/verify', {
+                depositId: orderData.deposit.id,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              });
+              if (vRes.data?.success) {
+                setCreatedOrder({
+                  ...orderData.deposit,
+                  status: vRes.data.data?.status || 'APPROVED',
+                  txHashOrRef: response.razorpay_payment_id,
+                });
+              }
+            } catch (vErr: any) {
+              setOrderError(extractErrorMessage(vErr, 'Card payment verification failed.'));
+            } finally {
+              setOrderProcessing(false);
+            }
+          },
+          modal: {
+            ondismiss: () => setOrderProcessing(false),
+          },
+        });
+        rzp.open();
         return;
       }
 
-      const depositMethod =
-        paymentMethod === 'wire'
-          ? 'BANK_WIRE'
-          : selectedCrypto.code === 'USDT'
-          ? `USDT_${selectedCrypto.chain.replace('-', '')}`
-          : 'BANK_WIRE';
-
-      const refTag =
-        paymentRef.trim() ||
-        `BUY-${selectedCrypto.code}-${paymentMethod.toUpperCase()}-${numFiat}${selectedFiat.code}`;
-
+      // Bank Wire Crypto Purchase Order (linked to the chosen active Admin Bank Account)
       const res = await api.post('/wallet/deposit', {
         amount: targetCryptoAmount > 0 ? targetCryptoAmount : Number(netConvertedUsd.toFixed(2)),
         currency: selectedCrypto.code,
-        depositMethod,
-        txHashOrRef: refTag,
+        depositMethod: 'BANK_WIRE',
+        bankAccountId: activeBankAccount!.id,
+        fiatAmount: Number(wireAmountInBankCurrency.toFixed(2)),
+        fiatCurrency: activeBankAccount!.currency,
+        txHashOrRef: paymentRef.trim(),
+        proofUrl: proofUrl.trim() || undefined,
       });
 
       if (res.data?.success) {
         setCreatedOrder(res.data.data);
       } else {
-        setOrderError(res.data?.message || 'Unable to submit crypto purchase order.');
+        setOrderError(res.data?.message || 'Unable to submit Bank Wire crypto purchase order.');
       }
     } catch (err: any) {
       setOrderError(extractErrorMessage(err, 'Failed to register purchase order with treasury.'));
@@ -475,7 +600,7 @@ export default function BuyCryptoPage() {
           Instant <span className="text-emerald-600 dark:text-emerald-400">Buy Crypto</span> Gateway
         </h1>
         <p className="text-slate-600 dark:text-slate-400 text-base leading-relaxed">
-          Acquire USDT across TRC-20, ERC-20, or BEP-20 via institutional bank wire, card rails, or direct treasury settlement. Verified orders credit directly to your Avora Bank ledger.
+          Acquire USDT (BEP-20), BTC, or ETH via live Card Checkout (Visa / Mastercard / RuPay) or institutional Bank Wire. Verified orders credit directly to your Avora Bank ledger.
         </p>
       </div>
 
@@ -697,109 +822,93 @@ export default function BuyCryptoPage() {
               ) : null}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-              {upiBuyAvailable && (
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                [cardsBuyAvailable, wireBuyAvailable, upiBuyAvailable].filter(Boolean).length >= 3
+                  ? 'sm:grid-cols-3'
+                  : 'sm:grid-cols-2'
+              }`}
+            >
+              {cardsBuyAvailable && (
                 <button
                   type="button"
-                  onClick={() => setPaymentMethod('upi')}
-                  className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                    paymentMethod === 'upi'
-                      ? 'border-2 border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
+                  onClick={() => setPaymentMethod('razorpay')}
+                  className={`p-4 rounded-2xl text-left border transition-all flex items-center gap-3 cursor-pointer ${
+                    paymentMethod === 'razorpay'
+                      ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
                       : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
                   }`}
                 >
-                  <QrCode className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                  <div>
-                    <div className="text-xs font-bold">UPI (India)</div>
-                    <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">0% Avora Fee</div>
+                  <div className="w-10 h-10 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
+                    <CreditCard className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold flex items-center gap-1.5">
+                      <span>Cards (Razorpay)</span>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase">
+                        Instant
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Visa • Mastercard • RuPay ({activeCommissionPercent.toFixed(1)}% fee)
+                    </div>
                   </div>
                 </button>
-              )}
-
-              {cardsBuyAvailable && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('razorpay')}
-                    className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                      paymentMethod === 'razorpay'
-                        ? 'border-2 border-blue-600 bg-blue-50/80 dark:bg-blue-950/60 text-slate-900 dark:text-white shadow-sm'
-                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    <CreditCard className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                    <div>
-                      <div className="text-xs font-bold">CARDS</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Visa • MC • RuPay</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('card')}
-                    className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                      paymentMethod === 'card'
-                        ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
-                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    <CreditCard className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                    <div>
-                      <div className="text-xs font-bold">Credit/Debit</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Visa / MC</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('apple_pay')}
-                    className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                      paymentMethod === 'apple_pay'
-                        ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
-                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    <Smartphone className="w-5 h-5 text-indigo-500 dark:text-indigo-400" />
-                    <div>
-                      <div className="text-xs font-bold">Apple Pay</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">1-Touch Pay</div>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('google_pay')}
-                    className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
-                      paymentMethod === 'google_pay'
-                        ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
-                        : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    <Zap className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                    <div>
-                      <div className="text-xs font-bold">Google Pay</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400">Card Wallet</div>
-                    </div>
-                  </button>
-                </>
               )}
 
               {wireBuyAvailable && (
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('wire')}
-                  className={`p-3 rounded-2xl text-left border transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                  className={`p-4 rounded-2xl text-left border transition-all flex items-center gap-3 cursor-pointer ${
                     paymentMethod === 'wire'
                       ? 'border-2 border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
                       : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
                   }`}
                 >
-                  <Landmark className="w-5 h-5 text-blue-500 dark:text-blue-400" />
-                  <div>
-                    <div className="text-xs font-bold">Bank Wire</div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400">SEPA / SWIFT</div>
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
+                    <Landmark className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold flex items-center gap-1.5">
+                      <span>Bank Wire</span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-black uppercase">
+                        0% Fee
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      SEPA / SWIFT • Choose Active Bank Account
+                    </div>
                   </div>
                 </button>
+              )}
+
+              {upiBuyAvailable && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('upi')}
+                  className={`p-4 rounded-2xl text-left border transition-all flex items-center gap-3 cursor-pointer ${
+                    paymentMethod === 'upi'
+                      ? 'border-2 border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/60 text-slate-900 dark:text-white shadow-sm'
+                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
+                    <QrCode className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">UPI (India)</div>
+                    <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                      0% Avora Fee • Admin Verified
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {!cardsBuyAvailable && !wireBuyAvailable && !upiBuyAvailable && (
+                <div className="col-span-full p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+                  Buy Crypto payment rails are temporarily offline. Please check back shortly or contact support.
+                </div>
               )}
             </div>
           </div>
@@ -997,28 +1106,160 @@ export default function BuyCryptoPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Payment Rail:</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 uppercase">
-                      {isRazorpayRail ? (paymentMethod === 'razorpay' ? 'CARDS' : paymentMethod.toUpperCase().replace('_', ' ')) : paymentMethod.replace('_', ' ')}
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      {isRazorpayRail ? 'Cards (Razorpay Live)' : 'Bank Wire (SEPA / SWIFT)'}
                     </span>
                   </div>
                 </div>
 
                 <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
-                  <strong>Price Execution Disclosure:</strong> Displayed crypto prices may vary between request submission and settlement. Final quantity credited or sold is executed at the applicable market price when our treasury desk processes your request.
+                  <strong>Price Execution Disclosure:</strong> Displayed crypto prices may vary between request submission and settlement. Final quantity credited is executed at the applicable market price when processed.
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Payment Reference / UTR / Receipt ID (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={paymentRef}
-                    onChange={(e) => setPaymentRef(e.target.value)}
-                    placeholder="e.g. Wire UTR or payment reference"
-                    className="w-full px-3.5 py-2.5 rounded-xl text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white outline-none focus:border-emerald-500"
-                  />
-                </div>
+                {paymentMethod === 'wire' && (
+                  <div className="space-y-3.5">
+                    {/* Active Multi-Bank Account Selector */}
+                    {bankAccounts.length > 0 ? (
+                      <div className="space-y-2.5">
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                          1. Select Receiving Bank Account ({bankAccounts.length} Active)
+                        </label>
+                        <div className="grid grid-cols-1 gap-2">
+                          {bankAccounts.map((acc) => {
+                            const selected = activeBankAccount?.id === acc.id;
+                            return (
+                              <button
+                                key={acc.id}
+                                type="button"
+                                onClick={() => setSelectedBankAccountId(acc.id)}
+                                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                                  selected
+                                    ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/50'
+                                    : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 hover:border-slate-400 dark:hover:border-slate-600'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-bold text-slate-900 dark:text-white">{acc.label}</span>
+                                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-mono font-bold">
+                                    {acc.currency}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  {acc.bankName} • Min: {(acc.minDeposit || 500).toLocaleString()} {acc.currency}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {activeBankAccount && (
+                          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-[11px]">
+                            <div className="flex items-center justify-between">
+                              <span className="text-slate-500">Wire Exact Amount:</span>
+                              <span className="font-mono font-black text-emerald-600 dark:text-emerald-400">
+                                {wireAmountInBankCurrency.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
+                                {activeBankAccount.currency}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-500">Beneficiary:</span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyText(activeBankAccount.beneficiaryName, 'ben')}
+                                className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white hover:text-emerald-500 cursor-pointer"
+                              >
+                                <span>{activeBankAccount.beneficiaryName}</span>
+                                {copiedField === 'ben' ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-slate-400" />}
+                              </button>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-500">IBAN / Account:</span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyText(activeBankAccount.accountNumberOrIban, 'iban')}
+                                className="inline-flex items-center gap-1 font-mono font-bold text-slate-900 dark:text-white hover:text-emerald-500 cursor-pointer"
+                              >
+                                <span className="truncate max-w-[200px]">{activeBankAccount.accountNumberOrIban}</span>
+                                {copiedField === 'iban' ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-slate-400" />}
+                              </button>
+                            </div>
+                            {activeBankAccount.swiftOrBic && (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-slate-500">SWIFT / BIC:</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyText(activeBankAccount.swiftOrBic!, 'swift')}
+                                  className="inline-flex items-center gap-1 font-mono font-bold text-slate-900 dark:text-white hover:text-emerald-500 cursor-pointer"
+                                >
+                                  <span>{activeBankAccount.swiftOrBic}</span>
+                                  {copiedField === 'swift' ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-slate-400" />}
+                                </button>
+                              </div>
+                            )}
+                            {activeBankAccount.routingOrIfsc && (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-slate-500">IFSC / Routing:</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyText(activeBankAccount.routingOrIfsc!, 'ifsc')}
+                                  className="inline-flex items-center gap-1 font-mono font-bold text-slate-900 dark:text-white hover:text-emerald-500 cursor-pointer"
+                                >
+                                  <span>{activeBankAccount.routingOrIfsc}</span>
+                                  {copiedField === 'ifsc' ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-slate-400" />}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                        No active receiving bank accounts are configured right now. Please switch to Cards (Razorpay).
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        2. Bank Wire Reference / UTR / SWIFT Transfer ID *
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentRef}
+                        onChange={(e) => setPaymentRef(e.target.value)}
+                        placeholder="Enter wire reference or UTR after sending"
+                        className="w-full px-3.5 py-2.5 rounded-xl text-xs font-mono bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white outline-none focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                        3. Upload Bank Transfer Receipt (Optional)
+                      </label>
+                      <label className="flex items-center justify-center gap-2 w-full px-3.5 py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-emerald-500 text-xs text-slate-600 dark:text-slate-300 cursor-pointer transition-colors">
+                        {uploadingProof ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-500" />
+                            <span>Uploading receipt...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-3.5 h-3.5 text-emerald-500" />
+                            <span className="truncate">
+                              {proofFileName || (proofUrl ? 'Receipt uploaded ✓' : 'Attach wire confirmation screenshot or PDF')}
+                            </span>
+                          </>
+                        )}
+                        <input
+                          type="file"
+                          accept="image/*,.pdf"
+                          onChange={handleProofUpload}
+                          className="hidden"
+                          disabled={uploadingProof}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex gap-3">
                   <button
@@ -1030,12 +1271,20 @@ export default function BuyCryptoPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={orderProcessing}
+                    disabled={orderProcessing || uploadingProof || (paymentMethod === 'wire' && (!activeBankAccount || !paymentRef.trim()))}
                     onClick={handleExecutePurchase}
                     className="flex-1 py-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-md disabled:opacity-50 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {orderProcessing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{orderProcessing ? 'Submitting Order...' : 'Submit Order'}</span>
+                    <span>
+                      {orderProcessing
+                        ? isRazorpayRail
+                          ? 'Opening Card Checkout...'
+                          : 'Submitting Wire Order...'
+                        : isRazorpayRail
+                        ? 'Pay with Card (Razorpay)'
+                        : 'Submit Bank Wire Order'}
+                    </span>
                   </button>
                 </div>
               </div>

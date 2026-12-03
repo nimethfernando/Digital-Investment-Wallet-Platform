@@ -1461,18 +1461,7 @@ export class AdminController {
       };
 
       const now = new Date();
-      // Auto-expire any PUBLISHED startup listing whose deadline has passed
-      try {
-        await prisma.$executeRawUnsafe(`
-          UPDATE diw_startup_listings
-          SET status = 'EXPIRED'
-          WHERE status = 'PUBLISHED'
-            AND deadline IS NOT NULL
-            AND deadline < NOW()
-        `);
-      } catch {
-        // Ignore
-      }
+      // Startups never auto-expire; they remain PUBLISHED until Admin explicitly closes, suspends, or deletes them.
 
       const lifecycleMetaRows = (await prisma
         .$queryRawUnsafe<any[]>(
@@ -1596,8 +1585,15 @@ export class AdminController {
           Number((Number(l.fundingTarget || 0) - Number(l.verifiedFundsRaised || 0)).toFixed(2))
         );
 
+        const parsedListDeadline = l.deadline ? new Date(l.deadline) : null;
+        const normalizedAdminDeadline =
+          parsedListDeadline && !isNaN(parsedListDeadline.getTime()) && parsedListDeadline.getUTCFullYear() < 2090
+            ? l.deadline
+            : null;
+
         return {
           ...l,
+          deadline: normalizedAdminDeadline,
           categories: parseCategoryList(lMeta.categories, l.industry),
           changeRequestNotes: lMeta.changeRequestNotes || null,
           status: effectiveStatus,
@@ -2058,7 +2054,9 @@ export class AdminController {
       }
 
       if (startDate !== undefined) updateData.startDate = startDate ? new Date(startDate) : null;
-      if (deadline !== undefined && deadline !== '') updateData.deadline = new Date(deadline);
+      if (deadline !== undefined) {
+        updateData.deadline = deadline && String(deadline).trim() ? new Date(deadline) : new Date('2099-12-31T23:59:59.000Z');
+      }
       if (maturityDate !== undefined) updateData.maturityDate = maturityDate ? new Date(maturityDate) : null;
       if (lockInMonths !== undefined && lockInMonths !== '') {
         const lockM = Math.max(0, Math.floor(Number(lockInMonths)));
@@ -4791,7 +4789,9 @@ export class AdminController {
       if (lockInMonths !== undefined && lockInMonths !== '') updateData.lockInMonths = Math.max(0, Math.floor(Number(lockInMonths)));
       if (maturityDate !== undefined) updateData.maturityDate = maturityDate ? new Date(maturityDate) : null;
       if (startDate !== undefined) updateData.startDate = startDate ? new Date(startDate) : null;
-      if (deadline !== undefined && deadline !== '') updateData.deadline = new Date(deadline);
+      if (deadline !== undefined) {
+        updateData.deadline = deadline && String(deadline).trim() ? new Date(deadline) : new Date('2099-12-31T23:59:59.000Z');
+      }
       if (expectedReturnPct !== undefined && expectedReturnPct !== '') updateData.expectedReturnPct = new Decimal(expectedReturnPct.toString());
       if (performancePct !== undefined && performancePct !== '') updateData.performancePct = new Decimal(performancePct.toString());
       if (termsAndNotes !== undefined) updateData.termsAndNotes = termsAndNotes;

@@ -1151,6 +1151,7 @@ export class AutoContentService {
     editionNumber?: number;
     visualVariant?: string;
     forceFreshHeading?: boolean;
+    referenceDate?: Date | string;
   }) {
     const {
       topic,
@@ -1485,7 +1486,15 @@ Return ONLY valid JSON matching this schema:
     const topNews1 = rotatedNews[0];
     const topNews2 = rotatedNews[1];
     const topNews3 = rotatedNews[2];
-    const dateStamp = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const parsedRefDate =
+      opts.referenceDate && !isNaN(new Date(opts.referenceDate).getTime())
+        ? new Date(opts.referenceDate)
+        : now;
+    const dateStamp = parsedRefDate.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
     const vsSmaText =
       t.sma20 && quote.price
         ? quote.price >= t.sma20
@@ -2214,8 +2223,9 @@ Return ONLY valid JSON matching this schema:
   }
 
   /**
-   * Refresh live quote, quantitative article/banner/sentiment data, and latest news for an existing tracked post.
-   * When regenerateReport=true, advances edition & publishedAt so refreshed AI announcements never stay stuck on an old headline/date.
+   * Refresh live quote, quantitative metrics, and latest wire news for an existing tracked post.
+   * Always preserves the post's original `publishedAt` timestamp so historical announcements keep their real publication date
+   * (`lastNewsSync` tracks when live wire/quote telemetry was last refreshed).
    */
   async syncPostNews(postId: string, regenerateReport = false) {
     await this.ensureSchema();
@@ -2322,6 +2332,7 @@ Return ONLY valid JSON matching this schema:
       usedHeadlineKeys,
       editionNumber,
       visualVariant: existingVariant,
+      referenceDate: post.publishedAt,
     });
 
     if (!regenerateReport) {
@@ -2340,7 +2351,6 @@ Return ONLY valid JSON matching this schema:
               tags: pkg.tags.join(', '),
               keyTakeaways: JSON.stringify(pkg.keyTakeaways),
               readTime: pkg.readTime,
-              publishedAt: new Date(),
             }
           : {}),
         lastPrice: quote.priceFormatted,
@@ -2359,20 +2369,22 @@ Return ONLY valid JSON matching this schema:
   async syncAllTrackedPosts(forceRegenerate = false) {
     await this.ensureSchema();
     const posts = await prisma.blogPost.findMany({
-      where: { autoTrackNews: true, isPublished: true, ticker: { not: null } },
+      where: {
+        autoTrackNews: true,
+        isPublished: true,
+        ticker: { not: null, notIn: ['INSIGHT', 'MARKETS'] },
+      },
       orderBy: { lastNewsSync: 'asc' },
       take: 15,
     });
 
-    const regenerateCutoffMs = Date.now() - 55 * 60 * 1000;
     let totalAdded = 0;
     let regeneratedCount = 0;
     for (const p of posts) {
       try {
-        const shouldRegenerate =
-          forceRegenerate ||
-          !p.lastNewsSync ||
-          new Date(p.lastNewsSync).getTime() < regenerateCutoffMs;
+        // Background freshness sync ONLY updates live market quotes & wire updates;
+        // it never rewrites historical post titles, content, or publishedAt unless forceRegenerate=true.
+        const shouldRegenerate = Boolean(forceRegenerate);
         const res = await this.syncPostNews(p.id, shouldRegenerate);
         if (res) {
           totalAdded += res.addedCount;
@@ -2472,7 +2484,7 @@ Return ONLY valid JSON matching this schema:
           where: {
             autoTrackNews: true,
             isPublished: true,
-            ticker: { not: null },
+            ticker: { not: null, notIn: ['INSIGHT', 'MARKETS'] },
             OR: [{ lastNewsSync: null }, { lastNewsSync: { lt: staleCutoff } }],
           },
           select: { id: true },

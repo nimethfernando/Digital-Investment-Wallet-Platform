@@ -995,7 +995,11 @@ class DepositService {
         const isUpiMethod = String(data.depositMethod || '').toUpperCase() === 'UPI' ||
             String(data.depositMethod || '').toUpperCase().startsWith('UPI_');
         const isBankWireMethod = String(data.depositMethod || '').toUpperCase() === 'BANK_WIRE';
+        const requestedCurUpper = data.currency ? String(data.currency).trim().toUpperCase() : '';
+        const isBankWireCryptoPurchase = isBankWireMethod && ['USDT', 'BTC', 'ETH', 'USDC'].includes(requestedCurUpper);
         let selectedBankAccount = null;
+        let bankWireFiatAmountNum = null;
+        let bankWireFiatCurrency = null;
         if (isBankWireMethod) {
             await featureControl_service_1.featureControlService.assertFeatureEnabled('GATEWAY_BANK_WIRE');
             const activeBankList = await this.getBankWireAccounts(false);
@@ -1010,19 +1014,43 @@ class DepositService {
                     throw this.createValidationError('The selected bank account is no longer active. Please refresh and choose an active bank account.');
                 }
             }
-            else if (data.currency) {
-                const reqCur = String(data.currency).trim().toUpperCase();
+            else if (isBankWireCryptoPurchase && data.fiatCurrency) {
+                const reqFiatCur = String(data.fiatCurrency).trim().toUpperCase();
+                selectedBankAccount = activeBankList.find((a) => a.currency === reqFiatCur) || activeBankList[0];
+            }
+            else if (data.currency && !isBankWireCryptoPurchase) {
+                const reqCur = requestedCurUpper;
                 selectedBankAccount = activeBankList.find((a) => a.currency === reqCur) || activeBankList[0];
             }
             else {
                 selectedBankAccount = activeBankList[0];
             }
             const expectedBankCur = (selectedBankAccount.currency || 'USD').toUpperCase();
-            if (data.currency && String(data.currency).trim().toUpperCase() !== expectedBankCur) {
-                throw this.createValidationError(`Currency mismatch: Selected bank account (${selectedBankAccount.label}) accepts ${expectedBankCur} only.`);
+            if (isBankWireCryptoPurchase) {
+                bankWireFiatCurrency = data.fiatCurrency
+                    ? String(data.fiatCurrency).trim().toUpperCase()
+                    : expectedBankCur;
+                if (bankWireFiatCurrency !== expectedBankCur) {
+                    throw this.createValidationError(`Currency mismatch: Selected bank account (${selectedBankAccount.label}) accepts ${expectedBankCur} only.`);
+                }
+                const parsedWireFiat = data.fiatAmount !== undefined && data.fiatAmount !== null && data.fiatAmount !== ''
+                    ? parseFloat(String(data.fiatAmount))
+                    : amountNum;
+                if (!Number.isFinite(parsedWireFiat) || parsedWireFiat <= 0) {
+                    throw this.createValidationError(`Valid wire amount in ${expectedBankCur} is required.`);
+                }
+                bankWireFiatAmountNum = parsedWireFiat;
+                if (bankWireFiatAmountNum < (selectedBankAccount.minDeposit || 500)) {
+                    throw this.createValidationError(`Minimum Bank Wire amount for ${selectedBankAccount.label} is ${selectedBankAccount.minDeposit || 500} ${expectedBankCur}.`);
+                }
             }
-            if (amountNum < (selectedBankAccount.minDeposit || 500)) {
-                throw this.createValidationError(`Minimum deposit amount for ${selectedBankAccount.label} is ${selectedBankAccount.minDeposit || 500} ${expectedBankCur}.`);
+            else {
+                if (data.currency && requestedCurUpper !== expectedBankCur) {
+                    throw this.createValidationError(`Currency mismatch: Selected bank account (${selectedBankAccount.label}) accepts ${expectedBankCur} only.`);
+                }
+                if (amountNum < (selectedBankAccount.minDeposit || 500)) {
+                    throw this.createValidationError(`Minimum deposit amount for ${selectedBankAccount.label} is ${selectedBankAccount.minDeposit || 500} ${expectedBankCur}.`);
+                }
             }
         }
         let selectedUpiMethod = null;
@@ -1064,9 +1092,11 @@ class DepositService {
         const depositCode = `DEP-${Date.now().toString().slice(-6)}${Math.random().toString(36).substring(2, 5).toUpperCase()}`;
         const currency = isUpiMethod
             ? selectedUpiMethod?.currency || 'INR'
-            : isBankWireMethod && selectedBankAccount
-                ? selectedBankAccount.currency || 'USD'
-                : data.currency || (data.depositMethod?.startsWith('USDT') ? 'USDT' : 'USD');
+            : isBankWireCryptoPurchase
+                ? requestedCurUpper
+                : isBankWireMethod && selectedBankAccount
+                    ? selectedBankAccount.currency || 'USD'
+                    : data.currency || (data.depositMethod?.startsWith('USDT') ? 'USDT' : 'USD');
         let normalizedHash = data.txHashOrRef?.trim() || null;
         if (normalizedHash && (currency === 'USDT' || data.depositMethod?.includes('BEP20'))) {
             if (/^[0-9a-fA-F]{64}$/.test(normalizedHash)) {
@@ -1122,8 +1152,11 @@ class DepositService {
         const upiMetaLabel = selectedUpiMethod
             ? ` | UPI Desk: ${selectedUpiMethod.displayName} (${selectedUpiMethod.upiId} • ${selectedUpiMethod.bankName}) | Avora Deposit Fee: 0%`
             : '';
+        const bankWireFiatLabel = isBankWireCryptoPurchase && bankWireFiatAmountNum !== null && bankWireFiatCurrency
+            ? ` | Wired Fiat: ${bankWireFiatAmountNum.toFixed(2)} ${bankWireFiatCurrency}`
+            : '';
         const bankMetaLabel = selectedBankAccount
-            ? ` | Bank Account: ${selectedBankAccount.label} (${selectedBankAccount.bankName} • ${selectedBankAccount.accountNumberOrIban}${selectedBankAccount.swiftOrBic ? ` • SWIFT: ${selectedBankAccount.swiftOrBic}` : ''}${selectedBankAccount.routingOrIfsc ? ` • IFSC/Routing: ${selectedBankAccount.routingOrIfsc}` : ''})`
+            ? ` | Bank Account: ${selectedBankAccount.label} (${selectedBankAccount.bankName} • ${selectedBankAccount.accountNumberOrIban}${selectedBankAccount.swiftOrBic ? ` • SWIFT: ${selectedBankAccount.swiftOrBic}` : ''}${selectedBankAccount.routingOrIfsc ? ` • IFSC/Routing: ${selectedBankAccount.routingOrIfsc}` : ''})${bankWireFiatLabel}`
             : '';
         const linkedPkgNote = data.intendedPackageCode && /^PKG-[A-Z0-9-]+$/i.test(String(data.intendedPackageCode).trim())
             ? ` | Linked FD Package: ${String(data.intendedPackageCode).trim().toUpperCase()}`

@@ -282,7 +282,7 @@ export default function BlogPostDetailPage() {
       </header>
 
       {/* Cover Image */}
-      <div className="relative aspect-[16/9] w-full rounded-3xl overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 bg-slate-900">
+      <div className="relative aspect-[1200/630] w-full rounded-3xl overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 bg-slate-900">
         <img
           src={post.coverImage}
           alt={post.title}
