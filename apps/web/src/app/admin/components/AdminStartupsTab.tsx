@@ -2114,10 +2114,15 @@ export default function AdminStartupsTab({
         const distToUsers = Number(selectedListing.actualDistributedToUsersUsd || 0);
 
         return (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div
+          onClick={() => setValuationModalOpen(false)}
+          className="fixed inset-0 z-[140] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveValuation}
-            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-2xl animate-in zoom-in-95 my-auto max-h-[92vh] overflow-y-auto"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-2xl overflow-y-auto overscroll-contain"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2.5">
@@ -3171,10 +3176,15 @@ export default function AdminStartupsTab({
 
       {/* CREATE CROWDFUNDING ROUND MODAL */}
       {createModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          onClick={() => setCreateModalOpen(false)}
+          className="fixed inset-0 z-[140] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreateStartup}
-            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-2xl animate-in zoom-in-95 max-h-[90vh] overflow-y-auto"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-2xl w-full p-6 space-y-5 shadow-2xl overflow-y-auto overscroll-contain"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2.5">
@@ -3735,10 +3745,15 @@ export default function AdminStartupsTab({
 
       {/* REALIZED EXIT DISTRIBUTION MODAL */}
       {exitModalOpen && selectedListing && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+        <div
+          onClick={() => setExitModalOpen(false)}
+          className="fixed inset-0 z-[140] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleExecuteExit}
-            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 space-y-5 shadow-2xl animate-in zoom-in-95"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full overflow-y-auto overscroll-contain p-6 space-y-5 shadow-2xl"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <div className="flex items-center gap-2.5">

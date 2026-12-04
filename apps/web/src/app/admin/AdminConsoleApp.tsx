@@ -1897,6 +1897,56 @@ export default function AdminPortalPage() {
     return { principal, monthly, remainingLiability };
   }, [filteredPackages]);
 
+  const anyAdminModalOpen = Boolean(
+    tenureModalOpen ||
+      deletePkgTarget ||
+      fdPlanModalOpen ||
+      settleModalOpen ||
+      valuationModalOpen ||
+      exitModalOpen ||
+      fdKpiModal ||
+      selectedFdInspect ||
+      txLookupOpen
+  );
+
+  useEffect(() => {
+    if (!anyAdminModalOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        if (deletePkgTarget) setDeletePkgTarget(null);
+        else if (fdPlanModalOpen) setFdPlanModalOpen(false);
+        else if (tenureModalOpen) setTenureModalOpen(false);
+        else if (settleModalOpen) setSettleModalOpen(false);
+        else if (valuationModalOpen) setValuationModalOpen(false);
+        else if (exitModalOpen) setExitModalOpen(false);
+        else if (selectedFdInspect) setSelectedFdInspect(null);
+        else if (fdKpiModal) setFdKpiModal(null);
+        else if (txLookupOpen) setTxLookupOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [
+    anyAdminModalOpen,
+    deletePkgTarget,
+    fdPlanModalOpen,
+    tenureModalOpen,
+    settleModalOpen,
+    valuationModalOpen,
+    exitModalOpen,
+    selectedFdInspect,
+    fdKpiModal,
+    txLookupOpen,
+  ]);
+
   const [swapTallyFilter, setSwapTallyFilter] = useState<'ALL' | 'BTC' | 'ETH' | 'FIAT' | 'STABLECOIN'>('ALL');
 
   const filteredAlerts = useMemo(() => {
@@ -6658,11 +6708,12 @@ export default function AdminPortalPage() {
 
               return (
                 <div
-                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+                  className="fixed inset-0 z-[140] flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-sm overflow-hidden"
                   onClick={() => setFdKpiModal(null)}
                 >
                   <div
-                    className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden"
+                    style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+                    className="w-full max-w-4xl flex flex-col rounded-3xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="px-6 py-4 border-b border-slate-800 flex items-start justify-between gap-4 bg-slate-950/60">
@@ -6848,11 +6899,12 @@ export default function AdminPortalPage() {
 
               return (
                 <div
-                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+                  className="fixed inset-0 z-[140] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm overflow-hidden"
                   onClick={() => setSelectedFdInspect(null)}
                 >
                   <div
-                    className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-3xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden"
+                    style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+                    className="w-full max-w-4xl flex flex-col rounded-3xl bg-slate-900 border border-slate-700 shadow-2xl overflow-hidden"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {/* Header */}
@@ -9471,12 +9523,13 @@ export default function AdminPortalPage() {
       {settleModalOpen && selectedWithdrawal && (
         <div
           onClick={() => setSettleModalOpen(false)}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[140] flex items-center justify-center p-2 sm:p-4 overflow-hidden"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSettleWithdrawal}
-            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 max-w-sm w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto space-y-4 shadow-2xl text-white"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 max-w-sm w-full overflow-y-auto overscroll-contain space-y-4 shadow-2xl text-white"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold text-base">Settle Withdrawal Payout</h3>
@@ -9558,12 +9611,13 @@ export default function AdminPortalPage() {
       {tenureModalOpen && selectedPackage && (
         <div
           onClick={() => setTenureModalOpen(false)}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[140] flex items-center justify-center p-2 sm:p-4 overflow-hidden"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSavePackageTenure}
-            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-white animate-in zoom-in-95 my-auto"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full flex flex-col overflow-hidden shadow-2xl text-white"
           >
             <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-3.5 border-b border-slate-800 bg-slate-950">
               <div className="flex items-center gap-2">
@@ -9828,12 +9882,13 @@ export default function AdminPortalPage() {
       {deletePkgTarget && (
         <div
           onClick={() => setDeletePkgTarget(null)}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[105] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[145] flex items-center justify-center p-2 sm:p-4 overflow-hidden"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleDeletePackage}
-            className="bg-slate-950 border border-rose-500/35 rounded-3xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-white animate-in zoom-in-95 my-auto"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-rose-500/35 rounded-3xl max-w-md w-full flex flex-col overflow-hidden shadow-2xl text-white"
           >
             <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-3.5 border-b border-slate-800 bg-slate-950">
               <div className="flex items-center gap-2">
@@ -9956,12 +10011,13 @@ export default function AdminPortalPage() {
       {fdPlanModalOpen && (
         <div
           onClick={() => setFdPlanModalOpen(false)}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[105] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[145] flex items-center justify-center p-2 sm:p-4 overflow-hidden"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSavePublicFdPlan}
-            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl text-white animate-in zoom-in-95 my-auto"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full flex flex-col overflow-hidden shadow-2xl text-white"
           >
             <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-3.5 border-b border-slate-800 bg-slate-950">
               <div className="flex items-center gap-2">
@@ -10134,12 +10190,13 @@ export default function AdminPortalPage() {
       {valuationModalOpen && selectedListing && (
         <div
           onClick={() => setValuationModalOpen(false)}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[140] flex items-center justify-center p-2 sm:p-4 overflow-hidden"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveValuation}
-            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto space-y-5 shadow-2xl text-white animate-in zoom-in-95"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full overflow-y-auto overscroll-contain space-y-5 shadow-2xl text-white"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <div className="flex items-center gap-2">
@@ -10230,12 +10287,13 @@ export default function AdminPortalPage() {
       {exitModalOpen && selectedListing && (
         <div
           onClick={() => setExitModalOpen(false)}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 bg-black/80 backdrop-blur-md z-[140] flex items-center justify-center p-2 sm:p-4 overflow-hidden"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleDistributeExit}
-            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto space-y-5 shadow-2xl text-white animate-in zoom-in-95"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full overflow-y-auto overscroll-contain space-y-5 shadow-2xl text-white"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <div className="flex items-center gap-2">
@@ -10404,8 +10462,15 @@ export default function AdminPortalPage() {
 
       {/* UNIFIED TRANSACTION ID INVESTIGATION MODAL */}
       {txLookupOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-4xl rounded-3xl bg-slate-950 border border-slate-800 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+        <div
+          onClick={() => setTxLookupOpen(false)}
+          className="fixed inset-0 z-[140] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm overflow-hidden"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="w-full max-w-4xl rounded-3xl bg-slate-950 border border-slate-800 shadow-2xl overflow-hidden flex flex-col"
+          >
             <div className="p-5 sm:p-6 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">

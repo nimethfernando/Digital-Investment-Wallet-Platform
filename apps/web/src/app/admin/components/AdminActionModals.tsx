@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Check,
@@ -152,6 +153,39 @@ export default function AdminActionModals({
     if (!q || !q.includes('@')) return null;
     return usersList.find((u) => String(u.email || '').toLowerCase() === q) || null;
   }, [depTargetEmail, usersList]);
+
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
+
+  const anyModalOpen = Boolean(onboardOpen || createdUserResult || deployPackageOpen || manualDepositOpen);
+
+  // Lock background page scroll and allow Escape key to close any open modal
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        if (createdUserResult) setCreatedUserResult(null);
+        else if (deployPackageOpen) onCloseDeployPackage();
+        else if (manualDepositOpen) onCloseManualDeposit();
+        else if (onboardOpen) onCloseOnboard();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [anyModalOpen, createdUserResult, deployPackageOpen, manualDepositOpen, onboardOpen, onCloseDeployPackage, onCloseManualDeposit, onCloseOnboard]);
 
   // Sync preselected user if provided
   useEffect(() => {
@@ -342,28 +376,43 @@ export default function AdminActionModals({
     }
   };
 
-  return (
+  if (!isMounted || !anyModalOpen) return null;
+
+  return createPortal(
     <>
       {/* 1. ONBOARD NEW CLIENT MODAL */}
       {onboardOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-          <div className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 sm:p-7 space-y-5 shadow-2xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-rose-500/10 text-rose-400 flex items-center justify-center font-bold border border-rose-500/20">
+        <div
+          onClick={onCloseOnboard}
+          className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleOnboardSubmit}
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 pt-4 pb-3.5 border-b border-slate-800/80 bg-slate-950">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-2xl bg-rose-500/10 text-rose-400 flex items-center justify-center font-bold border border-rose-500/20 shrink-0">
                   <UserPlus className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-white">Onboard Institutional Client</h3>
-                  <p className="text-xs text-slate-400">Create client profile, assign wallets &amp; grant access</p>
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold text-white truncate">Onboard Institutional Client</h3>
+                  <p className="text-xs text-slate-400 truncate">Create client profile, assign wallets &amp; grant access</p>
                 </div>
               </div>
-              <button onClick={onCloseOnboard} className="text-slate-400 hover:text-white cursor-pointer">
+              <button
+                type="button"
+                onClick={onCloseOnboard}
+                aria-label="Close modal"
+                className="p-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleOnboardSubmit} className="space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 py-4 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">First Name</label>
@@ -485,33 +534,40 @@ export default function AdminActionModals({
                   <span>{onboardError}</span>
                 </div>
               )}
+            </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-3">
-                <button
-                  type="button"
-                  onClick={onCloseOnboard}
-                  className="w-full py-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white text-xs font-bold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={onboardLoading}
-                  className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow-lg shadow-rose-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {onboardLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Create Account</span>
-                </button>
-              </div>
-            </form>
-          </div>
+            <div className="shrink-0 grid grid-cols-2 gap-3 px-5 sm:px-6 py-3.5 border-t border-slate-800 bg-slate-950">
+              <button
+                type="button"
+                onClick={onCloseOnboard}
+                className="w-full py-2.5 rounded-xl border border-slate-700 bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={onboardLoading}
+                className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow-lg shadow-rose-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {onboardLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Create Account</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
       {/* ONBOARD RESULT / TEMPORARY PASSWORD MODAL */}
       {createdUserResult && (
-        <div className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-          <div className="bg-slate-950 border border-emerald-500/40 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 space-y-4 shadow-2xl animate-in zoom-in-95">
+        <div
+          onClick={() => setCreatedUserResult(null)}
+          className="fixed inset-0 z-[160] bg-black/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-emerald-500/40 rounded-3xl max-w-md w-full overflow-y-auto overscroll-contain p-6 space-y-4 shadow-2xl"
+          >
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold border border-emerald-500/30">
                 <Check className="w-6 h-6" />
@@ -565,33 +621,35 @@ export default function AdminActionModals({
       {deployPackageOpen && (
         <div
           onClick={onCloseDeployPackage}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleDeployPackageSubmit}
-            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] flex flex-col overflow-hidden my-auto shadow-2xl animate-in zoom-in-95"
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full flex flex-col overflow-hidden shadow-2xl"
           >
-            <div className="shrink-0 flex items-center justify-between px-6 pt-5 pb-4 border-b border-slate-800/80 bg-slate-950">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold border border-amber-500/20">
+            <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 pt-4 pb-3.5 border-b border-slate-800/80 bg-slate-950">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-2xl bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold border border-amber-500/20 shrink-0">
                   <Package className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-white">Deploy Fixed Deposit Package</h3>
-                  <p className="text-xs text-slate-400">Create a live FD package immediately visible on the client&apos;s frontend</p>
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold text-white truncate">Deploy Fixed Deposit Package</h3>
+                  <p className="text-xs text-slate-400 truncate">Create a live FD package immediately visible on the client&apos;s frontend</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={onCloseDeployPackage}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="Close modal"
+                className="p-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 py-4 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 py-4 space-y-3.5">
               {publicFdPlans.filter((p) => p.isActive !== false).length > 0 && (
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold text-slate-400 uppercase font-mono">
@@ -887,11 +945,11 @@ export default function AdminActionModals({
               )}
             </div>
 
-            <div className="shrink-0 grid grid-cols-2 gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950">
+            <div className="shrink-0 grid grid-cols-2 gap-3 px-5 sm:px-6 py-3.5 border-t border-slate-800 bg-slate-950">
               <button
                 type="button"
                 onClick={onCloseDeployPackage}
-                className="w-full py-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white text-xs font-bold cursor-pointer"
+                className="w-full py-2.5 rounded-xl border border-slate-700 bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-bold cursor-pointer"
               >
                 Cancel
               </button>
@@ -910,24 +968,37 @@ export default function AdminActionModals({
 
       {/* 3. QUICK MANUAL DEPOSIT MODAL */}
       {manualDepositOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-          <div className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto overscroll-contain my-auto p-6 sm:p-7 space-y-5 shadow-2xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-800/80 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold border border-emerald-500/20">
+        <div
+          onClick={onCloseManualDeposit}
+          className="fixed inset-0 z-[150] bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleManualDepositSubmit}
+            style={{ maxHeight: 'calc(100vh - 1.5rem)' }}
+            className="bg-slate-950 border border-slate-800 rounded-3xl max-w-lg w-full flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 pt-4 pb-3.5 border-b border-slate-800/80 bg-slate-950">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center font-bold border border-emerald-500/20 shrink-0">
                   <Coins className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-white">Manual Credit Deposit Desk</h3>
-                  <p className="text-xs text-slate-400">Credit verified bank wire or crypto funds directly to client balance</p>
+                <div className="min-w-0">
+                  <h3 className="text-base font-extrabold text-white truncate">Manual Credit Deposit Desk</h3>
+                  <p className="text-xs text-slate-400 truncate">Credit verified bank wire or crypto funds directly to client balance</p>
                 </div>
               </div>
-              <button onClick={onCloseManualDeposit} className="text-slate-400 hover:text-white cursor-pointer">
+              <button
+                type="button"
+                onClick={onCloseManualDeposit}
+                aria-label="Close modal"
+                className="p-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleManualDepositSubmit} className="space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 py-4 space-y-4">
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Recipient Client Email *</label>
                 <input
@@ -1054,29 +1125,30 @@ export default function AdminActionModals({
                   <span>{depError}</span>
                 </div>
               )}
+            </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={onCloseManualDeposit}
-                  className="w-full py-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white text-xs font-bold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={depLoading}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {depLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Credit Client Balance</span>
-                </button>
-              </div>
-            </form>
-          </div>
+            <div className="shrink-0 grid grid-cols-2 gap-3 px-5 sm:px-6 py-3.5 border-t border-slate-800 bg-slate-950">
+              <button
+                type="button"
+                onClick={onCloseManualDeposit}
+                className="w-full py-2.5 rounded-xl border border-slate-700 bg-slate-900 text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={depLoading}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {depLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Credit Client Balance</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
-    </>
+    </>,
+    document.body
   );
 }
 
