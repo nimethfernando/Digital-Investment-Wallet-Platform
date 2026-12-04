@@ -61,6 +61,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { SearchableCountrySelect } from '../../components/SearchableCountrySelect';
+import { GMT_GLOBAL_COUNTRIES } from '../../lib/gmt-countries';
 import { P2PTraderProfileModal } from '../../components/p2p/P2PTraderProfileModal';
 import { P2PTradeProgressAndActions } from '../../components/p2p/P2PTradeProgressAndActions';
 import { P2PPaymentProofModal } from '../../components/p2p/P2PPaymentProofModal';
@@ -846,10 +847,24 @@ function P2PPageContent() {
       const savedCountryId = localStorage.getItem(SAVED_COUNTRY_KEY);
       const savedCurrency = localStorage.getItem(SAVED_CURRENCY_KEY);
       if (savedCountryId) {
-        const found = COUNTRIES.find((c) => c.id === savedCountryId);
+        const found = COUNTRIES.find((c) => c.id.toLowerCase() === savedCountryId.toLowerCase());
         if (found) {
           setSelectedCountry(found);
           setExpressCurrency(found.currency);
+          return;
+        }
+        const foundGlobal = GMT_GLOBAL_COUNTRIES.find(
+          (g) => g.code.toLowerCase() === savedCountryId.toLowerCase()
+        );
+        if (foundGlobal) {
+          setSelectedCountry({
+            id: foundGlobal.code.toLowerCase(),
+            name: foundGlobal.name,
+            code: foundGlobal.code,
+            flag: foundGlobal.flag,
+            currency: foundGlobal.currency,
+            methods: ['Bank Transfer'],
+          });
           return;
         }
       }
@@ -867,12 +882,36 @@ function P2PPageContent() {
 
   const handleSelectCountry = (country: CountryRail) => {
     setSelectedCountry(country);
-    setExpressCurrency(country.currency);
+    if (availableCountries.some((c) => c.currency === country.currency)) {
+      setExpressCurrency(country.currency);
+    }
     setMarketPaymentFilter('ALL');
     try {
       localStorage.setItem(SAVED_COUNTRY_KEY, country.id);
       localStorage.setItem(SAVED_CURRENCY_KEY, country.currency);
     } catch {}
+  };
+
+  const handleSelectGlobalCountry = (picked: { name: string; code: string; flag: string; currency: string }) => {
+    const upperCode = String(picked.code || '').toUpperCase();
+    const upperCur = String(picked.currency || '').toUpperCase();
+    const matchedCorridor = allCountries.find(
+      (c) =>
+        c.code.toUpperCase() === upperCode ||
+        c.name.toLowerCase() === String(picked.name || '').toLowerCase()
+    );
+    if (matchedCorridor) {
+      handleSelectCountry(matchedCorridor);
+      return;
+    }
+    handleSelectCountry({
+      id: upperCode.toLowerCase(),
+      name: picked.name,
+      code: upperCode,
+      flag: picked.flag,
+      currency: upperCur || 'USD',
+      methods: ['Bank Transfer'],
+    });
   };
 
   const handleExpressCurrencyChange = (newCur: string) => {
@@ -963,9 +1002,17 @@ function P2PPageContent() {
   }, [allCountries]);
 
   const selectedCorridorConfig = useMemo(() => {
-    return allCountries.find(
-      (c) => c.id === selectedCountry?.id || c.code === selectedCountry?.code || c.currency === selectedCountry?.currency
+    if (!selectedCountry) return undefined;
+    const codeUpper = String(selectedCountry.code || '').toUpperCase();
+    const idLower = String(selectedCountry.id || '').toLowerCase();
+    const exact = allCountries.find(
+      (c) => c.id.toLowerCase() === idLower || c.code.toUpperCase() === codeUpper
     );
+    if (exact) return exact;
+    if (String(selectedCountry.currency || '').toUpperCase() === 'EUR') {
+      return allCountries.find((c) => c.code.toUpperCase() === 'EU');
+    }
+    return undefined;
   }, [allCountries, selectedCountry]);
 
   const isSelectedCountryP2PAvailable = Boolean(selectedCorridorConfig?.enabled);
@@ -3055,7 +3102,7 @@ function P2PPageContent() {
               >
                 {availableCountries.map((c) => (
                   <option key={c.id} value={c.currency}>
-                    {c.flag} {c.currency}
+                    {c.flag} {c.name} ({c.currency})
                   </option>
                 ))}
               </select>
@@ -3346,12 +3393,39 @@ function P2PPageContent() {
 
             {/* Currency Rail Selector Pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
+              {!allCountries.some(
+                (c) =>
+                  c.id.toLowerCase() === String(selectedCountry.id || '').toLowerCase() ||
+                  c.code.toUpperCase() === String(selectedCountry.code || '').toUpperCase()
+              ) && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectCountry(selectedCountry)}
+                  title={`${selectedCountry.name} (${selectedCountry.currency}) — ${isSelectedCountryP2PAvailable ? 'P2P Active' : 'Not Available'}`}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-sm"
+                >
+                  <span>{selectedCountry.flag}</span>
+                  <span>{selectedCountry.name}</span>
+                  <span className="text-[10px] font-mono opacity-75">{selectedCountry.currency}</span>
+                  {isSelectedCountryP2PAvailable ? (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="P2P Active" />
+                  ) : (
+                    <span className="text-[9px] px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-semibold">
+                      N/A
+                    </span>
+                  )}
+                </button>
+              )}
               {allCountries.map((c) => {
-                const active = selectedCountry.id === c.id;
+                const active =
+                  selectedCountry.id.toLowerCase() === c.id.toLowerCase() ||
+                  selectedCountry.code.toUpperCase() === c.code.toUpperCase();
                 return (
                   <button
                     key={c.id}
+                    type="button"
                     onClick={() => handleSelectCountry(c)}
+                    title={`${c.name} (${c.currency}) — ${c.enabled ? 'P2P Active' : 'Not Available'}`}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
                       active
                         ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-sm'
@@ -3469,7 +3543,9 @@ function P2PPageContent() {
                       ? 'e.g. London, Manchester'
                       : selectedCountry.currency === 'EUR'
                       ? 'e.g. Frankfurt, Paris, Berlin'
-                      : 'e.g. New York, Miami'
+                      : selectedCountry.currency === 'USD'
+                      ? 'e.g. New York, Miami'
+                      : `e.g. city in ${selectedCountry.name}`
                   }
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none"
                 />
@@ -3492,33 +3568,52 @@ function P2PPageContent() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
-              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-1 flex items-center gap-1">
-                <Sliders className="w-3.5 h-3.5 text-emerald-500" /> Quick Rails:
-              </span>
-              {(() => {
-                const matched = activeCorridors.find(
-                  (c) => c.id === selectedCountry.id || c.countryCode === selectedCountry.code || c.primaryCurrency === selectedCountry.currency
-                );
-                const allowedRails = matched?.allowedPaymentMethods || selectedCountry.methods || [];
-                return ['ALL', ...allowedRails].filter((v, i, arr) => arr.indexOf(v) === i).map((method) => {
-                  const active = marketPaymentFilter === method;
-                  return (
-                    <button
-                      key={method}
-                      type="button"
-                      onClick={() => setMarketPaymentFilter(method)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {method === 'ALL' ? 'All Methods' : method}
-                    </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-1 flex items-center gap-1">
+                  <Sliders className="w-3.5 h-3.5 text-emerald-500" /> Quick Rails:
+                </span>
+                {(() => {
+                  const matched = activeCorridors.find(
+                    (c) => c.id === selectedCountry.id || c.countryCode === selectedCountry.code || c.primaryCurrency === selectedCountry.currency
                   );
-                });
-              })()}
+                  const allowedRails = matched?.allowedPaymentMethods || selectedCountry.methods || [];
+                  return ['ALL', ...allowedRails].filter((v, i, arr) => arr.indexOf(v) === i).map((method) => {
+                    const active = marketPaymentFilter === method;
+                    return (
+                      <button
+                        key={method}
+                        type="button"
+                        onClick={() => setMarketPaymentFilter(method)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {method === 'ALL' ? 'All Methods' : method}
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto sm:ml-auto shrink-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1 whitespace-nowrap">
+                  <Globe className="w-3.5 h-3.5 text-emerald-500" /> Country:
+                </span>
+                <SearchableCountrySelect
+                  value={selectedCountry.code}
+                  onChange={handleSelectGlobalCountry}
+                  size="sm"
+                  align="right"
+                  headerLabel="Select P2P Country"
+                  placeholder="Select Country..."
+                  activeCodes={availableCountries.map((c) => c.code)}
+                  fallbackCountry={selectedCountry}
+                  className="flex-1 sm:flex-none min-w-[205px]"
+                />
+              </div>
             </div>
           </div>
 
