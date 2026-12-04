@@ -941,6 +941,7 @@ class OtcService {
             await tx.userNotification.create({
                 data: {
                     userId,
+                    category: 'OTC',
                     type: 'OTC_DEPOSIT_REFUND',
                     severity: 'INFO',
                     title: `OTC Desk Closed & Deposit Refunded ($${freshDepositAmount.toFixed(2)} ${refundCurrency})`,
@@ -1583,6 +1584,10 @@ class OtcService {
                     severity: 'INFO',
                     title: `Payment Completed — ${trade.tradeCode}`,
                     message: `${buyerName} marked payment of ${fiatAmountStr} ${trade.fiatCurrency} as completed for ${trade.tradeCode}. Please verify receipt and complete trade.`,
+                    referenceCode: trade.tradeCode,
+                    amount: Number(trade.cryptoAmount || 0).toFixed(2),
+                    currency: 'USDT',
+                    status: 'PAID',
                     actionUrl: `/exchange?tradeId=${trade.id}`,
                     actionLabel: 'Open OTC Trade',
                 },

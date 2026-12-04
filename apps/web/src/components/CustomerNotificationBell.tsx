@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '../context/AuthContext';
 import { api, ADMIN_PORTAL_PATH } from '../lib/api';
@@ -148,22 +149,115 @@ export const CustomerNotificationBell: React.FC = () => {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'WITHDRAWAL' | 'DEPOSIT' | 'P2P' | 'SWAP' | 'OTC' | 'SUPPORT' | 'FD_PACKAGE' | 'DEP_WTH' | 'TRANSACTION'>('ALL');
-  const [liveToast, setLiveToast] = useState<CustomerNotificationItem | null>(null);
+  const [liveToasts, setLiveToasts] = useState<CustomerNotificationItem[]>([]);
+  const [isMounted, setIsMounted] = useState(false);
 
   const popoverRef = useRef<HTMLDivElement>(null);
   const seenIdsRef = useRef<Set<string> | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const activeUserId = user?.id || null;
 
-  const showToast = useCallback((item: CustomerNotificationItem) => {
-    setLiveToast(item);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => {
-      setLiveToast(null);
-    }, 7000);
+  useEffect(() => {
+    setIsMounted(true);
+    return () => {
+      toastTimersRef.current.forEach((timer) => clearTimeout(timer));
+      toastTimersRef.current.clear();
+    };
   }, []);
 
+  const getToastedStorageKey = (uid: string) => `avora_toasted_notif_ids_${uid}`;
+
+  const loadPersistedToastedIds = (uid: string): Set<string> => {
+    try {
+      const raw = localStorage.getItem(getToastedStorageKey(uid));
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+    } catch {
+      return new Set();
+    }
+  };
+
+  const savePersistedToastedIds = (uid: string, ids: Set<string>) => {
+    try {
+      const capped = Array.from(ids).slice(-300);
+      localStorage.setItem(getToastedStorageKey(uid), JSON.stringify(capped));
+    } catch {
+      // Ignore storage quota / private mode restrictions
+    }
+  };
+
+  const playNotificationChime = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.3);
+      setTimeout(() => ctx.close().catch(() => {}), 400);
+    } catch {
+      // Autoplay policy may block before user gesture; visual toast still renders
+    }
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    const existing = toastTimersRef.current.get(id);
+    if (existing) {
+      clearTimeout(existing);
+      toastTimersRef.current.delete(id);
+    }
+    setLiveToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const enqueueToasts = useCallback(
+    (items: CustomerNotificationItem[]) => {
+      if (items.length === 0) return;
+      // Prioritize incoming OTC requests / payments / messages and P2P trade alerts at the top
+      const sorted = [...items].sort((a, b) => {
+        const aOtc = a.category === 'OTC' ? 0 : a.category === 'P2P' ? 1 : 2;
+        const bOtc = b.category === 'OTC' ? 0 : b.category === 'P2P' ? 1 : 2;
+        if (aOtc !== bOtc) return aOtc - bOtc;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+      const toShow = sorted.slice(0, 3);
+
+      setLiveToasts((prev) => {
+        const existingIds = new Set(prev.map((x) => x.id));
+        const merged = [...toShow.filter((x) => !existingIds.has(x.id)), ...prev];
+        return merged.slice(0, 3);
+      });
+
+      const hasUrgentTradeAlert = toShow.some((t) => t.category === 'OTC' || t.category === 'P2P');
+      if (hasUrgentTradeAlert) {
+        playNotificationChime();
+      }
+
+      for (const item of toShow) {
+        const existingTimer = toastTimersRef.current.get(item.id);
+        if (existingTimer) clearTimeout(existingTimer);
+        // Keep incoming OTC & P2P request popups visible longer (15s) so operators never miss them
+        const durationMs = item.category === 'OTC' || item.category === 'P2P' ? 15000 : 8000;
+        const timer = setTimeout(() => {
+          toastTimersRef.current.delete(item.id);
+          setLiveToasts((prev) => prev.filter((t) => t.id !== item.id));
+        }, durationMs);
+        toastTimersRef.current.set(item.id, timer);
+      }
+    },
+    [playNotificationChime]
+  );
+
   const fetchNotifications = useCallback(async () => {
-    if (!token || !user) return;
+    if (!token || !activeUserId) return;
     setLoading(true);
     try {
       let list: CustomerNotificationItem[] = [];
@@ -255,7 +349,9 @@ export const CustomerNotificationBell: React.FC = () => {
           const rawTitle = String(n.title || '').toUpperCase();
           const rawUrl = String(n.actionUrl || '').toLowerCase();
 
-          if (rawCat === 'P2P' || rawType.startsWith('P2P') || rawTitle.includes('P2P') || rawUrl.includes('/p2p')) {
+          if (rawCat === 'OTC' || rawType.startsWith('OTC') || rawTitle.includes('OTC') || rawUrl.includes('/exchange')) {
+            cat = 'OTC';
+          } else if (rawCat === 'P2P' || rawType.startsWith('P2P') || rawTitle.includes('P2P') || rawUrl.includes('/p2p')) {
             cat = 'P2P';
           } else if (rawCat === 'SWAP' || rawType.startsWith('SWAP') || rawType === 'EXCHANGE_BUY' || rawType === 'EXCHANGE_SELL' || rawTitle.includes('SWAP') || rawUrl.includes('tab=swap')) {
             cat = 'SWAP';
@@ -282,17 +378,48 @@ export const CustomerNotificationBell: React.FC = () => {
         };
       }
 
+      const persistedToasted = loadPersistedToastedIds(activeUserId);
+
       if (seenIdsRef.current === null) {
         seenIdsRef.current = new Set(list.map((n) => n.id));
+        // On initial mount / login / refresh, immediately pop up any fresh unread OTC or P2P request
+        // (created within the last 30 minutes) that hasn't already been toasted on this browser!
+        const thirtyMinsAgo = Date.now() - 30 * 60 * 1000;
+        const freshActionable = list.filter((n) => {
+          if (n.isRead || persistedToasted.has(n.id)) return false;
+          const isOtcOrP2pRequest =
+            n.category === 'OTC' ||
+            n.type === 'OTC_TRADE_STARTED' ||
+            n.type === 'OTC_TRADE_PAID' ||
+            n.type === 'OTC_INQUIRY_MESSAGE' ||
+            n.type === 'OTC_NEW_MESSAGE' ||
+            n.type === 'P2P_ORDER_CREATED' ||
+            n.type === 'P2P_PAYMENT_SENT' ||
+            n.type === 'P2P_NEW_MESSAGE';
+          if (!isOtcOrP2pRequest) return false;
+          const createdMs = new Date(n.createdAt).getTime();
+          return Number.isFinite(createdMs) && createdMs >= thirtyMinsAgo;
+        });
+
+        for (const item of list) {
+          persistedToasted.add(item.id);
+        }
+        savePersistedToastedIds(activeUserId, persistedToasted);
+
+        if (freshActionable.length > 0) {
+          enqueueToasts(freshActionable);
+        }
       } else {
         const newlyArrived = list.filter(
-          (n) => !n.isRead && !seenIdsRef.current!.has(n.id)
+          (n) => !n.isRead && !seenIdsRef.current!.has(n.id) && !persistedToasted.has(n.id)
         );
         for (const item of list) {
           seenIdsRef.current.add(item.id);
+          persistedToasted.add(item.id);
         }
         if (newlyArrived.length > 0) {
-          showToast(newlyArrived[0]);
+          savePersistedToastedIds(activeUserId, persistedToasted);
+          enqueueToasts(newlyArrived);
         }
       }
 
@@ -303,30 +430,39 @@ export const CustomerNotificationBell: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [token, user, isAdmin, showToast]);
+  }, [token, activeUserId, isAdmin, enqueueToasts]);
 
   useEffect(() => {
-    if (!token || !user) {
+    if (!token || !activeUserId) {
       seenIdsRef.current = null;
       setNotifications([]);
+      setLiveToasts([]);
       return;
     }
 
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 20000);
+    // Fast 6-second live polling while tab is visible so incoming OTC & P2P requests pop up promptly
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      fetchNotifications();
+    }, 6000);
     const onFocus = () => fetchNotifications();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') fetchNotifications();
+    };
     const onCustomRefresh = () => fetchNotifications();
 
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('avora-notifications-refresh', onCustomRefresh);
 
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('avora-notifications-refresh', onCustomRefresh);
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, [token, user, fetchNotifications]);
+  }, [token, activeUserId, fetchNotifications]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -373,7 +509,7 @@ export const CustomerNotificationBell: React.FC = () => {
       }
     }
     setPopoverOpen(false);
-    setLiveToast(null);
+    dismissToast(item.id);
     let rawUrl = item.actionUrl || (isAdmin ? `${ADMIN_PORTAL_PATH}?tab=alerts` : '/dashboard?tab=notifications');
     // Rewrite any legacy stored /admin or /administrator notification URLs so they never hit 404
     if (/^\/(admin|administrator)(\b|\/|\?|$)/i.test(rawUrl)) {
@@ -616,55 +752,115 @@ export const CustomerNotificationBell: React.FC = () => {
         )}
       </div>
 
-      {/* Real-Time Floating Toast for Newly Arriving Unread Notification */}
-      {liveToast && (
-        <div className="fixed top-20 right-4 z-[90] w-[330px] sm:w-[370px] rounded-2xl bg-white dark:bg-slate-900 border border-emerald-500/40 shadow-2xl p-4 animate-in fade-in slide-in-from-right-4 duration-200">
-          <div className="flex items-start gap-3">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-              {liveToast.severity === 'CRITICAL' ? (
-                <AlertTriangle className="w-4 h-4 text-rose-500" />
-              ) : (
-                <Bell className="w-4 h-4" />
-              )}
-            </div>
-            <div className="flex-1 min-w-0 space-y-1">
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                  Live Account Update
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setLiveToast(null)}
-                  className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                  aria-label="Dismiss alert"
+      {/* Real-Time Floating Toast Stack (Rendered via Portal into document.body so Header backdrop-blur never clips or traps it) */}
+      {isMounted &&
+        liveToasts.length > 0 &&
+        createPortal(
+          <div
+            data-scroll-lock-ignore="true"
+            className="fixed top-20 right-4 z-[120] w-[340px] sm:w-[390px] max-w-[calc(100vw-2rem)] space-y-2.5 pointer-events-none"
+          >
+            {liveToasts.map((toast) => {
+              const isOtc = toast.category === 'OTC';
+              const isP2p = toast.category === 'P2P';
+              const badgeLabel = isOtc
+                ? toast.type === 'OTC_TRADE_STARTED'
+                  ? 'Incoming OTC Trade Request'
+                  : toast.type === 'OTC_TRADE_PAID'
+                  ? 'OTC Payment Completed'
+                  : toast.type === 'OTC_INQUIRY_MESSAGE'
+                  ? 'New OTC Desk Question'
+                  : 'Live OTC Desk Update'
+                : isP2p
+                ? 'Live P2P Trade Alert'
+                : 'Live Account Update';
+
+              return (
+                <div
+                  key={toast.id}
+                  className={`pointer-events-auto rounded-2xl bg-white dark:bg-slate-900 border-2 shadow-2xl p-4 animate-in fade-in slide-in-from-right-4 duration-200 ${
+                    isOtc
+                      ? 'border-emerald-500/80 shadow-emerald-950/50'
+                      : toast.severity === 'CRITICAL'
+                      ? 'border-rose-500/70'
+                      : 'border-emerald-500/40'
+                  }`}
                 >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
-                {liveToast.title}
-              </p>
-              <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
-                {liveToast.message}
-              </p>
-              <div className="pt-1 flex items-center justify-between gap-2">
-                {liveToast.referenceCode && (
-                  <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono text-slate-600 dark:text-slate-300">
-                    {liveToast.referenceCode}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleNotificationClick(liveToast)}
-                  className="ml-auto px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer"
-                >
-                  {liveToast.actionLabel} →
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 relative ${
+                        isOtc
+                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-500 dark:text-emerald-400'
+                          : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {isOtc && (
+                        <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+                        </span>
+                      )}
+                      {toast.severity === 'CRITICAL' ? (
+                        <AlertTriangle className="w-4 h-4 text-rose-500" />
+                      ) : (
+                        <Bell className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <span
+                          className={`text-[10px] font-black uppercase tracking-wider ${
+                            isOtc
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {badgeLabel}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => dismissToast(toast.id)}
+                          className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                          aria-label="Dismiss alert"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <p className="text-xs font-extrabold text-slate-900 dark:text-white line-clamp-2">
+                        {toast.title}
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug">
+                        {toast.message}
+                      </p>
+                      <div className="pt-1.5 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5">
+                          {toast.referenceCode && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono font-semibold text-slate-600 dark:text-slate-300">
+                              {toast.referenceCode}
+                            </span>
+                          )}
+                          {toast.amount && toast.currency && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                              {toast.amount} {toast.currency}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleNotificationClick(toast)}
+                          className="ml-auto px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-sm cursor-pointer transition-colors"
+                        >
+                          {toast.actionLabel} →
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>,
+          document.body
+        )}
     </>
   );
 };
