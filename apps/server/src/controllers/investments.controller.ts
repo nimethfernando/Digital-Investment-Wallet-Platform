@@ -8,6 +8,7 @@ export class InvestmentsController {
    */
   async listCampaigns(req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const {
         industry,
         category,

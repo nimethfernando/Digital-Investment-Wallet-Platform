@@ -547,295 +547,203 @@ class InvestmentsService {
             inquiries: campaign.inquiries,
         };
     }
+    static PLACEHOLDER_URL_PATTERNS = [
+        /youtube\.com\/watch\?v=(dQw4w9WgXcQ|M7lc1UVf-VE|ysz5S6PUM-U)/i,
+        /youtu\.be\/(dQw4w9WgXcQ|M7lc1UVf-VE|ysz5S6PUM-U)/i,
+        /\.example\.com(\/|$)/i,
+        /registry\.gov\.example/i,
+    ];
+    isRealProvidedUrl(val) {
+        if (typeof val !== 'string')
+            return false;
+        const trimmed = val.trim();
+        if (!trimmed || trimmed === '#')
+            return false;
+        return !InvestmentsService.PLACEHOLDER_URL_PATTERNS.some((re) => re.test(trimmed));
+    }
     /**
-     * Build default enriched 360-degree startup investment profile fallbacks when JSON columns are empty
+     * Sanitize founder-provided official links so ONLY genuinely provided, non-empty URLs are returned.
+     * Never fabricates or backfills unprovided social/website/registry/deck links.
      */
-    getDefaultProfileFallbacks(c) {
-        const company = String(c.companyName || 'Portfolio Venture');
-        const stage = String(c.stage || 'SEED').toUpperCase();
-        const instrument = String(c.instrument || 'EQUITY').toUpperCase();
-        const targetNum = Number(c.fundingTarget || 1000000);
-        const valNum = Number(c.valuation || 10000000);
-        const lockMonths = Math.max(1, Number(c.lockInMonths ?? 12));
-        const slug = String(c.slug || 'startup');
-        const defaultFounders = [
-            {
-                name: company.includes('AvoraPay')
-                    ? 'Tariq Al-Mansoor'
-                    : company.includes('Kura')
-                        ? 'Giorgi Beridze'
-                        : company.includes('Ceylon')
-                            ? 'Rohan Jayawardena'
-                            : 'Dr. Eleanor Vance',
-                role: 'Chief Executive Officer & Co-Founder',
-                bio: `14+ years leading institutional treasury, infrastructure, and cross-border scaling across ${c.country || 'global markets'}.`,
-                linkedinUrl: `https://www.linkedin.com/company/${slug}`,
-                verificationBadge: 'AVORA_VERIFIED',
-            },
-            {
-                name: company.includes('AvoraPay')
-                    ? 'Nino Kvaratskhelia'
-                    : company.includes('Kura')
-                        ? 'Levan Chkhaidze'
-                        : company.includes('Ceylon')
-                            ? 'Dilshan Perera'
-                            : 'Marcus Sterling',
-                role: 'Chief Operating & Financial Officer',
-                bio: 'Former corporate finance director and regulatory compliance officer overseeing audited capital deployment.',
-                linkedinUrl: `https://www.linkedin.com/company/${slug}`,
-                verificationBadge: 'AVORA_VERIFIED',
-            },
+    sanitizeOfficialLinks(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+            return {};
+        const cleaned = {};
+        const scalarKeys = [
+            'website',
+            'websiteUrl',
+            'youtube',
+            'linkedin',
+            'linkedinUrl',
+            'twitter',
+            'twitterUrl',
+            'instagram',
+            'facebook',
+            'appStore',
+            'googlePlay',
+            'github',
+            'githubUrl',
+            'pressMedia',
+            'registryUrl',
+            'registryVerifyUrl',
+            'pitchDeck',
+            'pitchDeckUrl',
         ];
-        const defaultPreviousFundingHistory = stage === 'SERIES_A' || stage === 'GROWTH'
-            ? [
-                {
-                    roundName: 'Pre-Seed Angel Syndicate',
-                    fundingYear: '2024',
-                    stage: 'PRE_SEED',
-                    amountRaisedUsd: Math.round(targetNum * 0.25),
-                    valuationUsd: Math.round(valNum * 0.35),
-                    leadInvestors: 'Regional Angel Syndicate & Founders Capital',
-                    useOfFunds: 'Core protocol engineering, entity registration, and initial regulatory licensing.',
-                    verificationBadge: 'AVORA_VERIFIED',
-                },
-                {
-                    roundName: 'Institutional Seed Round',
-                    fundingYear: '2025',
-                    stage: 'SEED',
-                    amountRaisedUsd: Math.round(targetNum * 0.55),
-                    valuationUsd: Math.round(valNum * 0.65),
-                    leadInvestors: 'Eurasian FinTech Ventures & Private Family Offices',
-                    useOfFunds: 'Commercial corridor launch, enterprise client onboarding, and audited security certification.',
-                    verificationBadge: 'THIRD_PARTY_INDEPENDENT',
-                },
-            ]
-            : [
-                {
-                    roundName: 'Founder & Angel Pre-Seed Round',
-                    fundingYear: '2025',
-                    stage: 'PRE_SEED',
-                    amountRaisedUsd: Math.round(targetNum * 0.3),
-                    valuationUsd: Math.round(valNum * 0.55),
-                    leadInvestors: 'Founding Partners & Strategic Industry Angels',
-                    useOfFunds: 'MVP build, pilot commercial contracts, and legal setup.',
-                    verificationBadge: 'STARTUP_PROVIDED',
-                },
-            ];
-        const defaultYearlyTimeline = [
-            {
-                year: '2024',
-                headline: 'Incorporation, Core Platform Build & Pilot Launch',
-                revenueUsd: Math.round(targetNum * 0.22),
-                fundingRaisedUsd: Math.round(targetNum * 0.25),
-                growthPct: 110,
-                milestones: 'Completed corporate incorporation, secured initial commercial licenses, and launched MVP with pilot institutional clients.',
-                productLaunches: 'Core v1.0 platform & settlement engine.',
-                partnerships: 'Onboarded 12 regional commercial and logistics partners.',
-                futurePlans: 'Scale commercial operations into full production.',
-                verificationBadge: 'AVORA_VERIFIED',
-            },
-            {
-                year: '2025',
-                headline: 'Commercial Expansion, Revenue Scale & Institutional Audits',
-                revenueUsd: Math.round(targetNum * 0.68),
-                fundingRaisedUsd: Math.round(targetNum * 0.55),
-                growthPct: 215,
-                milestones: 'Expanded recurring B2B client base by 3.1x, completed annual independent financial audit, and achieved positive unit economics.',
-                productLaunches: 'Enterprise API v2.4, automated settlement dashboard, and treasury reporting suite.',
-                partnerships: 'Signed multi-year agreements with regulated financial and trade counterparts.',
-                futurePlans: 'Prepare for international corridor scaling in 2026.',
-                verificationBadge: 'THIRD_PARTY_INDEPENDENT',
-            },
-            {
-                year: '2026',
-                headline: `Active ${stage.replace('_', ' ')} Expansion Round & Cross-Border Scale`,
-                revenueUsd: Math.round(targetNum * 1.35),
-                fundingRaisedUsd: Number(c.verifiedFundsRaised || 0),
-                growthPct: 185,
-                milestones: `Opened ${stage.replace('_', ' ')} allocation on Avora Venture Desk; expanding regional settlement capacity and institutional partnerships.`,
-                productLaunches: 'Next-generation institutional liquidity hub & automated compliance engine.',
-                partnerships: 'Strategic expansion across UAE, Georgia, UK, and South Asia.',
-                futurePlans: 'Target 2.5x annual run-rate expansion and structured investor distribution / secondary liquidity milestones.',
-                verificationBadge: 'STARTUP_PROVIDED',
-            },
-        ];
-        const defaultSupportingDocuments = [
-            {
-                title: '2024 Annual Financial Report',
-                category: 'FINANCIAL_STATEMENT',
-                year: '2024',
-                url: `/api/v1/investments/campaigns/${slug}/documents/2024-annual-financial-report`,
-                uploadedAt: '2025-02-15',
-                verificationBadge: 'THIRD_PARTY_INDEPENDENT',
-                summary: 'Audited balance sheet, income statement, and cash-flow notes for FY 2024.',
-            },
-            {
-                title: '2025 Revenue & Performance Report',
-                category: 'REVENUE_REPORT',
-                year: '2025',
-                url: `/api/v1/investments/campaigns/${slug}/documents/2025-revenue-performance-report`,
-                uploadedAt: '2026-01-20',
-                verificationBadge: 'AVORA_VERIFIED',
-                summary: 'Year-on-year gross turnover, unit economics, customer retention, and margin breakdown.',
-            },
-            {
-                title: '2026 Investor Presentation',
-                category: 'INVESTOR_PRESENTATION',
-                year: '2026',
-                url: c.pitchDeckUrl || `/api/v1/investments/campaigns/${slug}/documents/2026-investor-presentation`,
-                uploadedAt: '2026-03-01',
-                verificationBadge: 'STARTUP_PROVIDED',
-                summary: 'Executive deck covering market thesis, competitive moat, product architecture, and round terms.',
-            },
-            {
-                title: '2026 Business Plan & Use of Funds Memorandum',
-                category: 'BUSINESS_PLAN',
-                year: '2026',
-                url: `/api/v1/investments/campaigns/${slug}/documents/2026-business-plan`,
-                uploadedAt: '2026-03-05',
-                verificationBadge: 'STARTUP_PROVIDED',
-                summary: '24-month capital deployment schedule, hiring roadmap, lock-in governance, and exit scenarios.',
-            },
-        ];
-        const defaultOfficialLinks = {
-            website: `https://${slug}.example.com`,
-            youtube: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-            linkedin: `https://www.linkedin.com/company/${slug}`,
-            twitter: `https://x.com/${slug.replace(/-/g, '')}`,
-            instagram: `https://www.instagram.com/${slug.replace(/-/g, '')}`,
-            facebook: `https://www.facebook.com/${slug.replace(/-/g, '')}`,
-            appStore: '',
-            googlePlay: '',
-            github: `https://github.com/${slug}`,
-            pressMedia: `https://${slug}.example.com/press`,
-            registryUrl: `https://registry.gov.example/entity/${slug.toUpperCase()}`,
-            pitchDeck: c.pitchDeckUrl || `/api/v1/investments/campaigns/${slug}/documents/2026-investor-presentation`,
-        };
-        const defaultVideos = [
-            {
-                title: 'Founder Message & Vision Overview',
-                category: 'FOUNDER_MESSAGE',
-                youtubeUrl: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
-                description: `Executive briefing from the founding team of ${company} on unit economics, regulatory moat, and capital deployment.`,
-                verificationBadge: 'STARTUP_PROVIDED',
-            },
-            {
-                title: 'Live Product & Infrastructure Demo',
-                category: 'PRODUCT_DEMO',
-                youtubeUrl: 'https://www.youtube.com/watch?v=ysz5S6PUM-U',
-                description: `End-to-end walkthrough of ${company}'s production platform and real-time institutional workflows.`,
-                verificationBadge: 'STARTUP_PROVIDED',
-            },
-        ];
-        const defaultUseOfFunds = {
-            'Product Engineering & Core Infrastructure': '40%',
-            'Market Expansion & Institutional Licensing': '30%',
-            'Working Capital & Settlement Reserve': '20%',
-            'Legal, Audit & Regulatory Compliance': '10%',
-        };
-        const defaultVerificationClassification = {
+        for (const key of scalarKeys) {
+            if (this.isRealProvidedUrl(raw[key])) {
+                cleaned[key] = raw[key].trim();
+            }
+        }
+        if (Array.isArray(raw.extraLinks)) {
+            const validExtra = raw.extraLinks
+                .filter((x) => x && typeof x === 'object' && this.isRealProvidedUrl(x.url))
+                .map((x) => ({
+                label: String(x.label || 'External Link').trim(),
+                url: String(x.url).trim(),
+            }));
+            if (validExtra.length > 0) {
+                cleaned.extraLinks = validExtra;
+            }
+        }
+        return cleaned;
+    }
+    /**
+     * Sanitize founder-provided contact info so empty placeholder fields are omitted.
+     */
+    sanitizeContactInfo(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+            return {};
+        const cleaned = {};
+        for (const [k, v] of Object.entries(raw)) {
+            if (typeof v === 'string' && v.trim()) {
+                cleaned[k] = v.trim();
+            }
+        }
+        return cleaned;
+    }
+    /**
+     * Build strictly accurate verification provenance entries ONLY for data that exists on the startup.
+     */
+    buildHonestVerificationClassification(c, flags) {
+        const matrix = {
             corporateIdentityAndKyb: {
                 label: 'Corporate Registration, Entity Good Standing & Founder KYB',
                 status: c.dueDiligenceStatus === 'VERIFIED' ? 'AVORA_VERIFIED' : 'STARTUP_PROVIDED',
-                notes: 'Corporate registry extracts, articles of association, and UBO identity records checked by Avora Compliance Desk.',
+                notes: 'Corporate registration and founder identity records reviewed by Avora Compliance Desk.',
             },
             escrowAndAllocationMechanics: {
                 label: 'Escrow Custody, Cap-Table Nominee Record & Fee Schedule',
                 status: 'AVORA_VERIFIED',
                 notes: 'All investor commitments settle through Avora double-entry venture escrow ledger with immutable journal IDs.',
             },
-            historicalFinancials: {
-                label: 'Historical Financial Statements (2024–2025)',
+        };
+        if (flags.hasDocs) {
+            matrix.historicalFinancials = {
+                label: 'Supporting Data Room Documents',
                 status: c.dueDiligenceStatus === 'VERIFIED' ? 'THIRD_PARTY_INDEPENDENT' : 'STARTUP_PROVIDED',
-                notes: 'Based on management and auditor statements uploaded to the data room.',
-            },
-            forwardProjectionsAndValuation: {
-                label: 'Forward Revenue Projections, Target Valuation & Growth Forecasts',
-                status: 'NOT_INDEPENDENTLY_VERIFIED',
-                notes: 'Prepared by startup management. Forward-looking performance is not guaranteed and remains subject to commercial execution risk.',
-            },
-            externalLinksAndMedia: {
-                label: 'Public Social Profiles, Press & Video Presentations',
+                notes: 'Based on documents uploaded by the startup to the data room.',
+            };
+        }
+        if (flags.hasLinksOrVideos) {
+            matrix.externalLinksAndMedia = {
+                label: 'External Links & Media Presentations',
                 status: 'PUBLICLY_AVAILABLE',
-                notes: 'External links and video presentations are provided for background context.',
-            },
-        };
-        const defaultExitConditions = instrument === 'REVENUE_SHARE'
-            ? `Principal plus accrued revenue-share distributions settle at the conclusion of the ${lockMonths}-month lock-in period or upon full contractual payout cap achievement.`
-            : `Exit liquidity occurs upon a qualified liquidity event (Series B/C institutional buyout, strategic M&A acquisition, secondary nominee window, or scheduled ${lockMonths}-month maturity redemption review).`;
-        const defaultDistributionStructure = instrument === 'REVENUE_SHARE'
-            ? 'Periodic pro-rata revenue-share distributions credited directly to investor USD wallets, subject to the platform profit-share fee solely on net realized profit above principal.'
-            : `Pro-rata capital return + net realized gain distribution upon exit/buyout settlement. Platform profit-share fee (${Number(c.profitShareFeePct ?? 5)}%) applies strictly to net realized profit above original invested principal.`;
-        return {
-            defaultFounders,
-            defaultPreviousFundingHistory,
-            defaultYearlyTimeline,
-            defaultSupportingDocuments,
-            defaultOfficialLinks,
-            defaultVideos,
-            defaultUseOfFunds,
-            defaultVerificationClassification,
-            defaultExitConditions,
-            defaultDistributionStructure,
-        };
+                notes: 'Provided directly by the startup for investor background context.',
+            };
+        }
+        return matrix;
     }
     /**
-     * Helper to parse JSON fields safely and provide a complete 360-degree investment profile
+     * Helper to parse JSON fields safely and return ONLY information genuinely provided by the founder/admin.
      */
     formatCampaign(c) {
         const target = new decimal_js_1.default(c.fundingTarget?.toString() || '1');
         const raised = new decimal_js_1.default(c.verifiedFundsRaised?.toString() || '0');
         const remainingDec = decimal_js_1.default.max(new decimal_js_1.default(0), target.minus(raised));
         const progressPct = Math.min(100, Math.round(raised.dividedBy(target).times(100).toNumber()));
-        const fallbacks = this.getDefaultProfileFallbacks(c);
         const rawDocs = this.safeParseJson(c.supportingDocuments, []);
-        const supportingDocuments = Array.isArray(rawDocs) && rawDocs.length > 0
-            ? rawDocs.map((d, idx) => ({
-                title: d.title || d.name || `Supporting Document #${idx + 1}`,
-                category: d.category || d.type || 'FINANCIAL_STATEMENT',
-                year: d.year || '2026',
-                url: d.url || '#',
-                uploadedAt: d.uploadedAt || '2026-03-01',
+        const supportingDocuments = Array.isArray(rawDocs)
+            ? rawDocs
+                .filter((d) => d && typeof d === 'object' && this.isRealProvidedUrl(d.url))
+                .map((d, idx) => ({
+                title: String(d.title || d.name || `Supporting Document #${idx + 1}`).trim(),
+                category: d.category || d.type || 'DOCUMENT',
+                year: d.year || undefined,
+                url: String(d.url).trim(),
+                uploadedAt: d.uploadedAt || undefined,
                 verificationBadge: d.verificationBadge || 'STARTUP_PROVIDED',
-                summary: d.summary || 'Supporting due-diligence document provided in the startup data room.',
+                summary: d.summary ? String(d.summary).trim() : undefined,
             }))
-            : fallbacks.defaultSupportingDocuments;
+            : [];
         const rawLinks = this.safeParseJson(c.officialLinks, null);
-        const officialLinks = rawLinks && typeof rawLinks === 'object' && Object.keys(rawLinks).length > 0
-            ? { ...fallbacks.defaultOfficialLinks, ...rawLinks }
-            : fallbacks.defaultOfficialLinks;
-        const contact = this.safeParseJson(c.contactInfo, {});
+        const officialLinks = this.sanitizeOfficialLinks(rawLinks);
+        const contact = this.sanitizeContactInfo(this.safeParseJson(c.contactInfo, {}));
         const rawFounders = this.safeParseJson(c.founders, []);
-        const founders = Array.isArray(rawFounders) && rawFounders.length > 0 ? rawFounders : fallbacks.defaultFounders;
+        const founders = Array.isArray(rawFounders)
+            ? rawFounders
+                .filter((f) => f && typeof f === 'object' && typeof f.name === 'string' && f.name.trim())
+                .map((f) => ({
+                ...f,
+                name: f.name.trim(),
+                role: typeof f.role === 'string' ? f.role.trim() : '',
+                bio: typeof f.bio === 'string' ? f.bio.trim() : '',
+                linkedinUrl: this.isRealProvidedUrl(f.linkedinUrl) ? f.linkedinUrl.trim() : undefined,
+            }))
+            : [];
         const rawPrevFunding = this.safeParseJson(c.previousFundingHistory, []);
-        const previousFundingHistory = Array.isArray(rawPrevFunding) && rawPrevFunding.length > 0
-            ? rawPrevFunding
-            : fallbacks.defaultPreviousFundingHistory;
+        const previousFundingHistory = Array.isArray(rawPrevFunding)
+            ? rawPrevFunding.filter((r) => r && typeof r === 'object' && (r.roundName || r.fundingYear || r.amountRaisedUsd))
+            : [];
         const rawTimeline = this.safeParseJson(c.yearlyTimeline, []);
-        const yearlyTimeline = Array.isArray(rawTimeline) && rawTimeline.length > 0
-            ? rawTimeline
-            : fallbacks.defaultYearlyTimeline;
+        const yearlyTimeline = Array.isArray(rawTimeline)
+            ? rawTimeline.filter((y) => y && typeof y === 'object' && (y.year || y.headline))
+            : [];
         const rawVideos = this.safeParseJson(c.videos, []);
-        const videos = Array.isArray(rawVideos) && rawVideos.length > 0 ? rawVideos : fallbacks.defaultVideos;
+        const videos = Array.isArray(rawVideos)
+            ? rawVideos
+                .filter((v) => v && typeof v === 'object' && this.isRealProvidedUrl(v.youtubeUrl))
+                .map((v) => ({
+                title: String(v.title || 'Founder Video').trim(),
+                category: v.category || 'FOUNDER_MESSAGE',
+                youtubeUrl: String(v.youtubeUrl).trim(),
+                description: v.description ? String(v.description).trim() : '',
+                verificationBadge: v.verificationBadge || 'STARTUP_PROVIDED',
+            }))
+            : [];
         const rawUseOfFunds = this.safeParseJson(c.useOfFunds, null);
-        const useOfFunds = rawUseOfFunds && typeof rawUseOfFunds === 'object' && Object.keys(rawUseOfFunds).length > 0
+        const useOfFunds = rawUseOfFunds && typeof rawUseOfFunds === 'object' && !Array.isArray(rawUseOfFunds) && Object.keys(rawUseOfFunds).length > 0
             ? rawUseOfFunds
-            : fallbacks.defaultUseOfFunds;
+            : null;
+        const cleanPitchDeckUrl = this.isRealProvidedUrl(c.pitchDeckUrl) ? String(c.pitchDeckUrl).trim() : null;
+        const hasAnyLinks = Object.keys(officialLinks).length > 0 || Boolean(cleanPitchDeckUrl);
         const rawVerif = this.safeParseJson(c.verificationClassification, null);
         const verificationClassification = rawVerif && typeof rawVerif === 'object' && Object.keys(rawVerif).length > 0
             ? rawVerif
-            : fallbacks.defaultVerificationClassification;
+            : this.buildHonestVerificationClassification(c, {
+                hasDocs: supportingDocuments.length > 0,
+                hasLinksOrVideos: hasAnyLinks || videos.length > 0,
+            });
         const lockInMonths = Math.max(0, Number(c.lockInMonths ?? 12));
         const commitmentPeriodMonths = Math.max(lockInMonths, Number(c.commitmentPeriodMonths ?? (lockInMonths || 12)));
         const earlyExitPermitted = Boolean(Number(c.earlyExitPermitted ?? 0) === 1 || c.earlyExitPermitted === true);
         const rawEarlyExitFee = Number(c.earlyExitFeePct ?? 5.0);
         const earlyExitFeePct = rawEarlyExitFee === 15.0 ? 5.0 : rawEarlyExitFee;
-        const earlyExitConditions = c.earlyExitConditions ||
-            (earlyExitPermitted
+        const earlyExitConditions = c.earlyExitConditions && String(c.earlyExitConditions).trim()
+            ? String(c.earlyExitConditions).trim()
+            : earlyExitPermitted
                 ? `Permitted subject to a ${earlyExitFeePct.toFixed(2)}% early-exit liquidity adjustment fee deducted automatically from principal prior to maturity.`
-                : `Strict Lock-In: Early withdrawal is not permitted prior to the completion of the ${lockInMonths}-month lock-in period.`);
-        const exitConditions = c.exitConditions || fallbacks.defaultExitConditions;
-        const distributionStructure = c.distributionStructure || fallbacks.defaultDistributionStructure;
+                : `Strict Lock-In: Early withdrawal is not permitted prior to the completion of the ${lockInMonths}-month lock-in period.`;
+        const instrument = String(c.instrument || 'EQUITY').toUpperCase();
+        const exitConditions = c.exitConditions && String(c.exitConditions).trim()
+            ? String(c.exitConditions).trim()
+            : instrument === 'REVENUE_SHARE'
+                ? `Principal plus accrued revenue-share distributions settle at the conclusion of the ${lockInMonths}-month lock-in period or upon full contractual payout cap achievement.`
+                : `Exit liquidity occurs upon a qualified liquidity event (Series B/C institutional buyout, strategic M&A acquisition, secondary nominee window, or scheduled ${lockInMonths}-month maturity redemption review).`;
+        const distributionStructure = c.distributionStructure && String(c.distributionStructure).trim()
+            ? String(c.distributionStructure).trim()
+            : instrument === 'REVENUE_SHARE'
+                ? 'Periodic pro-rata revenue-share distributions credited directly to investor USD wallets, subject to the platform profit-share fee solely on net realized profit above principal.'
+                : `Pro-rata capital return + net realized gain distribution upon exit/buyout settlement. Platform profit-share fee (${Number(c.profitShareFeePct ?? 5)}%) applies strictly to net realized profit above original invested principal.`;
         const termsVersion = String(c.termsVersion || 'AVR-VENTURE-TERMS-v2026.4');
         const { providerName: _pn, providerInvestedAmount: _pia, providerTransferredAt: _pta, providerExpectedReturnAmount: _pera, providerExpectedReturnDate: _perd, providerActualReceivedAmount: _para, providerReceivedAt: _pra, providerNotes: _pnotes, ...publicFields } = c;
         const visibility = String(c.visibility || 'CLIENT_DEALFLOW').toUpperCase() === 'MATCHED_ONLY'
@@ -846,8 +754,12 @@ class InvestmentsService {
         const effectivePublicDeadline = parsedDeadline && !isNaN(parsedDeadline.getTime()) && parsedDeadline.getUTCFullYear() < 2090
             ? c.deadline
             : null;
+        const cleanRegistrationDetails = c.registrationDetails && String(c.registrationDetails).trim()
+            ? String(c.registrationDetails).trim()
+            : null;
         return {
             ...publicFields,
+            pitchDeckUrl: cleanPitchDeckUrl,
             deadline: effectivePublicDeadline,
             categories,
             changeRequestNotes: c.changeRequestNotes || null,
@@ -872,15 +784,16 @@ class InvestmentsService {
             performancePct: Number(c.performancePct ?? 0),
             startDate: c.startDate || null,
             maturityDate: c.maturityDate || null,
-            termsAndNotes: c.termsAndNotes ||
-                `This ${c.instrument || 'EQUITY'} investment carries a ${lockInMonths}-month lock-in period. Capital is at risk and returns are not guaranteed.`,
+            termsAndNotes: c.termsAndNotes && String(c.termsAndNotes).trim()
+                ? String(c.termsAndNotes).trim()
+                : null,
             supportingDocuments,
-            registrationDetails: c.registrationDetails ||
-                `Registered corporate entity in ${c.city || ''}, ${c.country || 'Global'} • Due Diligence Status: ${c.dueDiligenceStatus || 'UNDER_REVIEW'}`,
+            registrationDetails: cleanRegistrationDetails,
             officialLinks,
-            contactInfo: contact && typeof contact === 'object' ? contact : {},
-            riskFactors: c.riskFactors ||
-                'Startup and early-stage venture investments carry a high degree of risk, including illiquidity, dilution, and potential loss of 100% of invested capital. Returns are not guaranteed. Investors should conduct independent due diligence and invest only capital they can afford to lose.',
+            contactInfo: contact,
+            riskFactors: c.riskFactors && String(c.riskFactors).trim()
+                ? String(c.riskFactors).trim()
+                : null,
             progressPct,
             useOfFunds,
             milestones: this.safeParseJson(c.milestones, []),

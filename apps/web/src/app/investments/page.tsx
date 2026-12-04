@@ -275,6 +275,18 @@ const getProvenanceMeta = (code?: string) => {
   }
 };
 
+const isRealProvidedUrl = (raw?: string | null): boolean => {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '#') return false;
+  return !(
+    /youtube\.com\/watch\?v=(dQw4w9WgXcQ|M7lc1UVf-VE|ysz5S6PUM-U)/i.test(trimmed) ||
+    /youtu\.be\/(dQw4w9WgXcQ|M7lc1UVf-VE|ysz5S6PUM-U)/i.test(trimmed) ||
+    /\.example\.com(\/|$)/i.test(trimmed) ||
+    /registry\.gov\.example/i.test(trimmed)
+  );
+};
+
 const getYouTubeEmbedUrl = (rawUrl?: string): string | null => {
   if (!rawUrl) return null;
   const trimmed = rawUrl.trim();
@@ -1247,13 +1259,24 @@ export default function InvestmentsMarketplacePage() {
                 {Array.isArray(c.founders) && c.founders.length > 0 && (
                   <div className="text-slate-600 dark:text-slate-300 line-clamp-1">
                     <strong className="text-slate-900 dark:text-white">Founders:</strong>{' '}
-                    {c.founders.map((f) => `${f.name} (${f.role.split('&')[0].trim()})`).join(' • ')}
+                    {c.founders.map((f) => `${f.name}${f.role ? ` (${f.role.split('&')[0].trim()})` : ''}`).join(' • ')}
                   </div>
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800 text-[10px]">
                   <span className="text-amber-700 dark:text-amber-300 font-semibold">
-                    {Array.isArray(c.previousFundingHistory) ? `${c.previousFundingHistory.length} Prior Round(s)` : 'Verified Cap Table'} •{' '}
-                    {Array.isArray(c.supportingDocuments) ? `${c.supportingDocuments.length} Data Room Docs` : 'Data Room Ready'}
+                    {[
+                      Array.isArray(c.previousFundingHistory) && c.previousFundingHistory.length > 0
+                        ? `${c.previousFundingHistory.length} Prior Round${c.previousFundingHistory.length > 1 ? 's' : ''}`
+                        : null,
+                      Array.isArray(c.supportingDocuments) && c.supportingDocuments.length > 0
+                        ? `${c.supportingDocuments.length} Document${c.supportingDocuments.length > 1 ? 's' : ''}`
+                        : null,
+                      Array.isArray(c.videos) && c.videos.length > 0
+                        ? `${c.videos.length} Video${c.videos.length > 1 ? 's' : ''}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ') || 'Founder Profile'}
                   </span>
                   <span className="text-rose-600 dark:text-rose-400 font-bold">
                     Capital at Risk • Returns Not Guaranteed
@@ -1274,7 +1297,7 @@ export default function InvestmentsMarketplacePage() {
                   }}
                   className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
                 >
-                  Open Complete 360° Investment Dossier (Funding History, Yearly Timeline, Docs &amp; Videos) →
+                  View Full Startup Details →
                 </button>
               </div>
             </div>
@@ -1716,28 +1739,28 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
-              {/* 4. Previous Fundraising History & Current Funding Target Breakdown */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
-                    <Coins className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Previous Fundraising History &amp; Capitalization Track Record</span>
-                  </h4>
-                  <span className="text-[10px] font-mono text-slate-500">
-                    Current Target: ${Number(selectedCampaign.fundingTarget || 0).toLocaleString()} • Remaining: $
-                    {Math.max(
-                      0,
-                      Number(
-                        selectedCampaign.remainingRequirement ??
-                          Number(selectedCampaign.fundingTarget || 0) -
-                            Number(selectedCampaign.verifiedFundsRaised || 0)
-                      )
-                    ).toLocaleString()}
-                  </span>
-                </div>
+              {/* 4. Previous Fundraising History & Current Funding Target Breakdown (only when founder provided) */}
+              {Array.isArray(selectedCampaign.previousFundingHistory) &&
+                selectedCampaign.previousFundingHistory.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
+                      <Coins className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Previous Fundraising History &amp; Capitalization Track Record</span>
+                    </h4>
+                    <span className="text-[10px] font-mono text-slate-500">
+                      Current Target: ${Number(selectedCampaign.fundingTarget || 0).toLocaleString()} • Remaining: $
+                      {Math.max(
+                        0,
+                        Number(
+                          selectedCampaign.remainingRequirement ??
+                            Number(selectedCampaign.fundingTarget || 0) -
+                              Number(selectedCampaign.verifiedFundsRaised || 0)
+                        )
+                      ).toLocaleString()}
+                    </span>
+                  </div>
 
-                {Array.isArray(selectedCampaign.previousFundingHistory) &&
-                selectedCampaign.previousFundingHistory.length > 0 ? (
                   <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
                     <table className="w-full text-left border-collapse text-[11px]">
                       <thead>
@@ -1787,12 +1810,8 @@ export default function InvestmentsMarketplacePage() {
                       </tbody>
                     </table>
                   </div>
-                ) : (
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-500">
-                    This is the company&apos;s inaugural institutional round on Avora Venture Desk.
-                  </div>
-                )}
-              </div>
+                </div>
+              )}
 
               {/* 5. Year-by-Year Financial & Milestone Timeline (2024 -> 2025 -> 2026) */}
               {Array.isArray(selectedCampaign.yearlyTimeline) && selectedCampaign.yearlyTimeline.length > 0 && (
@@ -1920,153 +1939,214 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               )}
 
-              {/* 7. Supporting Documents Data Room (Titled Financial Reports, Pitch Decks, Business Plans) */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="font-black text-slate-900 dark:text-white flex items-center gap-1.5 text-[11px] uppercase tracking-wider">
-                    <FileText className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Investor Data Room &amp; Supporting Documents</span>
-                  </h4>
-                  <span className="text-[10px] text-slate-400">
-                    Click any permitted document to view or download
-                  </span>
-                </div>
-                {Array.isArray(selectedCampaign.supportingDocuments) &&
-                selectedCampaign.supportingDocuments.length > 0 ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {selectedCampaign.supportingDocuments.map((doc, idx) => {
-                      const dMeta = getProvenanceMeta(doc.verificationBadge);
-                      return (
-                        <div
-                          key={idx}
-                          className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-2"
-                        >
-                          <div className="space-y-1">
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
-                                <FileText className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                                <span>{doc.title}</span>
-                              </span>
-                              {doc.year && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                                  {doc.year}
+              {/* 7. Supporting Documents Data Room (Only founder-provided documents) */}
+              {(() => {
+                const validDocs = Array.isArray(selectedCampaign.supportingDocuments)
+                  ? selectedCampaign.supportingDocuments.filter((doc) => isRealProvidedUrl(doc?.url))
+                  : [];
+                return (
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="font-black text-slate-900 dark:text-white flex items-center gap-1.5 text-[11px] uppercase tracking-wider">
+                        <FileText className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>Investor Data Room &amp; Supporting Documents</span>
+                      </h4>
+                      {validDocs.length > 0 && (
+                        <span className="text-[10px] text-slate-400">
+                          Click any document to view or download
+                        </span>
+                      )}
+                    </div>
+                    {validDocs.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {validDocs.map((doc, idx) => {
+                          const dMeta = getProvenanceMeta(doc.verificationBadge);
+                          return (
+                            <div
+                              key={idx}
+                              className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-2"
+                            >
+                              <div className="space-y-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="font-bold text-slate-900 dark:text-white text-xs flex items-center gap-1.5">
+                                    <FileText className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                    <span>{doc.title}</span>
+                                  </span>
+                                  {doc.year && (
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                      {doc.year}
+                                    </span>
+                                  )}
+                                </div>
+                                {doc.summary && (
+                                  <p className="text-[10px] text-slate-500 leading-snug">{doc.summary}</p>
+                                )}
+                              </div>
+                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${dMeta.cls}`}>
+                                  {dMeta.shortLabel}
                                 </span>
+                                <a
+                                  href={resolveMediaUrl(doc.url)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  download={doc.title}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition-colors"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  <span>View / Download</span>
+                                </a>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        No Documents
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* 8. Dedicated Videos & Embedded YouTube Previews Section (Only founder-provided videos) */}
+              {(() => {
+                const validVideos = Array.isArray(selectedCampaign.videos)
+                  ? selectedCampaign.videos.filter((vid) => isRealProvidedUrl(vid?.youtubeUrl))
+                  : [];
+                return (
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>Videos &amp; Presentations</span>
+                      </h4>
+                      {validVideos.length > 0 && (
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('STARTUP_PROVIDED').cls}`}>
+                          Startup-Provided Media
+                        </span>
+                      )}
+                    </div>
+                    {validVideos.length > 0 ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {validVideos.map((vid, idx) => {
+                          const embedUrl = getYouTubeEmbedUrl(vid.youtubeUrl);
+                          return (
+                            <div
+                              key={idx}
+                              className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <span className="font-bold text-slate-900 dark:text-white text-xs block">
+                                    {vid.title}
+                                  </span>
+                                  {vid.category && (
+                                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase">
+                                      {vid.category.replace(/_/g, ' ')}
+                                    </span>
+                                  )}
+                                </div>
+                                <a
+                                  href={vid.youtubeUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  <span>Open Video</span>
+                                </a>
+                              </div>
+                              {embedUrl && (
+                                <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-900 border border-slate-800">
+                                  <iframe
+                                    src={embedUrl}
+                                    title={vid.title}
+                                    className="w-full h-full"
+                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                    allowFullScreen
+                                  />
+                                </div>
+                              )}
+                              {vid.description && (
+                                <p className="text-[11px] text-slate-500 leading-snug">{vid.description}</p>
                               )}
                             </div>
-                            {doc.summary && (
-                              <p className="text-[10px] text-slate-500 leading-snug">{doc.summary}</p>
-                            )}
-                          </div>
-                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
-                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${dMeta.cls}`}>
-                              {dMeta.shortLabel}
-                            </span>
-                            <a
-                              href={resolveMediaUrl(doc.url)}
-                              target="_blank"
-                              rel="noreferrer"
-                              download={doc.title}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition-colors"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                              <span>View / Download</span>
-                            </a>
-                          </div>
-                        </div>
-                      );
-                    })}
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        No Video
+                      </p>
+                    )}
                   </div>
-                ) : (
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Subscription agreement &amp; nominee allocation certificate are generated automatically in your dashboard upon commitment confirmation.
-                  </p>
-                )}
-              </div>
+                );
+              })()}
 
-              {/* 8. Dedicated Videos & Embedded YouTube Previews Section */}
-              {Array.isArray(selectedCampaign.videos) && selectedCampaign.videos.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>Founder Messages, Product Demos &amp; Video Presentations</span>
-                    </h4>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('STARTUP_PROVIDED').cls}`}>
-                      Startup-Provided Media
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {selectedCampaign.videos.map((vid, idx) => {
-                      const embedUrl = getYouTubeEmbedUrl(vid.youtubeUrl);
-                      return (
-                        <div
-                          key={idx}
-                          className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <span className="font-bold text-slate-900 dark:text-white text-xs block">
-                                {vid.title}
-                              </span>
-                              {vid.category && (
-                                <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 uppercase">
-                                  {vid.category.replace(/_/g, ' ')}
-                                </span>
-                              )}
-                            </div>
-                            <a
-                              href={vid.youtubeUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
-                            >
-                              <ExternalLink className="w-3 h-3" />
-                              <span>Open YouTube</span>
-                            </a>
-                          </div>
-                          {embedUrl && (
-                            <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-slate-900 border border-slate-800">
-                              <iframe
-                                src={embedUrl}
-                                title={vid.title}
-                                className="w-full h-full"
-                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                allowFullScreen
-                              />
-                            </div>
-                          )}
-                          {vid.description && (
-                            <p className="text-[11px] text-slate-500 leading-snug">{vid.description}</p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* 9. Official External Links (Website, YouTube, LinkedIn, X/Twitter, Instagram, Facebook, App Store/Play, GitHub, Press) */}
+              {/* 9. Official External Links (ONLY founder-provided links and registration details) */}
               {(() => {
                 const links = selectedCampaign.officialLinks || {};
-                const pillLinks = [
-                  (links.website || links.websiteUrl) ? { label: 'Website', url: (links.website || links.websiteUrl)! } : null,
-                  links.youtube ? { label: 'YouTube Channel', url: links.youtube } : null,
-                  (links.linkedin || links.linkedinUrl) ? { label: 'LinkedIn', url: (links.linkedin || links.linkedinUrl)! } : null,
-                  (links.twitter || links.twitterUrl) ? { label: 'X / Twitter', url: (links.twitter || links.twitterUrl)! } : null,
-                  links.instagram ? { label: 'Instagram', url: links.instagram } : null,
-                  links.facebook ? { label: 'Facebook', url: links.facebook } : null,
-                  links.appStore ? { label: 'App Store', url: links.appStore } : null,
-                  links.googlePlay ? { label: 'Google Play', url: links.googlePlay } : null,
-                  (links.github || links.githubUrl) ? { label: 'GitHub', url: (links.github || links.githubUrl)! } : null,
-                  links.pressMedia ? { label: 'Press & Media', url: links.pressMedia } : null,
-                  (links.registryUrl || links.registryVerifyUrl)
-                    ? { label: 'Corporate Registry', url: (links.registryUrl || links.registryVerifyUrl)! }
-                    : null,
-                  (links.pitchDeck || links.pitchDeckUrl || selectedCampaign.pitchDeckUrl)
-                    ? { label: 'Investor Presentation', url: (links.pitchDeck || links.pitchDeckUrl || selectedCampaign.pitchDeckUrl)! }
-                    : null,
-                  ...(Array.isArray(links.extraLinks) ? links.extraLinks : []),
+                const websiteUrl = isRealProvidedUrl(links.website || links.websiteUrl)
+                  ? String(links.website || links.websiteUrl).trim()
+                  : null;
+                const youtubeUrl = isRealProvidedUrl(links.youtube) ? String(links.youtube).trim() : null;
+                const linkedinUrl = isRealProvidedUrl(links.linkedin || links.linkedinUrl)
+                  ? String(links.linkedin || links.linkedinUrl).trim()
+                  : null;
+                const twitterUrl = isRealProvidedUrl(links.twitter || links.twitterUrl)
+                  ? String(links.twitter || links.twitterUrl).trim()
+                  : null;
+                const instagramUrl = isRealProvidedUrl(links.instagram) ? String(links.instagram).trim() : null;
+                const facebookUrl = isRealProvidedUrl(links.facebook) ? String(links.facebook).trim() : null;
+                const appStoreUrl = isRealProvidedUrl(links.appStore) ? String(links.appStore).trim() : null;
+                const googlePlayUrl = isRealProvidedUrl(links.googlePlay) ? String(links.googlePlay).trim() : null;
+                const githubUrl = isRealProvidedUrl(links.github || links.githubUrl)
+                  ? String(links.github || links.githubUrl).trim()
+                  : null;
+                const pressMediaUrl = isRealProvidedUrl(links.pressMedia) ? String(links.pressMedia).trim() : null;
+                const registryUrl = isRealProvidedUrl(links.registryUrl || links.registryVerifyUrl)
+                  ? String(links.registryUrl || links.registryVerifyUrl).trim()
+                  : null;
+                const pitchDeckUrl = isRealProvidedUrl(
+                  links.pitchDeck || links.pitchDeckUrl || selectedCampaign.pitchDeckUrl
+                )
+                  ? String(links.pitchDeck || links.pitchDeckUrl || selectedCampaign.pitchDeckUrl).trim()
+                  : null;
+
+                const rawPillLinks = [
+                  websiteUrl ? { label: 'Website', url: websiteUrl } : null,
+                  youtubeUrl ? { label: 'YouTube Channel', url: youtubeUrl } : null,
+                  linkedinUrl ? { label: 'LinkedIn', url: linkedinUrl } : null,
+                  twitterUrl ? { label: 'X / Twitter', url: twitterUrl } : null,
+                  instagramUrl ? { label: 'Instagram', url: instagramUrl } : null,
+                  facebookUrl ? { label: 'Facebook', url: facebookUrl } : null,
+                  appStoreUrl ? { label: 'App Store', url: appStoreUrl } : null,
+                  googlePlayUrl ? { label: 'Google Play', url: googlePlayUrl } : null,
+                  githubUrl ? { label: 'GitHub', url: githubUrl } : null,
+                  pressMediaUrl ? { label: 'Press & Media', url: pressMediaUrl } : null,
+                  registryUrl ? { label: 'Corporate Registry', url: registryUrl } : null,
+                  pitchDeckUrl ? { label: 'Investor Presentation', url: pitchDeckUrl } : null,
+                  ...(Array.isArray(links.extraLinks)
+                    ? links.extraLinks
+                        .filter((x) => x && isRealProvidedUrl(x.url))
+                        .map((x) => ({ label: String(x.label || 'External Link').trim(), url: String(x.url).trim() }))
+                    : []),
                 ].filter((x): x is { label: string; url: string } => Boolean(x && x.url));
+
+                const seenUrls = new Set<string>();
+                const pillLinks = rawPillLinks.filter((item) => {
+                  const key = item.url.toLowerCase();
+                  if (seenUrls.has(key)) return false;
+                  seenUrls.add(key);
+                  return true;
+                });
+
+                const regDetails =
+                  selectedCampaign.registrationDetails && String(selectedCampaign.registrationDetails).trim()
+                    ? String(selectedCampaign.registrationDetails).trim()
+                    : null;
 
                 return (
                   <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
@@ -2075,19 +2155,21 @@ export default function InvestmentsMarketplacePage() {
                         <Globe className="w-3.5 h-3.5 text-emerald-500" />
                         <span>Official Public Profiles, External Links &amp; Corporate Registration</span>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('PUBLICLY_AVAILABLE').cls}`}>
-                        Publicly Available Information
-                      </span>
+                      {(pillLinks.length > 0 || regDetails) && (
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('PUBLICLY_AVAILABLE').cls}`}>
+                          Founder-Provided Information
+                        </span>
+                      )}
                     </div>
-                    {selectedCampaign.registrationDetails && (
+                    {regDetails && (
                       <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300 whitespace-pre-line">
                         <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">
                           Registration &amp; Legal Entity
                         </strong>
-                        {selectedCampaign.registrationDetails}
+                        {regDetails}
                       </div>
                     )}
-                    {pillLinks.length > 0 && (
+                    {pillLinks.length > 0 ? (
                       <div className="flex flex-wrap gap-2">
                         {pillLinks.map((lnk, i) => (
                           <a
@@ -2102,7 +2184,11 @@ export default function InvestmentsMarketplacePage() {
                           </a>
                         ))}
                       </div>
-                    )}
+                    ) : !regDetails ? (
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        No Links Provided
+                      </p>
+                    ) : null}
                   </div>
                 );
               })()}
@@ -2171,33 +2257,46 @@ export default function InvestmentsMarketplacePage() {
                 </ul>
               </div>
               {/* 12. Direct Investor Contact / Reach Out Desk */}
-              <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
-                    <MessageSquare className="w-4 h-4 text-indigo-500 shrink-0" />
-                    <span>
-                      Questions About {selectedCampaign.companyName}? Reach Out to{' '}
-                      {selectedCampaign.contactInfo?.contactName || 'Investor Relations'}
-                    </span>
+              {(() => {
+                const cInfo = selectedCampaign.contactInfo || {};
+                const contactDetailsLine = [
+                  cInfo.contactEmail,
+                  cInfo.contactPhone,
+                  cInfo.contactNote,
+                ]
+                  .filter((v) => typeof v === 'string' && v.trim())
+                  .join(' • ');
+                return (
+                  <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                        <MessageSquare className="w-4 h-4 text-indigo-500 shrink-0" />
+                        <span>
+                          {cInfo.contactName
+                            ? `Questions About ${selectedCampaign.companyName}? Reach Out to ${cInfo.contactName}`
+                            : `Questions About ${selectedCampaign.companyName}?`}
+                        </span>
+                      </div>
+                      {contactDetailsLine && (
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                          {contactDetailsLine}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailsModalOpen(false);
+                        openContactModal(selectedCampaign);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>Contact / Send Inquiry</span>
+                    </button>
                   </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                    {selectedCampaign.contactInfo?.contactEmail || 'avorabank@gmail.com'}
-                    {selectedCampaign.contactInfo?.contactPhone ? ` • ${selectedCampaign.contactInfo.contactPhone}` : ''}
-                    {selectedCampaign.contactInfo?.contactNote ? ` — ${selectedCampaign.contactInfo.contactNote}` : ''}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDetailsModalOpen(false);
-                    openContactModal(selectedCampaign);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  <span>Contact / Send Inquiry</span>
-                </button>
-              </div>
+                );
+              })()}
             </div>
 
             {/* Sticky Footer */}
@@ -3165,14 +3264,13 @@ export default function InvestmentsMarketplacePage() {
       {/* ========================================================================= */}
       {contactModalOpen && selectedCampaign && (() => {
         const contact = selectedCampaign.contactInfo || {};
-        const contactEmail = contact.contactEmail?.trim() || 'avorabank@gmail.com';
-        const contactName = contact.contactName?.trim() || `${selectedCampaign.companyName} Investor Relations`;
-        const contactRole = contact.contactRole?.trim() || 'Institutional Deal Desk';
-        const contactPhone = contact.contactPhone?.trim();
-        const contactWhatsApp = contact.contactWhatsApp?.trim();
-        const contactNote =
-          contact.contactNote?.trim() ||
-          'Reach out for pitch deck walkthroughs, due diligence documents, accreditation support, or allocation inquiries.';
+        const contactEmail = contact.contactEmail?.trim() || '';
+        const contactName = contact.contactName?.trim() || '';
+        const contactRole = contact.contactRole?.trim() || '';
+        const contactPhone = contact.contactPhone?.trim() || '';
+        const contactWhatsApp = contact.contactWhatsApp?.trim() || '';
+        const contactNote = contact.contactNote?.trim() || '';
+        const hasAnyDirectChannel = Boolean(contactEmail || contactPhone || contactWhatsApp || contactNote);
 
         return (
           <div
@@ -3192,9 +3290,11 @@ export default function InvestmentsMarketplacePage() {
                     <h3 className="text-lg font-black text-slate-900 dark:text-white">
                       Contact {selectedCampaign.companyName}
                     </h3>
-                    <p className="text-xs text-slate-500">
-                      {contactName} • {contactRole}
-                    </p>
+                    {(contactName || contactRole) && (
+                      <p className="text-xs text-slate-500">
+                        {[contactName, contactRole].filter(Boolean).join(' • ')}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <button
@@ -3206,54 +3306,62 @@ export default function InvestmentsMarketplacePage() {
                 </button>
               </div>
 
-              {/* Direct Channels */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
-                <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">{contactNote}</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <a
-                    href={`mailto:${contactEmail}?subject=${encodeURIComponent(`Investment Inquiry: ${selectedCampaign.companyName}`)}`}
-                    className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 flex items-center gap-2.5 transition-colors"
-                  >
-                    <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
-                    <div className="min-w-0">
-                      <span className="text-[10px] text-slate-400 block uppercase font-bold">Direct Email</span>
-                      <span className="font-bold text-slate-900 dark:text-white truncate block">{contactEmail}</span>
-                    </div>
-                  </a>
-
-                  {contactPhone && (
-                    <a
-                      href={`tel:${contactPhone.replace(/\s+/g, '')}`}
-                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 flex items-center gap-2.5 transition-colors"
-                    >
-                      <Phone className="w-4 h-4 text-emerald-500 shrink-0" />
-                      <div className="min-w-0">
-                        <span className="text-[10px] text-slate-400 block uppercase font-bold">Phone / Hotline</span>
-                        <span className="font-mono font-bold text-slate-900 dark:text-white truncate block">{contactPhone}</span>
-                      </div>
-                    </a>
+              {/* Direct Channels (only shown if founder provided contact details) */}
+              {hasAnyDirectChannel && (
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
+                  {contactNote && (
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">{contactNote}</p>
                   )}
+                  {(contactEmail || contactPhone || contactWhatsApp) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {contactEmail && (
+                        <a
+                          href={`mailto:${contactEmail}?subject=${encodeURIComponent(`Investment Inquiry: ${selectedCampaign.companyName}`)}`}
+                          className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 flex items-center gap-2.5 transition-colors"
+                        >
+                          <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="text-[10px] text-slate-400 block uppercase font-bold">Direct Email</span>
+                            <span className="font-bold text-slate-900 dark:text-white truncate block">{contactEmail}</span>
+                          </div>
+                        </a>
+                      )}
 
-                  {contactWhatsApp && (
-                    <a
-                      href={
-                        contactWhatsApp.startsWith('http')
-                          ? contactWhatsApp
-                          : `https://wa.me/${contactWhatsApp.replace(/[^0-9]/g, '')}`
-                      }
-                      target="_blank"
-                      rel="noreferrer"
-                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 flex items-center gap-2.5 transition-colors sm:col-span-2"
-                    >
-                      <ExternalLink className="w-4 h-4 text-emerald-500 shrink-0" />
-                      <div className="min-w-0">
-                        <span className="text-[10px] text-slate-400 block uppercase font-bold">WhatsApp / Messaging</span>
-                        <span className="font-bold text-slate-900 dark:text-white truncate block">{contactWhatsApp}</span>
-                      </div>
-                    </a>
+                      {contactPhone && (
+                        <a
+                          href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                          className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 flex items-center gap-2.5 transition-colors"
+                        >
+                          <Phone className="w-4 h-4 text-emerald-500 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="text-[10px] text-slate-400 block uppercase font-bold">Phone / Hotline</span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white truncate block">{contactPhone}</span>
+                          </div>
+                        </a>
+                      )}
+
+                      {contactWhatsApp && (
+                        <a
+                          href={
+                            contactWhatsApp.startsWith('http')
+                              ? contactWhatsApp
+                              : `https://wa.me/${contactWhatsApp.replace(/[^0-9]/g, '')}`
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 flex items-center gap-2.5 transition-colors sm:col-span-2"
+                        >
+                          <ExternalLink className="w-4 h-4 text-emerald-500 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="text-[10px] text-slate-400 block uppercase font-bold">WhatsApp / Messaging</span>
+                            <span className="font-bold text-slate-900 dark:text-white truncate block">{contactWhatsApp}</span>
+                          </div>
+                        </a>
+                      )}
+                    </div>
                   )}
                 </div>
-              </div>
+              )}
 
               {/* Direct Portal Inquiry Form */}
               <form onSubmit={handleSubmitContactInquiry} className="space-y-3 text-xs">

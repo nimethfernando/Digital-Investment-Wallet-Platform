@@ -436,12 +436,12 @@ export default function AdminStartupsTab({
     const rawLinks =
       listing.officialLinks && typeof listing.officialLinks === 'object' ? listing.officialLinks : {};
     setEditLinks({
-      websiteUrl: rawLinks.websiteUrl || '',
-      linkedinUrl: rawLinks.linkedinUrl || '',
-      twitterUrl: rawLinks.twitterUrl || '',
-      githubUrl: rawLinks.githubUrl || '',
-      registryVerifyUrl: rawLinks.registryVerifyUrl || '',
-      pitchDeckUrl: rawLinks.pitchDeckUrl || listing.pitchDeckUrl || '',
+      websiteUrl: rawLinks.websiteUrl || rawLinks.website || '',
+      linkedinUrl: rawLinks.linkedinUrl || rawLinks.linkedin || '',
+      twitterUrl: rawLinks.twitterUrl || rawLinks.twitter || '',
+      githubUrl: rawLinks.githubUrl || rawLinks.github || '',
+      registryVerifyUrl: rawLinks.registryVerifyUrl || rawLinks.registryUrl || '',
+      pitchDeckUrl: rawLinks.pitchDeckUrl || rawLinks.pitchDeck || listing.pitchDeckUrl || '',
       extraLinks: Array.isArray(rawLinks.extraLinks) ? rawLinks.extraLinks : [],
     });
     setEditExtraLabel('');

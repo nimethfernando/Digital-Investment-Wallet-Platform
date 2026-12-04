@@ -9,6 +9,7 @@ class InvestmentsController {
      */
     async listCampaigns(req, res, next) {
         try {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
             const { industry, category, categories, countryCode, stage, instrument, fundingType, search, sortBy, page, limit, includeClosedHistory, } = req.query;
             const viewerUserId = req.user?.id || req.user?.userId;
             const [result, filterOptions] = await Promise.all([
