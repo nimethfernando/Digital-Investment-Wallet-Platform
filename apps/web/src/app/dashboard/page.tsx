@@ -389,6 +389,10 @@ function DashboardContent() {
   const viewedUser: any = isInspectMode && inspectedUser ? inspectedUser : user;
 
   const [activeTab, setActiveTab] = useState<'overview' | 'notifications' | 'packages' | 'card' | 'transactions' | 'withdrawals' | 'p2p' | 'transfers' | 'support' | 'security' | 'swap' | 'bank_details' | 'earnings'>('overview');
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const hasHydratedDashboardTabRef = useRef(false);
+  const suppressDashboardTabHistoryRef = useRef(false);
   useScrollToTopOnChange(activeTab);
   const [earningsSubTab, setEarningsSubTab] = useState<'ALL' | 'FD' | 'P2P_OTC' | 'VENTURE'>('ALL');
   const [virtualCardsEnabled, setVirtualCardsEnabled] = useState(false);
@@ -627,7 +631,7 @@ function DashboardContent() {
 
   const userAccountNumber = viewedUser?.accountNumber || generateLocalAccountNumber(viewedUser?.id);
 
-  // Handle query params on initial load
+  // Handle query params on initial load and browser Back/Forward navigation
   useEffect(() => {
     const tab = searchParams.get('tab');
     const depositParam = searchParams.get('deposit');
@@ -638,46 +642,87 @@ function DashboardContent() {
       setDepositModalOpen(true);
     }
 
+    const applyTabFromUrl = (
+      next: 'overview' | 'notifications' | 'packages' | 'card' | 'transactions' | 'withdrawals' | 'p2p' | 'transfers' | 'support' | 'security' | 'swap' | 'bank_details' | 'earnings'
+    ) => {
+      if (next !== activeTabRef.current) {
+        suppressDashboardTabHistoryRef.current = true;
+        setActiveTab(next);
+      }
+    };
+
     if (payTo) {
-      setActiveTab('transfers');
+      applyTabFromUrl('transfers');
       setQrInitialRecipient(payTo);
       setQrInitialAmount(payAmount);
       setQrModalTab('SEND');
       setQrModalOpen(true);
     } else if (tab === 'notifications' || tab === 'alerts') {
-      setActiveTab('notifications');
+      applyTabFromUrl('notifications');
     } else if (tab === 'overview') {
-      setActiveTab('overview');
-    } else if (tab === 'transfers' || tab === 'transfer' || tab === 'qr' || tab === 'p2p') {
-      setActiveTab('transfers');
+      applyTabFromUrl('overview');
+    } else if (tab === 'qr') {
+      applyTabFromUrl('transfers');
       setQrModalTab('RECEIVE');
       setQrModalOpen(true);
+    } else if (tab === 'transfers' || tab === 'transfer' || tab === 'p2p') {
+      applyTabFromUrl('transfers');
     } else if (tab === 'packages' || tab === 'investments' || tab === 'portfolio') {
-      setActiveTab('packages');
+      applyTabFromUrl('packages');
     } else if (tab === 'earnings' || tab === 'gains' || tab === 'yields' || tab === 'commissions') {
-      setActiveTab('earnings');
+      applyTabFromUrl('earnings');
     } else if (tab === 'withdraw') {
       setWithdrawModalOpen(true);
     } else if (tab === 'withdrawals') {
-      setActiveTab('withdrawals');
+      applyTabFromUrl('withdrawals');
     } else if (tab === 'transactions' || tab === 'ledger') {
-      setActiveTab('transactions');
+      applyTabFromUrl('transactions');
     } else if (tab === 'card') {
       if (virtualCardsEnabled) {
-        setActiveTab('card');
+        applyTabFromUrl('card');
       } else {
-        setActiveTab('overview');
+        applyTabFromUrl('overview');
       }
     } else if (tab === 'support' || tab === 'inquiry' || tab === 'inquiries' || tab === 'chat') {
-      setActiveTab('support');
+      applyTabFromUrl('support');
     } else if (tab === 'security') {
-      setActiveTab('security');
+      applyTabFromUrl('security');
     } else if (tab === 'redotpay' || tab === 'swap' || tab === 'fx') {
-      setActiveTab('swap');
+      applyTabFromUrl('swap');
     } else if (tab === 'bank' || tab === 'bank_details' || tab === 'bank-details' || tab === 'accounts' || tab === 'bankdetails' || tab === 'linked-accounts') {
-      setActiveTab('bank_details');
+      applyTabFromUrl('bank_details');
+    } else if (!tab) {
+      applyTabFromUrl('overview');
     }
-  }, [searchParams]);
+    hasHydratedDashboardTabRef.current = true;
+  }, [searchParams, virtualCardsEnabled]);
+
+  // Keep Dashboard URL (?tab=...) & browser history synchronized with activeTab so Refresh stays
+  // on the current tab and browser Back/Forward returns smoothly to previously viewed tabs.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !hasHydratedDashboardTabRef.current) return;
+    if (suppressDashboardTabHistoryRef.current) {
+      suppressDashboardTabHistoryRef.current = false;
+      return;
+    }
+    try {
+      const url = new URL(window.location.href);
+      const currentUrlTab = url.searchParams.get('tab') || 'overview';
+      if (currentUrlTab !== activeTab) {
+        const nextParams = new URLSearchParams();
+        const inspectParam = url.searchParams.get('inspectUser');
+        if (inspectParam) nextParams.set('inspectUser', inspectParam);
+        if (activeTab !== 'overview') {
+          nextParams.set('tab', activeTab);
+        }
+        const nextSearch = nextParams.toString();
+        const nextUrl = `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+        window.history.pushState(null, '', nextUrl);
+      }
+    } catch {
+      // Ignore history errors in restricted browser contexts
+    }
+  }, [activeTab]);
 
   // Auth gate
   useEffect(() => {
@@ -1001,6 +1046,17 @@ function DashboardContent() {
   const navigateFromNotification = (actionUrl?: string) => {
     if (!actionUrl) {
       setActiveTab('notifications');
+      return;
+    }
+    if (/^\/(admin|administrator)(\b|\/|\?|$)/i.test(actionUrl)) {
+      const qsIdx = actionUrl.indexOf('?');
+      const qs = qsIdx >= 0 ? actionUrl.slice(qsIdx) : '';
+      const isAdminOrStaff = Boolean(user && (user.role === 'ADMIN' || user.role === 'STAFF'));
+      if (isAdminOrStaff) {
+        router.push(`${ADMIN_PORTAL_PATH}${qs}`);
+      } else {
+        setActiveTab('notifications');
+      }
       return;
     }
     if (!actionUrl.startsWith('/dashboard')) {

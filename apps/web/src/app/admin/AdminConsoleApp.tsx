@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '../../context/AuthContext';
@@ -111,6 +111,10 @@ export default function AdminPortalPage() {
   const [activeTab, setActiveTab] = useState<
     'overview' | 'live' | 'alerts' | 'users' | 'liquidity' | 'features' | 'packages' | 'remittance' | 'investments' | 'token' | 'newsletter' | 'p2p' | 'otc' | 'deposits' | 'withdrawals' | 'kyc' | 'treasury' | 'addresses' | 'config' | 'system' | 'audit' | 'disputes' | 'content'
   >('overview');
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const hasHydratedAdminTabRef = useRef(false);
+  const suppressAdminTabHistoryRef = useRef(false);
   useScrollToTopOnChange(activeTab);
   const [liquidityRiskData, setLiquidityRiskData] = useState<any | null>(null);
   const [liquidityLoading, setLiquidityLoading] = useState(false);
@@ -649,23 +653,32 @@ export default function AdminPortalPage() {
 
   // Auth Guard
   useEffect(() => {
-    if (!isLoading && (!token || !isAdmin)) {
+    const hasConsoleAccess = Boolean(user && (user.role === 'ADMIN' || user.role === 'STAFF'));
+    if (!isLoading && (!token || !hasConsoleAccess)) {
       router.replace('/login');
     }
-  }, [isLoading, token, isAdmin, router]);
+  }, [isLoading, token, user, router]);
 
-  // Honor ?tab= / ?ref= deep-links on initial load AND when clicking any item in the top-right Live Notifications bell
+  // Honor ?tab= / ?ref= deep-links on initial load, browser Back/Forward (popstate), and Live Notification clicks
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const validTabs = ['overview', 'live', 'alerts', 'users', 'liquidity', 'features', 'packages', 'remittance', 'investments', 'token', 'newsletter', 'p2p', 'otc', 'deposits', 'withdrawals', 'kyc', 'treasury', 'addresses', 'config', 'system', 'audit', 'disputes', 'content'];
+    const validTabs = new Set([
+      'overview', 'live', 'alerts', 'users', 'liquidity', 'features', 'packages',
+      'remittance', 'investments', 'token', 'newsletter', 'p2p', 'otc', 'deposits',
+      'withdrawals', 'kyc', 'treasury', 'addresses', 'config', 'system', 'audit',
+      'disputes', 'content',
+    ]);
 
-    const applyUrlParams = (rawSearch: string) => {
+    const applyUrlParams = (rawSearch: string, defaultToOverview = false) => {
       const qs = rawSearch.includes('?') ? rawSearch.slice(rawSearch.indexOf('?')) : rawSearch;
       const params = new URLSearchParams(qs);
       const tabParam = params.get('tab');
       const refParam = params.get('ref');
-      if (tabParam && validTabs.includes(tabParam)) {
-        setActiveTab(tabParam as any);
+      if (tabParam && validTabs.has(tabParam)) {
+        if (tabParam !== activeTabRef.current) {
+          suppressAdminTabHistoryRef.current = true;
+          setActiveTab(tabParam as any);
+        }
         if (tabParam === 'withdrawals') {
           setWithdrawalStatusFilter('PENDING');
           if (refParam) setWithdrawalSearch(refParam);
@@ -674,18 +687,57 @@ export default function AdminPortalPage() {
         } else if (tabParam === 'alerts' && refParam) {
           setPendingSearch(refParam);
         }
+      } else if (defaultToOverview && activeTabRef.current !== 'overview') {
+        suppressAdminTabHistoryRef.current = true;
+        setActiveTab('overview');
       }
     };
 
-    applyUrlParams(window.location.search);
+    applyUrlParams(window.location.search, false);
+    hasHydratedAdminTabRef.current = true;
+
+    const onPopState = () => {
+      applyUrlParams(window.location.search, true);
+      scrollPageToTop('auto');
+    };
 
     const onNotifNavigate = (ev: Event) => {
       const actionUrl = (ev as CustomEvent<{ actionUrl?: string }>)?.detail?.actionUrl || '';
-      if (actionUrl) applyUrlParams(actionUrl);
+      if (actionUrl) applyUrlParams(actionUrl, false);
     };
+
+    window.addEventListener('popstate', onPopState);
     window.addEventListener('avora-notification-navigate', onNotifNavigate);
-    return () => window.removeEventListener('avora-notification-navigate', onNotifNavigate);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('avora-notification-navigate', onNotifNavigate);
+    };
   }, []);
+
+  // Sync active Admin tab into URL (?tab=...) & browser history so Refresh stays on the exact current tab
+  // and browser Back/Forward steps cleanly through previously visited Admin tabs instead of leaving the console.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !hasHydratedAdminTabRef.current) return;
+    if (suppressAdminTabHistoryRef.current) {
+      suppressAdminTabHistoryRef.current = false;
+      return;
+    }
+    try {
+      const url = new URL(window.location.href);
+      const currentUrlTab = url.searchParams.get('tab') || 'overview';
+      if (currentUrlTab !== activeTab) {
+        const nextParams = new URLSearchParams();
+        if (activeTab !== 'overview') {
+          nextParams.set('tab', activeTab);
+        }
+        const nextSearch = nextParams.toString();
+        const nextUrl = `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}`;
+        window.history.pushState(null, '', nextUrl);
+      }
+    } catch {
+      // Ignore history errors in restricted browser contexts
+    }
+  }, [activeTab]);
 
   // Load Tab Data
   const loadData = async () => {

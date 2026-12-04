@@ -374,7 +374,14 @@ export const CustomerNotificationBell: React.FC = () => {
     }
     setPopoverOpen(false);
     setLiveToast(null);
-    const targetUrl = item.actionUrl || (isAdmin ? `${ADMIN_PORTAL_PATH}?tab=alerts` : '/dashboard?tab=notifications');
+    let rawUrl = item.actionUrl || (isAdmin ? `${ADMIN_PORTAL_PATH}?tab=alerts` : '/dashboard?tab=notifications');
+    // Rewrite any legacy stored /admin or /administrator notification URLs so they never hit 404
+    if (/^\/(admin|administrator)(\b|\/|\?|$)/i.test(rawUrl)) {
+      const qsIdx = rawUrl.indexOf('?');
+      const qs = qsIdx >= 0 ? rawUrl.slice(qsIdx) : '';
+      rawUrl = isAdmin ? `${ADMIN_PORTAL_PATH}${qs}` : '/dashboard?tab=notifications';
+    }
+    const targetUrl = rawUrl;
     window.dispatchEvent(
       new CustomEvent('avora-notification-navigate', {
         detail: { actionUrl: targetUrl },

@@ -3513,6 +3513,7 @@ export class OtcService {
     }
 
     if (isHouseDesk) {
+      const adminPortalPath = (process.env.ADMIN_PORTAL_PATH || '/ops-vault-9x4k').replace(/\/+$/, '');
       const admins = await prisma.user.findMany({ where: { role: 'ADMIN', status: 'ACTIVE' }, select: { id: true } }).catch(() => []);
       await Promise.all(
         admins.map((adm) =>
@@ -3527,7 +3528,7 @@ export class OtcService {
                 message: `${senderName}: "${cleanMsg.slice(0, 140)}"`,
                 referenceCode: inquiry!.inquiryCode,
                 status: 'OPEN',
-                actionUrl: '/admin?tab=otc',
+                actionUrl: `${adminPortalPath}?tab=otc`,
                 actionLabel: 'Reply in Admin',
               },
             })
@@ -3663,6 +3664,7 @@ export class OtcService {
       notifyTargetIds.push(inq.customerId);
     }
 
+    const adminPortalPath = (process.env.ADMIN_PORTAL_PATH || '/ops-vault-9x4k').replace(/\/+$/, '');
     await Promise.all(
       notifyTargetIds.map((uid) =>
         prisma.userNotification
@@ -3676,7 +3678,10 @@ export class OtcService {
               message: `${senderName}: "${cleanMsg.slice(0, 140)}"`,
               referenceCode: inq.inquiryCode,
               status: senderRole === 'CUSTOMER' ? 'OPEN' : 'REPLIED',
-              actionUrl: uid === inq.customerId || uid === inq.operatorId ? `/exchange?inquiryId=${inq.id}` : '/admin?tab=otc',
+              actionUrl:
+                uid === inq.customerId || uid === inq.operatorId
+                  ? `/exchange?inquiryId=${inq.id}`
+                  : `${adminPortalPath}?tab=otc`,
               actionLabel: 'Open OTC Inquiry',
             },
           })

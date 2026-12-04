@@ -81,7 +81,18 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
       : null;
 
   useEffect(() => {
-    if (isLoading || isRetiredAdminPath) return;
+    if (isLoading) return;
+
+    // 0. If an ALREADY authenticated Admin/Staff lands on a retired legacy /admin path (e.g. via browser Back,
+    // old bookmark, or legacy notification), replace it cleanly with the secure operations console so /admin is
+    // scrubbed from browser history. Unauthenticated visitors and normal users still receive a strict 404.
+    if (isRetiredAdminPath) {
+      if (isAdminOrStaff) {
+        const currentSearch = typeof window !== 'undefined' ? window.location.search : '';
+        router.replace(`${ADMIN_PORTAL_PATH}${currentSearch}`);
+      }
+      return;
+    }
 
     // 1. Authenticated user visiting Login / Register / Forgot Password -> redirect immediately
     if (user && isAuthScreen) {
@@ -117,10 +128,21 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
       const targetPath = `${pathname}${currentSearch}`;
       router.replace(`/login?redirect=${encodeURIComponent(targetPath)}`);
     }
-  }, [user, isLoading, isAuthScreen, isProtected, isSecureAdminRoute, isRetiredAdminPath, pathname, router]);
+  }, [user, isLoading, isAuthScreen, isProtected, isSecureAdminRoute, isRetiredAdminPath, isAdminOrStaff, pathname, router]);
 
-  // Let Next.js render the genuine 404 page on retired predictable routes
+  // On retired predictable routes: authenticated Admins seamlessly replace history -> secure console;
+  // everyone else receives the genuine server 404 page with zero hint of the console route.
   if (isRetiredAdminPath) {
+    if (!isLoading && isAdminOrStaff) {
+      return (
+        <div className="min-h-[75vh] flex items-center justify-center px-4">
+          <div className="flex flex-col items-center gap-3">
+            <div className="w-8 h-8 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
+            <p className="text-xs font-mono text-slate-400">Opening Operations Console...</p>
+          </div>
+        </div>
+      );
+    }
     return <>{children}</>;
   }
 
