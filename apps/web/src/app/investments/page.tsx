@@ -229,6 +229,14 @@ interface StartupItem {
     contactTelegram?: string;
     contactNote?: string;
   };
+  providerName?: string | null;
+  providerInvestedAmount?: number;
+  providerTransferredAt?: string | null;
+  providerExpectedReturnAmount?: number;
+  providerExpectedReturnDate?: string | null;
+  providerActualReceivedAmount?: number;
+  providerReceivedAt?: string | null;
+  providerNotes?: string | null;
   allocationFeePct: number;
   profitShareFeePct: number;
   useOfFunds?: Record<string, string>;
@@ -2371,6 +2379,116 @@ export default function InvestmentsMarketplacePage() {
                     </div>
                   </div>
                 )}
+
+              {/* 10.5. SPV / Crowdfunding Provider & Custody Fund Tracking (only shown when Admin provides details) */}
+              {(() => {
+                const pName = selectedCampaign.providerName?.trim() || '';
+                const pInvested = Number(selectedCampaign.providerInvestedAmount || 0);
+                const pTransferredAt = selectedCampaign.providerTransferredAt || null;
+                const pExpectedAmt = Number(selectedCampaign.providerExpectedReturnAmount || 0);
+                const pExpectedDate = selectedCampaign.providerExpectedReturnDate || null;
+                const pReceivedAmt = Number(selectedCampaign.providerActualReceivedAmount || 0);
+                const pReceivedAt = selectedCampaign.providerReceivedAt || null;
+                const pNotes = selectedCampaign.providerNotes?.trim() || '';
+                const hasProviderInfo = Boolean(
+                  pName ||
+                    pInvested > 0 ||
+                    pTransferredAt ||
+                    pExpectedAmt > 0 ||
+                    pExpectedDate ||
+                    pReceivedAmt > 0 ||
+                    pReceivedAt ||
+                    pNotes
+                );
+                if (!hasProviderInfo) return null;
+                return (
+                  <div className="p-4 rounded-2xl bg-sky-50/70 dark:bg-sky-950/25 border border-sky-500/30 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-bold text-sky-900 dark:text-sky-300 flex items-center gap-1.5 text-xs">
+                        <Building2 className="w-4 h-4 shrink-0" />
+                        <span>Crowdfunding Provider / SPV Custody &amp; Fund Tracking</span>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${getProvenanceMeta('AVORA_VERIFIED').cls}`}>
+                        SPV Custody Record
+                      </span>
+                    </div>
+
+                    {pName && (
+                      <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-sky-200/70 dark:border-sky-900/70 text-xs">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                          Crowdfunding Provider / SPV Partner
+                        </span>
+                        <span className="font-bold text-slate-900 dark:text-white">{pName}</span>
+                      </div>
+                    )}
+
+                    {(pInvested > 0 || pTransferredAt || pExpectedAmt > 0 || pExpectedDate || pReceivedAmt > 0 || pReceivedAt) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+                        {(pInvested > 0 || pTransferredAt) && (
+                          <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800">
+                            <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                              Funds Transferred to SPV / Provider
+                            </span>
+                            {pInvested > 0 && (
+                              <strong className="font-mono text-sm text-slate-900 dark:text-white block">
+                                ${pInvested.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                              </strong>
+                            )}
+                            {pTransferredAt && (
+                              <span className="text-[10px] font-mono text-slate-500 block">
+                                Transferred: {new Date(pTransferredAt).toLocaleDateString()}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {(pExpectedAmt > 0 || pExpectedDate) && (
+                          <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800">
+                            <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                              Expected Return / Target Maturity
+                            </span>
+                            {pExpectedAmt > 0 && (
+                              <strong className="font-mono text-sm text-amber-600 dark:text-amber-400 block">
+                                ${pExpectedAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                              </strong>
+                            )}
+                            {pExpectedDate && (
+                              <span className="text-[10px] font-mono text-slate-500 block">
+                                Target Date: {new Date(pExpectedDate).toLocaleDateString()}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {(pReceivedAmt > 0 || pReceivedAt) && (
+                          <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800">
+                            <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                              Actual Proceeds Received Back
+                            </span>
+                            {pReceivedAmt > 0 && (
+                              <strong className="font-mono text-sm text-emerald-600 dark:text-emerald-400 block">
+                                ${pReceivedAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                              </strong>
+                            )}
+                            {pReceivedAt && (
+                              <span className="text-[10px] font-mono text-slate-500 block">
+                                Received: {new Date(pReceivedAt).toLocaleDateString()}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {pNotes && (
+                      <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-700 dark:text-slate-300 whitespace-pre-line">
+                        <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">
+                          Settlement Reference &amp; Custody Notes
+                        </strong>
+                        {pNotes}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 11. Key Investment Risks Disclosure */}
               <div className="p-4 rounded-2xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-500/30 space-y-2">

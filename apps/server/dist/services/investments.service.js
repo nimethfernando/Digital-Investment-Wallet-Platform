@@ -742,7 +742,14 @@ class InvestmentsService {
             ? String(c.distributionStructure).trim()
             : null;
         const termsVersion = String(c.termsVersion || 'AVR-VENTURE-TERMS-v2026.4');
-        const { providerName: _pn, providerInvestedAmount: _pia, providerTransferredAt: _pta, providerExpectedReturnAmount: _pera, providerExpectedReturnDate: _perd, providerActualReceivedAmount: _para, providerReceivedAt: _pra, providerNotes: _pnotes, ...publicFields } = c;
+        const providerName = c.providerName && String(c.providerName).trim() ? String(c.providerName).trim() : null;
+        const providerInvestedAmount = Number(c.providerInvestedAmount ?? 0);
+        const providerTransferredAt = c.providerTransferredAt || null;
+        const providerExpectedReturnAmount = Number(c.providerExpectedReturnAmount ?? 0);
+        const providerExpectedReturnDate = c.providerExpectedReturnDate || null;
+        const providerActualReceivedAmount = Number(c.providerActualReceivedAmount ?? 0);
+        const providerReceivedAt = c.providerReceivedAt || null;
+        const providerNotes = c.providerNotes && String(c.providerNotes).trim() ? String(c.providerNotes).trim() : null;
         const visibility = String(c.visibility || 'CLIENT_DEALFLOW').toUpperCase() === 'MATCHED_ONLY'
             ? 'MATCHED_ONLY'
             : 'CLIENT_DEALFLOW';
@@ -755,7 +762,15 @@ class InvestmentsService {
             ? String(c.registrationDetails).trim()
             : null;
         return {
-            ...publicFields,
+            ...c,
+            providerName,
+            providerInvestedAmount: Number.isFinite(providerInvestedAmount) ? providerInvestedAmount : 0,
+            providerTransferredAt,
+            providerExpectedReturnAmount: Number.isFinite(providerExpectedReturnAmount) ? providerExpectedReturnAmount : 0,
+            providerExpectedReturnDate,
+            providerActualReceivedAmount: Number.isFinite(providerActualReceivedAmount) ? providerActualReceivedAmount : 0,
+            providerReceivedAt,
+            providerNotes,
             pitchDeckUrl: cleanPitchDeckUrl,
             deadline: effectivePublicDeadline,
             categories,
