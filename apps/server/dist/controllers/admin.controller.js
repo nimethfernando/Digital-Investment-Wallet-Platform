@@ -97,6 +97,87 @@ function normalizeMonthlyRateDecimal(rawRate, rawPct) {
     }
     return decimalRate;
 }
+function serializeSanitizedOptionalLinks(raw) {
+    if (!raw)
+        return null;
+    let obj = raw;
+    if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (!trimmed)
+            return null;
+        try {
+            obj = JSON.parse(trimmed);
+        }
+        catch {
+            return null;
+        }
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj))
+        return null;
+    const cleaned = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (k === 'extraLinks') {
+            if (Array.isArray(v)) {
+                const valid = v
+                    .filter((x) => x && typeof x === 'object' && typeof x.url === 'string' && x.url.trim())
+                    .map((x) => ({
+                    label: String(x.label || 'External Link').trim(),
+                    url: String(x.url).trim(),
+                }));
+                if (valid.length > 0)
+                    cleaned.extraLinks = valid;
+            }
+        }
+        else if (typeof v === 'string' && v.trim()) {
+            cleaned[k] = v.trim();
+        }
+    }
+    return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null;
+}
+function serializeSanitizedOptionalContact(raw) {
+    if (!raw)
+        return null;
+    let obj = raw;
+    if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (!trimmed)
+            return null;
+        try {
+            obj = JSON.parse(trimmed);
+        }
+        catch {
+            return null;
+        }
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj))
+        return null;
+    const cleaned = {};
+    for (const [k, v] of Object.entries(obj)) {
+        if (typeof v === 'string' && v.trim())
+            cleaned[k] = v.trim();
+    }
+    return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null;
+}
+function serializeSanitizedDocs(raw) {
+    if (!raw)
+        return null;
+    let arr = raw;
+    if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (!trimmed)
+            return null;
+        try {
+            arr = JSON.parse(trimmed);
+        }
+        catch {
+            return null;
+        }
+    }
+    if (!Array.isArray(arr))
+        return null;
+    const valid = arr.filter((d) => d && typeof d === 'object' && typeof d.url === 'string' && d.url.trim());
+    return valid.length > 0 ? JSON.stringify(valid) : null;
+}
 class AdminController {
     /**
      * List all packages
@@ -2454,22 +2535,13 @@ class AdminController {
                         : JSON.stringify(Array.isArray(req.body.milestones) ? req.body.milestones : []);
             }
             if (officialLinks !== undefined) {
-                updateData.officialLinks =
-                    typeof officialLinks === 'string'
-                        ? officialLinks
-                        : JSON.stringify(officialLinks && typeof officialLinks === 'object' ? officialLinks : {});
+                updateData.officialLinks = serializeSanitizedOptionalLinks(officialLinks);
             }
             if (contactInfo !== undefined) {
-                updateData.contactInfo =
-                    typeof contactInfo === 'string'
-                        ? contactInfo
-                        : JSON.stringify(contactInfo && typeof contactInfo === 'object' ? contactInfo : {});
+                updateData.contactInfo = serializeSanitizedOptionalContact(contactInfo);
             }
             if (supportingDocuments !== undefined) {
-                updateData.supportingDocuments =
-                    typeof supportingDocuments === 'string'
-                        ? supportingDocuments
-                        : JSON.stringify(Array.isArray(supportingDocuments) ? supportingDocuments : []);
+                updateData.supportingDocuments = serializeSanitizedDocs(supportingDocuments);
             }
             if (startDate !== undefined)
                 updateData.startDate = startDate ? new Date(startDate) : null;
@@ -4727,31 +4799,19 @@ class AdminController {
                     performancePct: new decimal_js_1.default((performancePct || 0).toString()),
                     termsAndNotes: termsAndNotes || null,
                     dueDiligenceSummary: dueDiligenceSummary || null,
-                    registrationDetails: registrationDetails || null,
-                    officialLinks: officialLinks
-                        ? typeof officialLinks === 'string'
-                            ? officialLinks
-                            : JSON.stringify(officialLinks)
-                        : null,
-                    contactInfo: contactInfo
-                        ? typeof contactInfo === 'string'
-                            ? contactInfo
-                            : JSON.stringify(contactInfo)
-                        : null,
-                    riskFactors: riskFactors || null,
-                    problemSolution: problemSolution || null,
-                    businessModel: businessModel || null,
-                    marketOpportunity: marketOpportunity || null,
+                    registrationDetails: registrationDetails && String(registrationDetails).trim() ? String(registrationDetails).trim() : null,
+                    officialLinks: serializeSanitizedOptionalLinks(officialLinks),
+                    contactInfo: serializeSanitizedOptionalContact(contactInfo),
+                    riskFactors: riskFactors && String(riskFactors).trim() ? String(riskFactors).trim() : null,
+                    problemSolution: problemSolution && String(problemSolution).trim() ? String(problemSolution).trim() : null,
+                    businessModel: businessModel && String(businessModel).trim() ? String(businessModel).trim() : null,
+                    marketOpportunity: marketOpportunity && String(marketOpportunity).trim() ? String(marketOpportunity).trim() : null,
                     financialHighlights: financialHighlights
                         ? typeof financialHighlights === 'string'
                             ? financialHighlights
                             : JSON.stringify(financialHighlights)
                         : null,
-                    supportingDocuments: supportingDocuments
-                        ? typeof supportingDocuments === 'string'
-                            ? supportingDocuments
-                            : JSON.stringify(supportingDocuments)
-                        : null,
+                    supportingDocuments: serializeSanitizedDocs(supportingDocuments),
                     founders: req.body.founders
                         ? typeof req.body.founders === 'string'
                             ? req.body.founders

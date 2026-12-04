@@ -313,6 +313,37 @@ export default function AdminStartupsTab({
   const [exitOverrideReason, setExitOverrideReason] = useState('');
   const [distributingExit, setDistributingExit] = useState(false);
 
+  const pruneOptionalLinks = (links: {
+    websiteUrl: string;
+    linkedinUrl: string;
+    twitterUrl: string;
+    githubUrl: string;
+    registryVerifyUrl: string;
+    pitchDeckUrl: string;
+    extraLinks: { label: string; url: string }[];
+  }) => {
+    const out: Record<string, any> = {};
+    if (links.websiteUrl?.trim()) out.websiteUrl = links.websiteUrl.trim();
+    if (links.linkedinUrl?.trim()) out.linkedinUrl = links.linkedinUrl.trim();
+    if (links.twitterUrl?.trim()) out.twitterUrl = links.twitterUrl.trim();
+    if (links.githubUrl?.trim()) out.githubUrl = links.githubUrl.trim();
+    if (links.registryVerifyUrl?.trim()) out.registryVerifyUrl = links.registryVerifyUrl.trim();
+    if (links.pitchDeckUrl?.trim()) out.pitchDeckUrl = links.pitchDeckUrl.trim();
+    const validExtra = (links.extraLinks || [])
+      .filter((x) => x && x.url?.trim())
+      .map((x) => ({ label: (x.label || 'External Link').trim(), url: x.url.trim() }));
+    if (validExtra.length > 0) out.extraLinks = validExtra;
+    return Object.keys(out).length > 0 ? out : null;
+  };
+
+  const pruneOptionalContact = (c: Record<string, string>) => {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(c || {})) {
+      if (typeof v === 'string' && v.trim()) out[k] = v.trim();
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  };
+
   const handleCreateStartup = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
@@ -327,14 +358,16 @@ export default function AdminStartupsTab({
     try {
       const { financialHighlightsText, ...restStartup } = newStartup;
       const finHighlights = parseKeyValueLines(financialHighlightsText || '');
+      const cleanedLinks = pruneOptionalLinks(newStartupLinks);
+      const cleanedContact = pruneOptionalContact(newStartupContact);
       const res = await api.post(
         '/admin/investments/listings',
         {
           ...restStartup,
-          pitchDeckUrl: newStartupLinks.pitchDeckUrl || undefined,
-          officialLinks: newStartupLinks,
-          supportingDocuments: newStartupDocs,
-          contactInfo: newStartupContact,
+          pitchDeckUrl: newStartupLinks.pitchDeckUrl?.trim() || undefined,
+          officialLinks: cleanedLinks,
+          supportingDocuments: newStartupDocs.length > 0 ? newStartupDocs : null,
+          contactInfo: cleanedContact,
           financialHighlights: Object.keys(finHighlights).length > 0 ? finHighlights : undefined,
           admin2FaCode: effective2Fa || undefined,
         },
@@ -522,7 +555,7 @@ export default function AdminStartupsTab({
           businessModel: editBusinessModel,
           marketOpportunity: editMarketOpportunity,
           financialHighlights: parsedFinancialHighlights,
-          contactInfo: editContact,
+          contactInfo: pruneOptionalContact(editContact),
           logoUrl: editLogoUrl,
           valuation: parseFloat(newValuation),
           performancePct: newPerformancePct !== '' ? parseFloat(newPerformancePct) : undefined,
@@ -542,9 +575,9 @@ export default function AdminStartupsTab({
           dueDiligenceSummary: newDueDiligenceSummary,
           registrationDetails: newRegistrationDetails,
           riskFactors: newRiskFactors,
-          pitchDeckUrl: editLinks.pitchDeckUrl || null,
-          officialLinks: editLinks,
-          supportingDocuments: editDocs,
+          pitchDeckUrl: editLinks.pitchDeckUrl?.trim() || null,
+          officialLinks: pruneOptionalLinks(editLinks),
+          supportingDocuments: editDocs.length > 0 ? editDocs : null,
           commitmentPeriodMonths: parseInt(editCommitmentMonths || newLockInMonths || '12', 10),
           earlyExitPermitted: editEarlyExitPermitted,
           earlyExitFeePct: parseFloat(editEarlyExitFeePct || '15'),
@@ -3518,7 +3551,10 @@ export default function AdminStartupsTab({
 
               {/* Official Website, Socials & Registry Links */}
               <div className="p-3 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
-                <div className="font-bold text-white">Official Links, Social Media &amp; Verification (Optional)</div>
+                <div>
+                  <div className="font-bold text-white">Official Links, Social Media &amp; Verification (Optional)</div>
+                  <p className="text-[11px] text-slate-400">Only links with URLs filled in will be visible to end users.</p>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="url"
