@@ -33,6 +33,9 @@ import {
   Sliders,
   Plus,
   RotateCcw,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
 } from 'lucide-react';
 import { SearchableCountrySelect } from '../../components/SearchableCountrySelect';
 import PaginationControls, { usePagination } from '../../components/PaginationControls';
@@ -1337,11 +1340,19 @@ export default function ExchangeDeskPage() {
   const desksPagination = usePagination(filteredDesks, 50);
   const myTradesPagination = usePagination(myTrades, 50);
   const otcInquiriesPagination = usePagination(otcInquiries, 50);
+  const desksScrollRef = useRef<HTMLDivElement>(null);
+
+  const scrollToOtcSection = (elementId: string) => {
+    const el = document.getElementById(elementId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-16">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
       {/* Header Banner */}
-      <div className="text-center max-w-4xl mx-auto space-y-4">
+      <div className="text-center max-w-4xl mx-auto space-y-3">
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-sm">
           <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
           <span>Global OTC &amp; P2P Exchange Desk Network</span>
@@ -1419,6 +1430,57 @@ export default function ExchangeDeskPage() {
             </button>
           )}
         </div>
+
+        {/* Quick Section Jump Bar so all lower sections are immediately discoverable */}
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs">
+          <button
+            type="button"
+            onClick={() => scrollToOtcSection('otc-desks-section')}
+            className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            <span>OTC Desks ({filteredDesks.length})</span>
+            <ArrowDown className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToOtcSection('otc-calculator')}
+            className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-500" />
+            <span>Rate Calculator</span>
+          </button>
+          {user && myDesk && (
+            <button
+              type="button"
+              onClick={() => scrollToOtcSection('otc-my-desk')}
+              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Building2 className="w-3.5 h-3.5 text-emerald-500" />
+              <span>My Desk</span>
+            </button>
+          )}
+          {user && myTrades.length > 0 && (
+            <button
+              type="button"
+              onClick={() => scrollToOtcSection('otc-active-trades')}
+              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Active Trades ({myTrades.length})</span>
+            </button>
+          )}
+          {user && otcInquiries.length > 0 && (
+            <button
+              type="button"
+              onClick={() => scrollToOtcSection('otc-inquiries')}
+              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
+              <span>Inquiries ({otcInquiries.length})</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Live Available Balance Overview for OTC Traders & Operators */}
@@ -1435,7 +1497,8 @@ export default function ExchangeDeskPage() {
       {/* Operator Application / Live Rate & Pricing Control Card */}
       {user && myDesk && (
         <div
-          className={`p-5 sm:p-6 rounded-3xl border text-white shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5 ${
+          id="otc-my-desk"
+          className={`p-5 sm:p-6 rounded-3xl border text-white shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5 scroll-mt-20 ${
             myDesk.status === 'UNDER_REVIEW'
               ? 'bg-gradient-to-r from-amber-950/90 via-slate-900 to-slate-950 border-amber-500/40'
               : myDesk.status === 'SUSPENDED' || myDesk.status === 'CLOSED'
@@ -1663,7 +1726,7 @@ export default function ExchangeDeskPage() {
 
       {/* My Active / Recent OTC Escrow Trades */}
       {user && myTrades.length > 0 && (
-        <div className="p-5 rounded-3xl bg-slate-900/90 border border-emerald-500/30 text-white space-y-3 shadow-lg">
+        <div id="otc-active-trades" className="p-5 rounded-3xl bg-slate-900/90 border border-emerald-500/30 text-white space-y-3 shadow-lg scroll-mt-20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-black flex items-center gap-2 text-emerald-400">
               <MessageSquare className="w-4 h-4" />
@@ -1673,6 +1736,7 @@ export default function ExchangeDeskPage() {
               Live auto-syncing incoming messages every 6s
             </span>
           </div>
+          <div className="max-h-72 scrollable-panel pr-1">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {myTradesPagination.pagedItems.map((tr) => {
               const msgs = Array.isArray(tr.messages) ? tr.messages : [];
@@ -1740,6 +1804,7 @@ export default function ExchangeDeskPage() {
               );
             })}
           </div>
+          </div>
           <PaginationControls
             currentPage={myTradesPagination.page}
             totalItems={myTrades.length}
@@ -1754,7 +1819,7 @@ export default function ExchangeDeskPage() {
 
       {/* My Pre-Trade OTC Desk Inquiries (Ask availability / currency before escrow) */}
       {user && otcInquiries.length > 0 && (
-        <div className="p-5 rounded-3xl bg-slate-900/90 border border-sky-500/30 text-white space-y-3 shadow-lg">
+        <div id="otc-inquiries" className="p-5 rounded-3xl bg-slate-900/90 border border-sky-500/30 text-white space-y-3 shadow-lg scroll-mt-20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-black flex items-center gap-2 text-sky-400">
               <MessageSquare className="w-4 h-4" />
@@ -1764,6 +1829,7 @@ export default function ExchangeDeskPage() {
               Live synced with Operator &amp; Admin • No escrow lock needed
             </span>
           </div>
+          <div className="max-h-72 scrollable-panel pr-1">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {otcInquiriesPagination.pagedItems.map((inq) => {
               const msgs = Array.isArray(inq.messages) ? inq.messages : [];
@@ -1815,6 +1881,7 @@ export default function ExchangeDeskPage() {
               );
             })}
           </div>
+          </div>
           <PaginationControls
             currentPage={otcInquiriesPagination.page}
             totalItems={otcInquiries.length}
@@ -1828,12 +1895,12 @@ export default function ExchangeDeskPage() {
       )}
 
       {/* Mandatory Off-Platform Security & Account-Block Warning */}
-      <OutsideSystemDisclaimer />
+      <OutsideSystemDisclaimer compact />
 
       {/* ========================================================================= */}
       {/* SECTION 1: GLOBAL OTC DESK DISCOVERY */}
       {/* ========================================================================= */}
-      <div className="space-y-6">
+      <div id="otc-desks-section" className="space-y-5 scroll-mt-20">
         <div className="flex flex-col gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
           <div className="space-y-1">
             <h2 className="text-2xl font-black text-slate-900 dark:text-white flex items-center gap-2">
@@ -1903,9 +1970,13 @@ export default function ExchangeDeskPage() {
             No active OTC desks match your location filter.
           </div>
         ) : (
-          <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {desksPagination.pagedItems.map((desk) => {
+          <div className="space-y-3">
+            <div
+              ref={desksScrollRef}
+              className="max-h-[68vh] scrollable-panel pr-1.5"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 pb-1">
+                {desksPagination.pagedItems.map((desk) => {
               const mapsHref = getDeskGoogleMapsHref(desk);
               return (
                 <div
@@ -2114,24 +2185,58 @@ export default function ExchangeDeskPage() {
                 </div>
               );
             })}
+              </div>
             </div>
+
+            {desksPagination.pagedItems.length > 3 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="flex items-center gap-1.5 font-medium">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>
+                    Scroll the desk directory above to view all {desksPagination.pagedItems.length} verified OTC desks
+                  </span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => desksScrollRef.current?.scrollBy({ top: 360, behavior: 'smooth' })}
+                    className="px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white text-slate-700 dark:text-slate-200 font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                    <span>Scroll Down</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => desksScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                    className="px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <ArrowUp className="w-3 h-3" />
+                    <span>Top</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <PaginationControls
               currentPage={desksPagination.page}
               totalItems={filteredDesks.length}
               pageSize={desksPagination.pageSize}
-              onPageChange={desksPagination.setPage}
+              onPageChange={(p) => {
+                desksPagination.setPage(p);
+                desksScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               onPageSizeChange={desksPagination.setPageSize}
               itemLabel="OTC desks"
               theme="auto"
             />
-          </>
+          </div>
         )}
       </div>
 
       {/* ========================================================================= */}
       {/* SECTION 2: LIVE QUOTE CALCULATOR & DYNAMIC COMMISSION BREAKDOWN */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+      <div id="otc-calculator" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start scroll-mt-20">
         <div className="lg:col-span-7 p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
           <div className="space-y-1">
             <h3 className="text-xl font-black text-slate-900 dark:text-white">

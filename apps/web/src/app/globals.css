@@ -160,3 +160,33 @@ input[type="number"] {
   border-color: rgba(168, 85, 247, 0.45);
   box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.2), 0 0 35px -5px rgba(168, 85, 247, 0.25);
 }
+
+/* Clearly visible smooth scrollbar for dedicated scrollable content panels (P2P Order Book, OTC Desks, etc.) */
+.scrollable-panel {
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(16, 185, 129, 0.55) rgba(148, 163, 184, 0.12);
+  -webkit-overflow-scrolling: touch;
+}
+
+.scrollable-panel::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.scrollable-panel::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.12);
+  border-radius: 9999px;
+}
+
+.scrollable-panel::-webkit-scrollbar-thumb {
+  background: rgba(16, 185, 129, 0.55);
+  border-radius: 9999px;
+}
+
+.scrollable-panel::-webkit-scrollbar-thumb:hover {
+  background: rgba(16, 185, 129, 0.85);
+}

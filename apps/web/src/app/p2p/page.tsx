@@ -23,6 +23,8 @@ import {
   ArrowLeft,
   Plus,
   ArrowUp,
+  ArrowDown,
+  ChevronUp,
   ShieldCheck,
   CheckCircle2,
   X,
@@ -886,6 +888,7 @@ function P2PPageContent() {
       setExpressCurrency(country.currency);
     }
     setMarketPaymentFilter('ALL');
+    orderBookScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     try {
       localStorage.setItem(SAVED_COUNTRY_KEY, country.id);
       localStorage.setItem(SAVED_CURRENCY_KEY, country.currency);
@@ -931,6 +934,9 @@ function P2PPageContent() {
   const [marketMinCompletion, setMarketMinCompletion] = useState<string>('ALL');
   const [marketLocationFilter, setMarketLocationFilter] = useState<string>('');
   const [marketSortBy, setMarketSortBy] = useState<string>('price_default');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(false);
+  const [showLiveRateModifier, setShowLiveRateModifier] = useState<boolean>(false);
+  const orderBookScrollRef = useRef<HTMLDivElement>(null);
   const [viewingTraderId, setViewingTraderId] = useState<string | null>(null);
   const [offers, setOffers] = useState<P2POfferItem[]>([]);
   const [loadingOffers, setLoadingOffers] = useState(false);
@@ -2891,12 +2897,12 @@ function P2PPageContent() {
   // MAIN FULL-WIDTH RESPONSIVE P2P EXCHANGE INTERFACE
   // ---------------------------------------------------------------------------
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-28 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 pb-24 space-y-4">
       
       {/* -------------------------------------------------------------------- */}
       {/* TOP PILLAR SWITCHER: [Express] [Marketplace] [Orders] [Chat] [Ads] */}
       {/* -------------------------------------------------------------------- */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-200 dark:border-slate-800">
         <div className="flex flex-wrap items-center gap-5 sm:gap-6 text-sm sm:text-base font-black">
           <button
             type="button"
@@ -3002,7 +3008,7 @@ function P2PPageContent() {
 
       {/* Glanceable Wallet Balance Bar for Signed-In Users */}
       {user && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs shadow-sm">
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Your Wallet:
@@ -3303,38 +3309,40 @@ function P2PPageContent() {
       )}
 
       {/* -------------------------------------------------------------------- */}
-      {/* PILLAR 2: MARKETPLACE VIEW (Order Book Board) */}
+      {/* PILLAR 2: MARKETPLACE VIEW (Country-First, Scrollable Order Book) */}
       {/* -------------------------------------------------------------------- */}
       {bottomNav === 'p2p' && p2pTopTab === 'marketplace' && (
-        <div className="space-y-6">
-          <OutsideSystemDisclaimer />
-          {/* P2P Compliance Onboarding Gate Banner OR Merchant Prompt */}
+        <div className="space-y-3.5">
+          {/* Compact Compliance & Off-Platform Security Notice */}
+          <OutsideSystemDisclaimer compact />
+
+          {/* Compact P2P Compliance Onboarding Gate Banner OR Merchant Prompt */}
           {user && merchantStatus && !merchantStatus.isP2pTradingApproved ? (
-            <div className="p-4 rounded-3xl bg-gradient-to-r from-amber-500/15 via-rose-500/5 to-transparent border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
-                  <ShieldAlert className="w-5 h-5" />
+            <div className="px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-rose-500/5 to-transparent border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-4 h-4" />
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                <div className="min-w-0">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate">
                     {merchantStatus.p2pOnboardingStatus === 'PENDING_REVIEW'
                       ? 'Your Request Has Been Submitted — Under Admin Compliance Review'
                       : merchantStatus.p2pOnboardingStatus === 'REJECTED'
                       ? 'P2P Request Already Submitted — Application Declined'
                       : 'Complete P2P Onboarding & KYC Before Trading'}
                   </h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {merchantStatus.p2pOnboardingStatus === 'PENDING_REVIEW'
                       ? 'Our team is verifying your Source of Funds and documents. Trading unlocks immediately after approval.'
                       : merchantStatus.p2pOnboardingStatus === 'REJECTED'
                       ? 'Your P2P verification request has already been submitted. Each member can only submit once.'
-                      : 'Registering an account does not auto-enable P2P trading. Submit your Source of Funds & supporting documents for Admin approval.'}
+                      : 'Submit your Source of Funds & supporting documents for Admin approval to unlock P2P trading.'}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => navigateTo('member')}
-                className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs whitespace-nowrap shadow-sm shrink-0 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs whitespace-nowrap shadow-sm shrink-0 cursor-pointer"
               >
                 {merchantStatus.p2pOnboardingStatus === 'PENDING_REVIEW' || merchantStatus.p2pOnboardingStatus === 'REJECTED'
                   ? 'View Submission Status'
@@ -3342,235 +3350,183 @@ function P2PPageContent() {
               </button>
             </div>
           ) : !merchantStatus?.isP2pMerchant && (
-            <div className="p-4 rounded-3xl bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-transparent border border-emerald-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center shrink-0">
-                  <Sparkles className="w-5 h-5" />
+            <div className="px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-transparent border border-emerald-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" />
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                <div className="min-w-0">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
                     Want to trade as a Maker, set custom rates &amp; promote top listings?
                   </h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Complete P2P Verification and lock a refundable ${effectiveP2pDeposit} security deposit to post &amp; sponsor Buy/Sell ads.
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => navigateTo('member')}
-                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs whitespace-nowrap shadow-sm shrink-0 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs whitespace-nowrap shadow-sm shrink-0 cursor-pointer"
               >
                 {merchantStatus?.isP2pTradingApproved ? `Lock $${effectiveP2pDeposit} Merchant Bond` : 'Apply for P2P Membership'}
               </button>
             </div>
           )}
 
-          {/* Controls: Buy/Sell Toggle & Country Currency Rails */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-            {/* Side Toggle */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-2xl p-1 w-fit">
-              <button
-                onClick={() => setMarketSide('BUY')}
-                className={`px-5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-                  marketSide === 'BUY'
-                    ? 'bg-emerald-600 text-white shadow-md'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          {/* STEP 1: Country Selection FIRST (matching OTC workflow) + Buy/Sell + Corridor Quick Pills */}
+          <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                  Select Country &amp; Market Corridor
+                </span>
+                <span className="hidden sm:inline text-[11px] text-slate-500 dark:text-slate-400">
+                  — choose your country first to view live local P2P traders &amp; payment rails
+                </span>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                  isSelectedCountryP2PAvailable
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                    : 'bg-amber-500/10 text-amber-600 dark:text-amber-300 border-amber-500/30'
                 }`}
               >
-                Buy {marketCryptoFilter === 'ALL' ? 'Crypto' : marketCryptoFilter}
-              </button>
-              <button
-                onClick={() => setMarketSide('SELL')}
-                className={`px-5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-                  marketSide === 'SELL'
-                    ? 'bg-rose-600 text-white shadow-md'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Sell {marketCryptoFilter === 'ALL' ? 'Crypto' : marketCryptoFilter}
-              </button>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isSelectedCountryP2PAvailable ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                <span>
+                  {isSelectedCountryP2PAvailable
+                    ? `Live Corridor: ${selectedCountry.name} (${selectedCountry.currency})`
+                    : `Not Active in ${selectedCountry.name} (${selectedCountry.currency})`}
+                </span>
+              </span>
             </div>
 
-            {/* Currency Rail Selector Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
-              {!allCountries.some(
-                (c) =>
-                  c.id.toLowerCase() === String(selectedCountry.id || '').toLowerCase() ||
-                  c.code.toUpperCase() === String(selectedCountry.code || '').toUpperCase()
-              ) && (
-                <button
-                  type="button"
-                  onClick={() => handleSelectCountry(selectedCountry)}
-                  title={`${selectedCountry.name} (${selectedCountry.currency}) — ${isSelectedCountryP2PAvailable ? 'P2P Active' : 'Not Available'}`}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-sm"
-                >
-                  <span>{selectedCountry.flag}</span>
-                  <span>{selectedCountry.name}</span>
-                  <span className="text-[10px] font-mono opacity-75">{selectedCountry.currency}</span>
-                  {isSelectedCountryP2PAvailable ? (
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="P2P Active" />
-                  ) : (
-                    <span className="text-[9px] px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-semibold">
-                      N/A
-                    </span>
-                  )}
-                </button>
-              )}
-              {allCountries.map((c) => {
-                const active =
-                  selectedCountry.id.toLowerCase() === c.id.toLowerCase() ||
-                  selectedCountry.code.toUpperCase() === c.code.toUpperCase();
-                return (
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+              {/* Primary Left Cluster: Country Selection FIRST + Buy/Sell Toggle */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <SearchableCountrySelect
+                  value={selectedCountry.code}
+                  onChange={handleSelectGlobalCountry}
+                  size="sm"
+                  align="left"
+                  headerLabel="Select P2P Country"
+                  placeholder="Select Country..."
+                  activeCodes={availableCountries.map((c) => c.code)}
+                  fallbackCountry={selectedCountry}
+                  className="w-full sm:w-auto min-w-[225px]"
+                />
+
+                {/* Side Toggle */}
+                <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-xl p-1 w-fit">
                   <button
-                    key={c.id}
                     type="button"
-                    onClick={() => handleSelectCountry(c)}
-                    title={`${c.name} (${c.currency}) — ${c.enabled ? 'P2P Active' : 'Not Available'}`}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-                      active
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-sm'
-                        : c.enabled
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white border border-emerald-500/30'
-                        : 'bg-slate-100/60 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                    onClick={() => setMarketSide('BUY')}
+                    className={`px-4 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                      marketSide === 'BUY'
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    <span>{c.flag}</span>
-                    <span>{c.currency}</span>
-                    {c.enabled ? (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="P2P Active" />
-                    ) : (
-                      <span className="text-[9px] px-1 py-0.2 rounded bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400 font-semibold">
-                        N/A
-                      </span>
+                    Buy {marketCryptoFilter === 'ALL' ? 'Crypto' : marketCryptoFilter}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMarketSide('SELL')}
+                    className={`px-4 py-1.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                      marketSide === 'SELL'
+                        ? 'bg-rose-600 text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Sell {marketCryptoFilter === 'ALL' ? 'Crypto' : marketCryptoFilter}
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Country Corridor Buttons (matching OTC quick country pills) */}
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+                {!allCountries.some(
+                  (c) =>
+                    c.id.toLowerCase() === String(selectedCountry.id || '').toLowerCase() ||
+                    c.code.toUpperCase() === String(selectedCountry.code || '').toUpperCase()
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCountry(selectedCountry)}
+                    title={`${selectedCountry.name} (${selectedCountry.currency}) — ${isSelectedCountryP2PAvailable ? 'P2P Active' : 'Not Available'}`}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer bg-emerald-600 text-white shadow-sm"
+                  >
+                    <span>{selectedCountry.flag}</span>
+                    <span>{selectedCountry.name}</span>
+                    <span className="text-[10px] font-mono opacity-85">{selectedCountry.currency}</span>
+                    {!isSelectedCountryP2PAvailable && (
+                      <span className="text-[9px] px-1 rounded bg-black/20 text-white font-semibold">N/A</span>
                     )}
                   </button>
-                );
-              })}
+                )}
+                {allCountries.map((c) => {
+                  const active =
+                    selectedCountry.id.toLowerCase() === c.id.toLowerCase() ||
+                    selectedCountry.code.toUpperCase() === c.code.toUpperCase();
+                  const shortCountryLabel =
+                    c.code === 'AE'
+                      ? 'UAE'
+                      : c.code === 'GB'
+                      ? 'UK'
+                      : c.code === 'US'
+                      ? 'USA'
+                      : c.code === 'EU'
+                      ? 'EU'
+                      : c.name;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => handleSelectCountry(c)}
+                      title={`${c.name} (${c.currency}) — ${c.enabled ? 'P2P Active' : 'Not Available'}`}
+                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                        active
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : c.enabled
+                          ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 border border-emerald-500/30'
+                          : 'bg-slate-100/60 dark:bg-slate-800/50 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                      }`}
+                    >
+                      <span>{c.flag}</span>
+                      <span>{shortCountryLabel}</span>
+                      <span className="text-[10px] font-mono opacity-75">{c.currency}</span>
+                      {c.enabled ? (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-white' : 'bg-emerald-500'}`}
+                          title="P2P Active"
+                        />
+                      ) : (
+                        <span
+                          className={`text-[9px] px-1 rounded font-semibold ${
+                            active
+                              ? 'bg-black/20 text-white'
+                              : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          N/A
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* Advanced P2P Search & Filter Bar */}
-          <div className="space-y-3 px-4 py-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Crypto Asset</label>
-                <select
-                  value={marketCryptoFilter}
-                  onChange={(e) => setMarketCryptoFilter(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer"
-                >
-                  <option value="ALL">All Crypto (USDT/BTC/ETH)</option>
-                  <option value="USDT">USDT</option>
-                  <option value="USDC">USDC</option>
-                  <option value="BTC">BTC</option>
-                  <option value="ETH">ETH</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Order Amount ({selectedCountry.currency})</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={marketAmountFilter}
-                  onWheel={(e) => (e.target as HTMLElement).blur()}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault();
-                  }}
-                  onChange={(e) => {
-                    let raw = e.target.value.replace(/[^0-9.]/g, '');
-                    const parts = raw.split('.');
-                    if (parts.length > 2) raw = `${parts[0]}.${parts.slice(1).join('')}`;
-                    setMarketAmountFilter(raw);
-                  }}
-                  placeholder={`e.g. ${selectedCountry.currency === 'USD' ? '100' : selectedCountry.currency === 'LKR' ? '25000' : '5000'}`}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-900 dark:text-white outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Payment Method</label>
-                <select
-                  value={marketPaymentFilter}
-                  onChange={(e) => setMarketPaymentFilter(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer"
-                >
-                  <option value="ALL">All Payment Methods</option>
-                  {(() => {
-                    const matched = activeCorridors.find(
-                      (c) => c.id === selectedCountry.id || c.countryCode === selectedCountry.code || c.primaryCurrency === selectedCountry.currency
-                    );
-                    const rails = matched?.allowedPaymentMethods || selectedCountry.methods || [];
-                    return Array.from(new Set(rails)).map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ));
-                  })()}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reputation Filter</label>
-                <select
-                  value={marketMinCompletion}
-                  onChange={(e) => setMarketMinCompletion(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer"
-                >
-                  <option value="ALL">All Traders</option>
-                  <option value="90">90%+ Completion</option>
-                  <option value="95">95%+ Completion</option>
-                  <option value="98">98%+ Completion</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Location / City</label>
-                <input
-                  type="text"
-                  value={marketLocationFilter}
-                  onChange={(e) => setMarketLocationFilter(e.target.value)}
-                  placeholder={
-                    selectedCountry.currency === 'INR'
-                      ? 'e.g. Mumbai, Delhi, Bengaluru'
-                      : selectedCountry.currency === 'AED'
-                      ? 'e.g. Dubai, Abu Dhabi'
-                      : selectedCountry.currency === 'LKR'
-                      ? 'e.g. Colombo, Kandy'
-                      : selectedCountry.currency === 'GEL'
-                      ? 'e.g. Tbilisi, Batumi'
-                      : selectedCountry.currency === 'GBP'
-                      ? 'e.g. London, Manchester'
-                      : selectedCountry.currency === 'EUR'
-                      ? 'e.g. Frankfurt, Paris, Berlin'
-                      : selectedCountry.currency === 'USD'
-                      ? 'e.g. New York, Miami'
-                      : `e.g. city in ${selectedCountry.name}`
-                  }
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Sort Rate / Rank</label>
-                <select
-                  value={marketSortBy}
-                  onChange={(e) => setMarketSortBy(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer"
-                >
-                  <option value="price_default">Newest Ads</option>
-                  <option value="price_asc">Lowest Price First</option>
-                  <option value="price_desc">Highest Price First</option>
-                  <option value="completion_desc">Highest Completion %</option>
-                  <option value="orders_desc">Most Completed Trades</option>
-                  <option value="rating_desc">Best Reputation Score</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {/* STEP 2: Streamlined Quick Rails + Compact Inline Asset/Sort + Expandable Advanced Filters */}
+          <div className="px-3.5 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-1 flex items-center gap-1">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-0.5 flex items-center gap-1">
                   <Sliders className="w-3.5 h-3.5 text-emerald-500" /> Quick Rails:
                 </span>
                 {(() => {
@@ -3598,164 +3554,325 @@ function P2PPageContent() {
                 })()}
               </div>
 
-              <div className="flex items-center gap-2 w-full sm:w-auto sm:ml-auto shrink-0">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1 whitespace-nowrap">
-                  <Globe className="w-3.5 h-3.5 text-emerald-500" /> Country:
-                </span>
-                <SearchableCountrySelect
-                  value={selectedCountry.code}
-                  onChange={handleSelectGlobalCountry}
-                  size="sm"
-                  align="right"
-                  headerLabel="Select P2P Country"
-                  placeholder="Select Country..."
-                  activeCodes={availableCountries.map((c) => c.code)}
-                  fallbackCountry={selectedCountry}
-                  className="flex-1 sm:flex-none min-w-[205px]"
-                />
+              <div className="flex flex-wrap items-center gap-1.5 ml-auto text-xs">
+                <select
+                  value={marketCryptoFilter}
+                  onChange={(e) => setMarketCryptoFilter(e.target.value)}
+                  aria-label="Filter by Crypto Asset"
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer text-xs"
+                >
+                  <option value="ALL">All Crypto</option>
+                  <option value="USDT">USDT</option>
+                  <option value="USDC">USDC</option>
+                  <option value="BTC">BTC</option>
+                  <option value="ETH">ETH</option>
+                </select>
+
+                <select
+                  value={marketSortBy}
+                  onChange={(e) => setMarketSortBy(e.target.value)}
+                  aria-label="Sort P2P Offers"
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer text-xs"
+                >
+                  <option value="price_default">Newest Ads</option>
+                  <option value="price_asc">Lowest Price</option>
+                  <option value="price_desc">Highest Price</option>
+                  <option value="completion_desc">Highest Completion %</option>
+                  <option value="orders_desc">Most Completed Trades</option>
+                  <option value="rating_desc">Best Reputation</option>
+                </select>
+
+                {(() => {
+                  const activeExtraCount =
+                    (marketAmountFilter.trim() ? 1 : 0) +
+                    (marketMinCompletion !== 'ALL' ? 1 : 0) +
+                    (marketLocationFilter.trim() ? 1 : 0);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedFilters((prev) => !prev)}
+                      className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer ${
+                        showAdvancedFilters || activeExtraCount > 0
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/40'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500/40'
+                      }`}
+                    >
+                      <Sliders className="w-3.5 h-3.5" />
+                      <span>Filters</span>
+                      {activeExtraCount > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px]">
+                          {activeExtraCount}
+                        </span>
+                      )}
+                      {showAdvancedFilters ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                  );
+                })()}
               </div>
             </div>
+
+            {showAdvancedFilters && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+                    Order Amount ({selectedCountry.currency})
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={marketAmountFilter}
+                    onWheel={(e) => (e.target as HTMLElement).blur()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault();
+                    }}
+                    onChange={(e) => {
+                      let raw = e.target.value.replace(/[^0-9.]/g, '');
+                      const parts = raw.split('.');
+                      if (parts.length > 2) raw = `${parts[0]}.${parts.slice(1).join('')}`;
+                      setMarketAmountFilter(raw);
+                    }}
+                    placeholder={`e.g. ${selectedCountry.currency === 'USD' ? '100' : selectedCountry.currency === 'LKR' ? '25000' : '5000'}`}
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Payment Method</label>
+                  <select
+                    value={marketPaymentFilter}
+                    onChange={(e) => setMarketPaymentFilter(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer"
+                  >
+                    <option value="ALL">All Payment Methods</option>
+                    {(() => {
+                      const matched = activeCorridors.find(
+                        (c) => c.id === selectedCountry.id || c.countryCode === selectedCountry.code || c.primaryCurrency === selectedCountry.currency
+                      );
+                      const rails = matched?.allowedPaymentMethods || selectedCountry.methods || [];
+                      return Array.from(new Set(rails)).map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ));
+                    })()}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Reputation Filter</label>
+                  <select
+                    value={marketMinCompletion}
+                    onChange={(e) => setMarketMinCompletion(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-100 outline-none cursor-pointer"
+                  >
+                    <option value="ALL">All Traders</option>
+                    <option value="90">90%+ Completion</option>
+                    <option value="95">95%+ Completion</option>
+                    <option value="98">98%+ Completion</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Location / City</label>
+                  <input
+                    type="text"
+                    value={marketLocationFilter}
+                    onChange={(e) => setMarketLocationFilter(e.target.value)}
+                    placeholder={
+                      selectedCountry.currency === 'INR'
+                        ? 'e.g. Mumbai, Delhi, Bengaluru'
+                        : selectedCountry.currency === 'AED'
+                        ? 'e.g. Dubai, Abu Dhabi'
+                        : selectedCountry.currency === 'LKR'
+                        ? 'e.g. Colombo, Kandy'
+                        : selectedCountry.currency === 'GEL'
+                        ? 'e.g. Tbilisi, Batumi'
+                        : selectedCountry.currency === 'GBP'
+                        ? 'e.g. London, Manchester'
+                        : selectedCountry.currency === 'EUR'
+                        ? 'e.g. Frankfurt, Paris, Berlin'
+                        : selectedCountry.currency === 'USD'
+                        ? 'e.g. New York, Miami'
+                        : `e.g. city in ${selectedCountry.name}`
+                    }
+                    className="w-full px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Quick Rate Modifier & Live Seller Ad Banner (Filtered strictly to active selected corridor) */}
-          {user &&
-            isSelectedCountryP2PAvailable &&
-            myOffers.filter(
-              (o) =>
-                (o.status === 'OPEN' || o.status === 'PAUSED') &&
-                o.corridorEnabled !== false &&
-                String(o.fiatCurrency || '').toUpperCase() === String(selectedCountry.currency || '').toUpperCase()
-            ).length > 0 && (
-            <div className="p-4 sm:p-5 rounded-3xl bg-slate-900 border-2 border-emerald-500/50 shadow-xl space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-black">
-                    <Zap className="w-4 h-4 fill-emerald-400" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-black uppercase text-emerald-400 tracking-wider flex items-center gap-1.5">
-                      <span>Your Live {selectedCountry.currency} P2P Ad &amp; Selling Rate Modifier</span>
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">LIVE ON MARKET</span>
-                    </h4>
-                    <p className="text-[11px] text-slate-400">
-                      Showing your active {selectedCountry.currency} corridor ads. Your updated price appears on the marketplace immediately.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('post-ad')}
-                  className="text-xs font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer"
-                >
-                  <span>Manage All Ads</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="space-y-2.5">
-                {myOffers
-                  .filter(
+          {/* Compact Expandable Live Seller Ad & Quick Rate Modifier Strip (keeps Order Book above the fold) */}
+          {(() => {
+            const activeCorridorMyOffers =
+              user && isSelectedCountryP2PAvailable
+                ? myOffers.filter(
                     (o) =>
                       (o.status === 'OPEN' || o.status === 'PAUSED') &&
                       o.corridorEnabled !== false &&
                       String(o.fiatCurrency || '').toUpperCase() === String(selectedCountry.currency || '').toUpperCase()
                   )
-                  .map((myAd) => (
-                  <div
-                    key={myAd.id}
-                    className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800/80 flex flex-col md:flex-row md:items-center justify-between gap-3"
-                  >
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase ${
-                          myAd.side === 'BUY' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
-                        }`}
-                      >
-                        {myAd.side} {myAd.cryptoCurrency}
-                      </span>
-                      <span className="font-mono text-xs font-bold text-white">{myAd.offerCode}</span>
-                      <span className="text-xs text-slate-400 font-mono">
-                        Available: <strong className="text-white">{Number(myAd.availableAmount).toLocaleString()}</strong> {myAd.cryptoCurrency}
-                      </span>
-                      <span className="text-xs text-slate-400 font-mono">
-                        Corridor: <strong className="text-emerald-400">{myAd.fiatCurrency}</strong>
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
-                          myAd.status === 'PAUSED' ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-400'
-                        }`}
-                      >
-                        {myAd.status}
-                      </span>
+                : [];
+            if (activeCorridorMyOffers.length === 0) return null;
+            return (
+              <div className="px-3.5 py-2.5 rounded-2xl bg-slate-900 border border-emerald-500/45 shadow-md space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                      <Zap className="w-3.5 h-3.5 fill-emerald-400" />
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-700">
-                        <span className="text-[11px] text-slate-400 font-mono pl-1">Rate:</span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          defaultValue={Number(myAd.price).toFixed(Number(myAd.price) >= 20 ? 2 : 4)}
-                          id={`quick-rate-${myAd.id}`}
-                          placeholder="Rate"
-                          onWheel={(e) => (e.target as HTMLElement).blur()}
-                          onKeyDown={(e) => {
-                            if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault();
-                          }}
-                          className="w-24 px-2 py-1 rounded-lg bg-slate-950 text-white font-mono font-bold text-xs outline-none border border-slate-800 focus:border-emerald-500"
-                        />
-                        <span className="text-[10px] text-slate-400 font-mono pr-1">{myAd.fiatCurrency}</span>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const el = document.getElementById(`quick-rate-${myAd.id}`) as HTMLInputElement;
-                            const newRate = el?.value?.trim();
-                            if (!newRate || parseFloat(newRate) <= 0) {
-                              alert('Please enter a valid positive exchange rate.');
-                              return;
-                            }
-                            try {
-                              const res = await api.patch(`/p2p/offers/${myAd.id}`, { price: parseFloat(newRate) });
-                              if (res.data?.success) {
-                                await Promise.all([fetchMyOffers(), fetchOffers()]);
-                                alert(`Price successfully updated to ${newRate} ${myAd.fiatCurrency} for ${myAd.offerCode}!`);
-                              }
-                            } catch (e: any) {
-                              alert(extractErrorMessage(e));
-                            }
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-all cursor-pointer shadow flex items-center gap-1"
+                    <span className="text-xs font-black uppercase text-emerald-400 tracking-wider">
+                      Your Live {selectedCountry.currency} Ads ({activeCorridorMyOffers.length})
+                    </span>
+                    <div className="hidden md:flex flex-wrap items-center gap-1.5">
+                      {activeCorridorMyOffers.slice(0, 3).map((ad) => (
+                        <span
+                          key={ad.id}
+                          className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-200"
                         >
-                          <Check className="w-3 h-3" />
-                          <span>Update Price</span>
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => openEditOfferModal(myAd)}
-                        className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-all cursor-pointer shadow flex items-center gap-1"
-                      >
-                        <Sliders className="w-3 h-3" />
-                        <span>Edit Full Ad</span>
-                      </button>
+                          <span className={ad.side === 'BUY' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                            {ad.side}
+                          </span>{' '}
+                          {Number(ad.availableAmount).toLocaleString()} {ad.cryptoCurrency} @{' '}
+                          <strong className="text-white">
+                            {Number(ad.price).toFixed(Number(ad.price) >= 20 ? 2 : 4)}
+                          </strong>
+                        </span>
+                      ))}
+                      {activeCorridorMyOffers.length > 3 && (
+                        <span className="text-[11px] text-slate-400 font-mono">
+                          +{activeCorridorMyOffers.length - 3} more
+                        </span>
+                      )}
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowLiveRateModifier((prev) => !prev)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <span>{showLiveRateModifier ? 'Hide Quick Editor' : 'Quick Edit Rates'}</span>
+                      {showLiveRateModifier ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('post-ad')}
+                      className="text-xs font-bold text-slate-300 hover:text-emerald-300 flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Manage All</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
 
-          {/* Offers Table */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Corridor Order Book — {selectedCountry.name} ({selectedCountry.currency})
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Verified regional merchants &amp; automated escrow protection
-                </p>
+                {showLiveRateModifier && (
+                  <div className="max-h-60 scrollable-panel space-y-2 pt-2 border-t border-slate-800 pr-1">
+                    {activeCorridorMyOffers.map((myAd) => (
+                      <div
+                        key={myAd.id}
+                        className="p-3 rounded-xl bg-slate-950 border border-slate-800/80 flex flex-col md:flex-row md:items-center justify-between gap-2.5"
+                      >
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase ${
+                              myAd.side === 'BUY' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
+                            }`}
+                          >
+                            {myAd.side} {myAd.cryptoCurrency}
+                          </span>
+                          <span className="font-mono text-xs font-bold text-white">{myAd.offerCode}</span>
+                          <span className="text-xs text-slate-400 font-mono">
+                            Available: <strong className="text-white">{Number(myAd.availableAmount).toLocaleString()}</strong> {myAd.cryptoCurrency}
+                          </span>
+                          <span className="text-xs text-slate-400 font-mono">
+                            Corridor: <strong className="text-emerald-400">{myAd.fiatCurrency}</strong>
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
+                              myAd.status === 'PAUSED' ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-400'
+                            }`}
+                          >
+                            {myAd.status}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-700">
+                            <span className="text-[11px] text-slate-400 font-mono pl-1">Rate:</span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              defaultValue={Number(myAd.price).toFixed(Number(myAd.price) >= 20 ? 2 : 4)}
+                              id={`quick-rate-${myAd.id}`}
+                              placeholder="Rate"
+                              onWheel={(e) => (e.target as HTMLElement).blur()}
+                              onKeyDown={(e) => {
+                                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault();
+                              }}
+                              className="w-24 px-2 py-1 rounded-lg bg-slate-950 text-white font-mono font-bold text-xs outline-none border border-slate-800 focus:border-emerald-500"
+                            />
+                            <span className="text-[10px] text-slate-400 font-mono pr-1">{myAd.fiatCurrency}</span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const el = document.getElementById(`quick-rate-${myAd.id}`) as HTMLInputElement;
+                                const newRate = el?.value?.trim();
+                                if (!newRate || parseFloat(newRate) <= 0) {
+                                  alert('Please enter a valid positive exchange rate.');
+                                  return;
+                                }
+                                try {
+                                  const res = await api.patch(`/p2p/offers/${myAd.id}`, { price: parseFloat(newRate) });
+                                  if (res.data?.success) {
+                                    await Promise.all([fetchMyOffers(), fetchOffers()]);
+                                    alert(`Price successfully updated to ${newRate} ${myAd.fiatCurrency} for ${myAd.offerCode}!`);
+                                  }
+                                } catch (e: any) {
+                                  alert(extractErrorMessage(e));
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-all cursor-pointer shadow flex items-center gap-1"
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>Update</span>
+                            </button>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => openEditOfferModal(myAd)}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-all cursor-pointer shadow flex items-center gap-1"
+                          >
+                            <Sliders className="w-3 h-3" />
+                            <span>Edit Full Ad</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* STEP 3: Scrollable Corridor Order Book (Immediately visible above the fold) */}
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
+            <div className="px-4 py-3.5 sm:px-5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
+                    <span>
+                      Corridor Order Book — {selectedCountry.flag} {selectedCountry.name} ({selectedCountry.currency})
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                      {displayedOffers.length} {displayedOffers.length === 1 ? 'Offer' : 'Offers'}
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Verified regional merchants &amp; automated escrow protection
+                  </p>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
@@ -3835,20 +3952,24 @@ function P2PPageContent() {
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {offersPagination.pagedItems.map((offer) => (
-                  <div
-                    key={offer.id}
-                    className={`p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors ${
-                      offer.isSponsored
-                        ? 'bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border-l-4 border-l-amber-500 hover:from-amber-500/15'
-                        : offer.isDeskConcierge
-                        ? 'bg-emerald-50/50 dark:bg-emerald-950/20 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                        : offer.isOffline
-                        ? 'opacity-90 hover:bg-slate-50 dark:hover:bg-slate-800/30'
-                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                    }`}
-                  >
+              <>
+                <div
+                  ref={orderBookScrollRef}
+                  className="max-h-[58vh] min-h-[260px] scrollable-panel divide-y divide-slate-100 dark:divide-slate-800"
+                >
+                  {offersPagination.pagedItems.map((offer) => (
+                    <div
+                      key={offer.id}
+                      className={`p-4 flex flex-col md:flex-row md:items-center justify-between gap-3.5 transition-colors ${
+                        offer.isSponsored
+                          ? 'bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border-l-4 border-l-amber-500 hover:from-amber-500/15'
+                          : offer.isDeskConcierge
+                          ? 'bg-emerald-50/50 dark:bg-emerald-950/20 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                          : offer.isOffline
+                          ? 'opacity-90 hover:bg-slate-50 dark:hover:bg-slate-800/30'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      }`}
+                    >
                     {/* Column 1: Trader Info (Clickable Real Profile) */}
                     <div className="flex items-center gap-3.5 min-w-[260px]">
                       <div className="relative shrink-0">
@@ -4092,18 +4213,52 @@ function P2PPageContent() {
                     )}
                   </div>
                 ))}
-                <div className="p-4">
+                </div>
+
+                {/* Pinned Scroll Indicator & Pagination Footer */}
+                <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 px-4 py-3 space-y-2.5">
+                  {offersPagination.pagedItems.length > 2 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="flex items-center gap-1.5 font-medium">
+                        <ArrowUpDown className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>
+                          Scroll the order book above to view all {offersPagination.pagedItems.length} listings on this page
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => orderBookScrollRef.current?.scrollBy({ top: 320, behavior: 'smooth' })}
+                          className="px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white text-slate-700 dark:text-slate-200 font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                          <span>Scroll Down</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => orderBookScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                          className="px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                          <span>Top</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <PaginationControls
                     currentPage={offersPagination.page}
                     totalItems={displayedOffers.length}
                     pageSize={offersPagination.pageSize}
-                    onPageChange={offersPagination.setPage}
+                    onPageChange={(p) => {
+                      offersPagination.setPage(p);
+                      orderBookScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
                     onPageSizeChange={offersPagination.setPageSize}
                     itemLabel="P2P offers"
                     theme="auto"
                   />
                 </div>
-              </div>
+              </>
             )}
           </div>
         </div>
