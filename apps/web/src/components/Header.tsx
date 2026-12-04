@@ -231,8 +231,8 @@ export const Header: React.FC = () => {
           ? [
               {
                 href: '/investments',
-                label: 'Startups · “I Want to List My Startup”',
-                description: 'Submit your venture for funding or invest in vetted growth startups',
+                label: 'Startups & Venture Equity',
+                description: 'Invest in vetted startups or list your venture for funding',
                 badge: 'List Startup',
                 icon: TrendingUp,
               },
@@ -391,7 +391,7 @@ export const Header: React.FC = () => {
                 </button>
 
                 {isOpen && group.items && (
-                  <div className="absolute left-0 top-full pt-2 w-80 z-[60] animate-in fade-in slide-in-from-top-1 duration-150">
+                  <div className="absolute left-0 top-full pt-2 w-[376px] max-w-[92vw] z-[60] animate-in fade-in slide-in-from-top-1 duration-150">
                     <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-2 space-y-1">
                       {group.items.map((item) => {
                         const Icon = item.icon;
@@ -401,7 +401,7 @@ export const Header: React.FC = () => {
                             key={item.href}
                             href={item.href}
                             onClick={() => setOpenDropdown(null)}
-                            className={`flex items-start gap-3 p-3 rounded-xl transition-all group ${
+                            className={`flex items-center gap-3 p-3 rounded-xl transition-all group ${
                               itemActive
                                 ? 'bg-emerald-50/90 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                                 : 'hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-800 dark:text-slate-200'
@@ -417,15 +417,15 @@ export const Header: React.FC = () => {
                               <Icon className="w-4 h-4" />
                             </div>
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold truncate">{item.label}</span>
+                              <div className="flex items-center justify-between gap-2.5">
+                                <span className="text-[13px] font-bold truncate leading-tight">{item.label}</span>
                                 {item.badge && (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold whitespace-nowrap shrink-0 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
                                     {item.badge}
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug line-clamp-2 mt-1">
                                 {item.description}
                               </p>
                             </div>
@@ -753,16 +753,16 @@ export const Header: React.FC = () => {
                           <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-900 flex items-center justify-center shrink-0 text-emerald-600 dark:text-emerald-400">
                             <Icon className="w-4 h-4" />
                           </div>
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <span>{item.label}</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate">{item.label}</span>
                               {item.badge && (
-                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                                <span className="text-[9px] px-1.5 py-0.5 rounded-md font-extrabold whitespace-nowrap shrink-0 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                                   {item.badge}
                                 </span>
                               )}
                             </div>
-                            <p className="text-[10px] font-normal text-slate-400 line-clamp-1">
+                            <p className="text-[10px] font-normal text-slate-500 dark:text-slate-400 leading-snug line-clamp-2 mt-0.5">
                               {item.description}
                             </p>
                           </div>
