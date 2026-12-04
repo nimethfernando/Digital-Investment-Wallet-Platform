@@ -352,8 +352,9 @@ export class P2PController {
   async getOrderById(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user.id;
+      const userRole = (req as any).user.role;
       const orderId = req.params.orderId as string;
-      const order = await p2pService.getOrderById(orderId, userId);
+      const order = await p2pService.getOrderById(orderId, userId, userRole);
       res.json({ success: true, data: order });
     } catch (err) {
       next(err);
@@ -476,8 +477,9 @@ export class P2PController {
   async getOrderMessages(req: Request, res: Response, next: NextFunction) {
     try {
       const userId = (req as any).user.id;
+      const userRole = (req as any).user.role;
       const orderId = req.params.orderId as string;
-      const chat = await p2pService.getOrderMessages(orderId, userId);
+      const chat = await p2pService.getOrderMessages(orderId, userId, userRole);
       res.json({ success: true, data: chat });
     } catch (err) {
       next(err);
@@ -490,14 +492,15 @@ export class P2PController {
   async sendOrderMessage(req: Request, res: Response, next: NextFunction) {
     try {
       const senderId = (req as any).user.id;
+      const userRole = (req as any).user.role;
       const orderId = req.params.orderId as string;
-      const { message, attachmentUrl } = req.body || {};
+      const { message, attachmentUrl, targetParty } = req.body || {};
 
       if ((!message || !message.trim()) && !attachmentUrl) {
         return res.status(400).json({ success: false, message: 'Message text or attachment cannot be empty' });
       }
 
-      const msg = await p2pService.sendOrderMessage(orderId, senderId, message || '', attachmentUrl);
+      const msg = await p2pService.sendOrderMessage(orderId, senderId, message || '', attachmentUrl, userRole, targetParty);
       res.status(201).json({ success: true, data: msg });
     } catch (err) {
       next(err);

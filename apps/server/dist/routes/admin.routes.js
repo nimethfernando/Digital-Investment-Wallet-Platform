@@ -172,6 +172,8 @@ router.post('/p2p/applications/:id/review', (0, auth_1.requireRole)([client_1.Ro
 router.patch('/p2p/applications/:id/documents', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.updateP2PApplicationDocuments(req, res, next));
 router.post('/p2p/applications/:id/request-reupload', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.requestP2PApplicationReupload(req, res, next));
 router.get('/p2p/orders', (req, res, next) => admin_controller_1.adminController.getP2POrders(req, res, next));
+router.get('/p2p/orders/:id/messages', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.getP2POrderMessages(req, res, next));
+router.post('/p2p/orders/:id/messages', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.sendP2POrderMessage(req, res, next));
 router.post('/p2p/orders/:id/fulfill', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.fulfillP2POrder(req, res, next));
 router.post('/p2p/orders/:id/cancel', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.cancelP2POrder(req, res, next));
 router.post('/p2p/orders/:id/freeze', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.freezeP2POrder(req, res, next));

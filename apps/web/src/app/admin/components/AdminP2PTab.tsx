@@ -34,6 +34,7 @@ import {
   Upload,
   Send,
   Sparkles,
+  Paperclip,
 } from 'lucide-react';
 import { api, extractErrorMessage, resolveMediaUrl } from '../../../lib/api';
 import PaginationControls, { usePagination } from '../../../components/PaginationControls';
@@ -137,6 +138,132 @@ export default function AdminP2PTab({
   const [reuploadPromptOpen, setReuploadPromptOpen] = useState<boolean>(false);
   const [reuploadReason, setReuploadReason] = useState<string>('');
   const replacementInputRef = React.useRef<HTMLInputElement>(null);
+
+  // Admin Live P2P Order Chat Modal (Direct 2-way messaging with Buyer & Seller for UPI/Bank/Payment details)
+  const [chatModalOrder, setChatModalOrder] = useState<any | null>(null);
+  const [chatModalMeta, setChatModalMeta] = useState<any | null>(null);
+  const [chatModalMessages, setChatModalMessages] = useState<any[]>([]);
+  const [chatModalLoading, setChatModalLoading] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [chatSending, setChatSending] = useState(false);
+  const [chatUploading, setChatUploading] = useState(false);
+  const [chatTargetParty, setChatTargetParty] = useState<'ALL' | 'BUYER' | 'SELLER'>('ALL');
+  const [chatError, setChatError] = useState<string | null>(null);
+  const chatScrollRef = React.useRef<HTMLDivElement>(null);
+  const chatFileInputRef = React.useRef<HTMLInputElement>(null);
+  const lastAdminChatMsgCountRef = React.useRef<number>(0);
+
+  const fetchAdminOrderChat = async (orderId: string, showSpinner = false) => {
+    try {
+      if (showSpinner) setChatModalLoading(true);
+      const res = await api.get(`/admin/p2p/orders/${orderId}/messages`);
+      if (res.data?.success && res.data?.data) {
+        const d = res.data.data;
+        setChatModalMeta(d);
+        setChatModalMessages(Array.isArray(d.messages) ? d.messages : []);
+      }
+    } catch (err: any) {
+      if (showSpinner) {
+        setChatError(extractErrorMessage(err, 'Failed to load P2P order chat.'));
+      }
+    } finally {
+      if (showSpinner) setChatModalLoading(false);
+    }
+  };
+
+  const handleOpenAdminOrderChat = (order: any) => {
+    setChatError(null);
+    setChatInput('');
+    setChatModalOrder(order);
+    setChatModalMeta(null);
+    setChatModalMessages(Array.isArray(order.messages) ? order.messages : []);
+    lastAdminChatMsgCountRef.current = 0;
+
+    // Default target cleanly to the non-treasury human party on Priority Desk orders
+    const buyerIsTreasury = String(order.buyer?.email || '').toLowerCase() === 'treasury@avorabank.com';
+    const sellerIsTreasury = String(order.seller?.email || '').toLowerCase() === 'treasury@avorabank.com';
+    if (buyerIsTreasury && !sellerIsTreasury) {
+      setChatTargetParty('SELLER');
+    } else if (sellerIsTreasury && !buyerIsTreasury) {
+      setChatTargetParty('BUYER');
+    } else {
+      setChatTargetParty('ALL');
+    }
+
+    fetchAdminOrderChat(order.id, true);
+  };
+
+  useEffect(() => {
+    if (!chatModalOrder?.id) return;
+    const poll = setInterval(() => {
+      fetchAdminOrderChat(chatModalOrder.id, false);
+    }, 4000);
+    return () => clearInterval(poll);
+  }, [chatModalOrder?.id]);
+
+  useEffect(() => {
+    if (chatModalMessages.length > lastAdminChatMsgCountRef.current) {
+      lastAdminChatMsgCountRef.current = chatModalMessages.length;
+      if (chatScrollRef.current) {
+        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      }
+    }
+  }, [chatModalMessages]);
+
+  const handleSendAdminChatMessage = async (e?: React.FormEvent, presetText?: string) => {
+    if (e) e.preventDefault();
+    if (!chatModalOrder) return;
+    const textToSend = (presetText !== undefined ? presetText : chatInput).trim();
+    if (!textToSend) return;
+
+    setChatSending(true);
+    setChatError(null);
+    try {
+      const res = await api.post(`/admin/p2p/orders/${chatModalOrder.id}/messages`, {
+        message: textToSend,
+        targetParty: chatTargetParty,
+      });
+      if (res.data?.success && res.data?.data) {
+        setChatModalMessages((prev) => [...prev, res.data.data]);
+        if (presetText === undefined) setChatInput('');
+        onRefresh();
+      }
+    } catch (err: any) {
+      setChatError(extractErrorMessage(err, 'Failed to send message.'));
+    } finally {
+      setChatSending(false);
+    }
+  };
+
+  const handleUploadAdminChatAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !chatModalOrder) return;
+    setChatUploading(true);
+    setChatError(null);
+    try {
+      const fd = new FormData();
+      fd.append('proof', file);
+      const upRes = await api.post('/upload/document', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      if (upRes.data?.url) {
+        const msgRes = await api.post(`/admin/p2p/orders/${chatModalOrder.id}/messages`, {
+          message: `Uploaded payment / settlement receipt (${file.name})`,
+          attachmentUrl: upRes.data.url,
+          targetParty: chatTargetParty,
+        });
+        if (msgRes.data?.success && msgRes.data?.data) {
+          setChatModalMessages((prev) => [...prev, msgRes.data.data]);
+          onRefresh();
+        }
+      }
+    } catch (err: any) {
+      setChatError(extractErrorMessage(err, 'Failed to upload attachment.'));
+    } finally {
+      setChatUploading(false);
+      if (chatFileInputRef.current) chatFileInputRef.current.value = '';
+    }
+  };
 
   const openDocumentPreview = (
     rawUrl: string,
@@ -1376,6 +1503,15 @@ export default function AdminP2PTab({
                       <td className="py-3.5 px-4 text-right">
                         {canIntervene ? (
                           <div className="flex items-center justify-end gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAdminOrderChat(o)}
+                              className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition-all shadow-md shadow-sky-900/40 cursor-pointer flex items-center gap-1"
+                              title="Open live Admin chat with Buyer & Seller to collect UPI / Bank / Payment details"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>Chat ({o.messages?.length || 0})</span>
+                            </button>
                             {fiatCur === 'INR' && (
                               <button
                                 onClick={() => handleFulfillPriorityOrder(o)}
@@ -1428,7 +1564,16 @@ export default function AdminP2PTab({
                             </button>
                           </div>
                         ) : (
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex items-center justify-end gap-2 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAdminOrderChat(o)}
+                              className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-600 text-sky-300 hover:text-white text-xs font-bold border border-sky-500/30 transition-all cursor-pointer inline-flex items-center gap-1"
+                              title="View or message Buyer/Seller in order chat"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>Chat ({o.messages?.length || 0})</span>
+                            </button>
                             <a
                               href={`/p2p?tab=orders&orderId=${o.id}`}
                               target="_blank"
@@ -1442,7 +1587,7 @@ export default function AdminP2PTab({
                               onClick={() => handleOpenDisputeModal(o)}
                               className="text-xs text-slate-400 hover:text-white underline cursor-pointer"
                             >
-                              View Audit ({o.messages?.length || 0} msgs)
+                              View Audit
                             </button>
                           </div>
                         )}
@@ -2920,6 +3065,17 @@ export default function AdminP2PTab({
                     <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
                     <span>Trade Chat Transcript ({messages.length})</span>
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResolveModalOpen(false);
+                      handleOpenAdminOrderChat(selectedOrder);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <MessageSquare className="w-3 h-3" />
+                    <span>Open Live Chat</span>
+                  </button>
                 </div>
                 <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
                   {messages.length === 0 ? (
@@ -3049,6 +3205,372 @@ export default function AdminP2PTab({
                 )}
               </div>
             </form>
+          </div>
+        );
+      })()}
+
+      {/* ADMIN LIVE P2P ORDER CHAT MODAL (Message Buyer & Seller directly for UPI / Bank / Payment Proof) */}
+      {chatModalOrder && (() => {
+        const meta = chatModalMeta;
+        const fiatCur = (meta?.fiatCurrency || chatModalOrder.fiatCurrency || chatModalOrder.offer?.fiatCurrency || 'USD').toUpperCase();
+        const cryptoCur = (meta?.cryptoCurrency || chatModalOrder.cryptoCurrency || chatModalOrder.offer?.cryptoCurrency || 'USDT').toUpperCase();
+        const buyerName =
+          meta?.buyer?.name ||
+          `${chatModalOrder.buyer?.firstName || ''} ${chatModalOrder.buyer?.lastName || ''}`.trim() ||
+          chatModalOrder.buyer?.email ||
+          'Buyer';
+        const sellerName =
+          meta?.seller?.name ||
+          `${chatModalOrder.seller?.firstName || ''} ${chatModalOrder.seller?.lastName || ''}`.trim() ||
+          chatModalOrder.seller?.email ||
+          'Seller';
+        const buyerIsTreasury =
+          Boolean(meta?.buyer?.isTreasury) ||
+          String(chatModalOrder.buyer?.email || '').toLowerCase() === 'treasury@avorabank.com';
+        const sellerIsTreasury =
+          Boolean(meta?.seller?.isTreasury) ||
+          String(chatModalOrder.seller?.email || '').toLowerCase() === 'treasury@avorabank.com';
+        const liveStatus = meta?.status || chatModalOrder.status;
+        const canFulfillFromChat =
+          fiatCur === 'INR' && !activeFinalStatuses.includes(liveStatus);
+        const formattedFiat = formatFiatAmount(meta?.fiatAmount || chatModalOrder.fiatAmount, fiatCur);
+        const formattedCrypto = formatCryptoDisplay(meta?.cryptoAmount || chatModalOrder.cryptoAmount, cryptoCur);
+        const paymentRail = meta?.selectedPaymentMethod || chatModalOrder.selectedPaymentMethod || 'Bank Transfer';
+        const offerPaymentDetails = meta?.offerPaymentDetails || chatModalOrder.offer?.paymentDetails || null;
+        const paymentProofUrl = meta?.paymentProofUrl || chatModalOrder.paymentProofUrl || null;
+
+        const quickTemplates = [
+          {
+            label: 'Ask for UPI / Bank Details',
+            text: `Hello, this is Avora Settlement Desk. Please share your ${paymentRail} / UPI ID or Bank Account details (Account Holder Name, Account No., IFSC / Bank Name) here so we can process your ${formattedFiat} payout for order ${chatModalOrder.orderCode}.`,
+          },
+          {
+            label: 'Request Payment Proof / UTR',
+            text: `Hello, this is Avora Settlement Desk. Please share your ${paymentRail} payment screenshot and UTR / reference number for ${formattedFiat} so we can verify and release ${formattedCrypto} ${cryptoCur}.`,
+          },
+          {
+            label: 'Confirm Payout Sent',
+            text: `Your ${formattedFiat} payout via ${paymentRail} has been initiated to the details shared. Please confirm receipt so we can finalize order ${chatModalOrder.orderCode}.`,
+          },
+        ];
+
+        return (
+          <div
+            onClick={() => setChatModalOrder(null)}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-slate-950 border border-slate-800 rounded-3xl max-w-2xl w-full max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden text-white"
+            >
+              {/* Sticky Header */}
+              <div className="shrink-0 px-5 py-4 border-b border-slate-800 bg-slate-900/90 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-sky-500/20 border border-sky-500/30 text-sky-400 flex items-center justify-center shrink-0">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm sm:text-base font-extrabold text-white truncate">
+                        Admin P2P Trade Chat
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-800 text-amber-300 font-mono text-[10px] font-bold">
+                        {chatModalOrder.orderCode}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px] font-bold">
+                        {liveStatus}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 font-mono mt-0.5 truncate">
+                      {formattedCrypto} {cryptoCur} ({formattedFiat}) • Rail: {paymentRail} • Live syncing every 4s
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChatModalOrder(null)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Counterparty & Payment Info Banner */}
+              <div className="shrink-0 px-5 py-3 bg-slate-900/50 border-b border-slate-800 space-y-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                    <div className="text-[10px] font-mono uppercase text-slate-400 flex items-center justify-between">
+                      <span>Buyer (Recipient of {cryptoCur})</span>
+                      {buyerIsTreasury && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold text-[9px]">
+                          TREASURY
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-bold text-white truncate mt-0.5">{buyerName}</div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {meta?.buyer?.email || chatModalOrder.buyer?.email}
+                      {(meta?.buyer?.phone || chatModalOrder.buyer?.phone) ? ` • ${meta?.buyer?.phone || chatModalOrder.buyer?.phone}` : ''}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">
+                    <div className="text-[10px] font-mono uppercase text-slate-400 flex items-center justify-between">
+                      <span>Seller (Escrow Maker / {fiatCur} Receiver)</span>
+                      {sellerIsTreasury && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold text-[9px]">
+                          TREASURY
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-bold text-white truncate mt-0.5">{sellerName}</div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {meta?.seller?.email || chatModalOrder.seller?.email}
+                      {(meta?.seller?.phone || chatModalOrder.seller?.phone) ? ` • ${meta?.seller?.phone || chatModalOrder.seller?.phone}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                {(offerPaymentDetails || paymentProofUrl || meta?.paymentReference || chatModalOrder.paymentReference) && (
+                  <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="space-y-0.5 min-w-0">
+                      {offerPaymentDetails && (
+                        <div className="text-amber-200">
+                          <span className="font-bold">Offer Payment Details:</span> {offerPaymentDetails}
+                        </div>
+                      )}
+                      {(meta?.paymentReference || chatModalOrder.paymentReference) && (
+                        <div className="text-slate-300 font-mono text-[10px]">
+                          Ref / UTR: {meta?.paymentReference || chatModalOrder.paymentReference}
+                        </div>
+                      )}
+                    </div>
+                    {paymentProofUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openDocumentPreview(
+                            paymentProofUrl,
+                            `Payment Proof Receipt — ${chatModalOrder.orderCode}`,
+                            null,
+                            undefined,
+                            chatModalOrder
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <FileCheck className="w-3.5 h-3.5" />
+                        <span>View Proof</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Recipient Target Selector */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[10px] font-mono uppercase text-slate-400 mr-1">Notify:</span>
+                  {(!buyerIsTreasury && !sellerIsTreasury) && (
+                    <button
+                      type="button"
+                      onClick={() => setChatTargetParty('ALL')}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                        chatTargetParty === 'ALL'
+                          ? 'bg-sky-600 text-white border-sky-400'
+                          : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                      }`}
+                    >
+                      Both Buyer &amp; Seller
+                    </button>
+                  )}
+                  {!buyerIsTreasury && (
+                    <button
+                      type="button"
+                      onClick={() => setChatTargetParty('BUYER')}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                        chatTargetParty === 'BUYER'
+                          ? 'bg-sky-600 text-white border-sky-400'
+                          : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                      }`}
+                    >
+                      Buyer ({buyerName})
+                    </button>
+                  )}
+                  {!sellerIsTreasury && (
+                    <button
+                      type="button"
+                      onClick={() => setChatTargetParty('SELLER')}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                        chatTargetParty === 'SELLER'
+                          ? 'bg-sky-600 text-white border-sky-400'
+                          : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                      }`}
+                    >
+                      Seller ({sellerName})
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Chat Stream */}
+              <div
+                ref={chatScrollRef}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3 bg-slate-950"
+              >
+                {chatModalLoading && chatModalMessages.length === 0 ? (
+                  <div className="py-12 text-center text-slate-400 text-xs">
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-sky-400" />
+                    <span>Loading live order chat...</span>
+                  </div>
+                ) : chatModalMessages.length === 0 ? (
+                  <div className="py-10 text-center text-slate-500 text-xs space-y-1">
+                    <MessageSquare className="w-7 h-7 mx-auto opacity-40" />
+                    <p>No messages yet on this order.</p>
+                    <p className="text-[11px] text-slate-400">
+                      Use a quick template below or type a message to ask for UPI ID / Bank details.
+                    </p>
+                  </div>
+                ) : (
+                  chatModalMessages.map((m: any) => {
+                    const isSys = m.isSystem || m.senderId === 'SYSTEM';
+                    const isAdminMsg =
+                      !isSys &&
+                      (m.isAdmin ||
+                        m.senderRole === 'ADMIN' ||
+                        (m.senderId !== chatModalOrder.buyerId && m.senderId !== chatModalOrder.sellerId));
+                    const isBuyerMsg = !isSys && !isAdminMsg && m.senderId === chatModalOrder.buyerId;
+                    const label = isSys
+                      ? 'Avora Escrow System'
+                      : isAdminMsg
+                      ? 'Avora Settlement Desk (Admin)'
+                      : isBuyerMsg
+                      ? `Buyer • ${buyerName}`
+                      : `Seller • ${sellerName}`;
+                    return (
+                      <div
+                        key={m.id}
+                        className={`flex ${isSys ? 'justify-center' : isAdminMsg ? 'justify-end' : 'justify-start'}`}
+                      >
+                        <div
+                          className={`max-w-[82%] p-3 rounded-2xl text-xs leading-relaxed space-y-1.5 ${
+                            isSys
+                              ? 'bg-slate-900/90 border border-slate-800 text-slate-400 text-[11px] max-w-[92%]'
+                              : isAdminMsg
+                              ? 'bg-sky-600/90 text-white rounded-br-none shadow-md'
+                              : isBuyerMsg
+                              ? 'bg-slate-900 border border-emerald-500/30 text-slate-100 rounded-bl-none'
+                              : 'bg-slate-900 border border-amber-500/30 text-slate-100 rounded-bl-none'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-3 text-[10px] font-bold opacity-85">
+                            <span>{label}</span>
+                            <span className="font-mono">
+                              {m.time || (m.createdAt ? new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap break-words">{m.message}</p>
+                          {m.attachmentUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDocumentPreview(
+                                  m.attachmentUrl,
+                                  `Chat Attachment — ${chatModalOrder.orderCode}`,
+                                  null,
+                                  undefined,
+                                  chatModalOrder
+                                )
+                              }
+                              className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/30 border border-white/15 text-amber-300 hover:underline text-[11px] font-bold cursor-pointer"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>View Attached Receipt / Image</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Quick Templates + Composer + Footer Actions */}
+              <div className="shrink-0 p-4 border-t border-slate-800 bg-slate-900/90 space-y-2.5">
+                {chatError && (
+                  <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs">
+                    {chatError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {quickTemplates.map((tpl) => (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      disabled={chatSending}
+                      onClick={() => setChatInput(tpl.text)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 text-sky-300 border border-sky-500/30 text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                      title="Fill message box with template (you can edit before sending)"
+                    >
+                      + {tpl.label}
+                    </button>
+                  ))}
+                </div>
+
+                <form onSubmit={handleSendAdminChatMessage} className="flex items-center gap-2">
+                  <input
+                    ref={chatFileInputRef}
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={handleUploadAdminChatAttachment}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => chatFileInputRef.current?.click()}
+                    disabled={chatUploading || chatSending}
+                    className="p-2.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-sky-500 text-slate-300 hover:text-sky-400 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                    title="Attach payment screenshot or PDF receipt"
+                  >
+                    {chatUploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Paperclip className="w-4 h-4" />}
+                  </button>
+                  <input
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Ask for UPI ID / bank details, or confirm INR payout..."
+                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatInput.trim() || chatSending}
+                    className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {chatSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    <span>Send</span>
+                  </button>
+                </form>
+
+                {canFulfillFromChat && (
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80">
+                    <span className="text-[11px] text-slate-400">
+                      Once {paymentRail} details are confirmed &amp; INR settled:
+                    </span>
+                    <button
+                      type="button"
+                      disabled={fulfillingId === chatModalOrder.id}
+                      onClick={async () => {
+                        await handleFulfillPriorityOrder(chatModalOrder);
+                        await fetchAdminOrderChat(chatModalOrder.id, false);
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-50"
+                    >
+                      <Zap className="w-3.5 h-3.5 fill-white" />
+                      <span>{fulfillingId === chatModalOrder.id ? 'Releasing...' : '⚡ Fulfill & Release Escrow'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         );
       })()}

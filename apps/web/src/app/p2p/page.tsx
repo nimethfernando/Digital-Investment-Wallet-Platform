@@ -682,8 +682,11 @@ interface ChatConversation {
 interface ChatMessage {
   id: string;
   senderId: string;
+  senderRole?: 'SYSTEM' | 'ADMIN' | 'BUYER' | 'SELLER';
+  senderName?: string;
   isMe: boolean;
   isSystem: boolean;
+  isAdmin?: boolean;
   message: string;
   attachmentUrl?: string;
   time: string;
@@ -772,8 +775,10 @@ function P2PPageContent() {
   }, []);
 
   const searchParams = useSearchParams();
+  const deepLinkedOrderHandledRef = useRef<string | null>(null);
   useEffect(() => {
     const tab = searchParams.get('tab');
+    const orderIdParam = searchParams.get('orderId');
     if (tab === 'express') {
       setBottomNav('p2p');
       setP2pTopTab('express');
@@ -782,7 +787,7 @@ function P2PPageContent() {
       setBottomNav('p2p');
       setP2pTopTab('marketplace');
       setActiveNav('marketplace');
-    } else if (tab === 'orders') {
+    } else if (tab === 'orders' || orderIdParam) {
       setBottomNav('orders');
       setActiveNav('orders');
     } else if (tab === 'chat') {
@@ -799,6 +804,15 @@ function P2PPageContent() {
       setActiveNav('earnings');
     }
   }, [searchParams]);
+
+  // Auto-open specific P2P order chat room when navigated via ?orderId=... (e.g. from Admin message notification or Client View)
+  useEffect(() => {
+    const orderIdParam = searchParams.get('orderId');
+    if (!orderIdParam || !user || !hasStoredToken()) return;
+    if (deepLinkedOrderHandledRef.current === orderIdParam) return;
+    deepLinkedOrderHandledRef.current = orderIdParam;
+    openOrderById(orderIdParam);
+  }, [searchParams, user]);
 
   // Navigation tab: 'marketplace' | 'orders' | 'member' | 'post-ad' | 'chat' | 'earnings'
   const [activeNav, setActiveNav] = useState<'marketplace' | 'orders' | 'member' | 'post-ad' | 'chat' | 'earnings'>('marketplace');
@@ -2795,15 +2809,27 @@ function P2PPageContent() {
               </div>
             ) : (
               chatMessages.map((msg) => (
-                <div key={msg.id} className={`flex ${msg.isMe ? 'justify-end' : 'justify-start'}`}>
+                <div key={msg.id} className={`flex ${msg.isSystem ? 'justify-center' : msg.isMe ? 'justify-end' : 'justify-start'}`}>
                   <div
-                    className={`max-w-[75%] p-3.5 rounded-2xl text-xs leading-relaxed space-y-2 ${
-                      msg.isMe
+                    className={`max-w-[78%] p-3.5 rounded-2xl text-xs leading-relaxed space-y-2 ${
+                      msg.isSystem
+                        ? 'bg-slate-900/80 border border-slate-800 text-slate-400 text-[11px] max-w-[90%]'
+                        : msg.isAdmin && !msg.isMe
+                        ? 'bg-sky-950/90 border border-sky-500/40 text-sky-50 rounded-bl-none shadow-md'
+                        : msg.isMe
                         ? 'bg-emerald-600 text-white rounded-br-none'
                         : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-bl-none'
                     }`}
                   >
-                    <p>{msg.message}</p>
+                    {(msg.isAdmin || msg.isSystem) && (
+                      <div className={`text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 ${
+                        msg.isAdmin ? 'text-sky-300' : 'text-slate-400'
+                      }`}>
+                        {msg.isAdmin && <ShieldCheck className="w-3 h-3 shrink-0" />}
+                        <span>{msg.senderName || (msg.isAdmin ? 'Avora Settlement Desk (Admin)' : 'Avora Escrow System')}</span>
+                      </div>
+                    )}
+                    <p className="whitespace-pre-wrap break-words">{msg.message}</p>
                     {msg.attachmentUrl && (
                       msg.attachmentUrl.toLowerCase().split('?')[0].endsWith('.pdf') ? (
                         <a

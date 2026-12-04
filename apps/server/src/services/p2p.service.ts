@@ -3532,13 +3532,13 @@ export class P2PService {
   /**
    * Get single P2P order with full counterparty details & stage-gated payment instructions
    */
-  async getOrderById(orderId: string, userId: string) {
+  async getOrderById(orderId: string, userId: string, callerRole?: string) {
     await this.ensureP2PReady();
     const order = await prisma.p2POrder.findUnique({
       where: { id: orderId },
       include: {
-        buyer: { select: { id: true, firstName: true, lastName: true, email: true, kycStatus: true, isP2pMerchant: true, isAvailable: true } },
-        seller: { select: { id: true, firstName: true, lastName: true, email: true, kycStatus: true, isP2pMerchant: true, isAvailable: true } },
+        buyer: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, kycStatus: true, isP2pMerchant: true, isAvailable: true } },
+        seller: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, kycStatus: true, isP2pMerchant: true, isAvailable: true } },
         offer: true,
         reviews: true,
         messages: { orderBy: { createdAt: 'asc' } },
@@ -3546,7 +3546,8 @@ export class P2PService {
     });
 
     if (!order) throw new Error('Order not found');
-    if (order.buyerId !== userId && order.sellerId !== userId) {
+    const isAdminOrStaff = callerRole === 'ADMIN' || callerRole === 'STAFF' || callerRole === 'SUPER_ADMIN';
+    if (!isAdminOrStaff && order.buyerId !== userId && order.sellerId !== userId) {
       throw new Error('Access denied to this order');
     }
 
@@ -4644,20 +4645,21 @@ export class P2PService {
   }
 
   /**
-   * In-Order Chat: Retrieve all messages
+   * In-Order Chat: Retrieve all messages (Accessible to Buyer, Seller, and Admin/Staff)
    */
-  async getOrderMessages(orderId: string, userId: string) {
+  async getOrderMessages(orderId: string, userId: string, callerRole?: string) {
     const order = await prisma.p2POrder.findUnique({
       where: { id: orderId },
       include: {
-        buyer: { select: { id: true, firstName: true, lastName: true, email: true, isAvailable: true } },
-        seller: { select: { id: true, firstName: true, lastName: true, email: true, isAvailable: true } },
-        offer: { select: { userId: true } },
+        buyer: { select: { id: true, firstName: true, lastName: true, displayName: true, email: true, phone: true, isAvailable: true } },
+        seller: { select: { id: true, firstName: true, lastName: true, displayName: true, email: true, phone: true, isAvailable: true } },
+        offer: { select: { userId: true, paymentDetails: true, paymentTerms: true, cryptoCurrency: true, fiatCurrency: true } },
       },
     });
 
     if (!order) throw new Error('Order not found');
-    if (order.buyerId !== userId && order.sellerId !== userId) {
+    const isAdminOrStaff = callerRole === 'ADMIN' || callerRole === 'STAFF' || callerRole === 'SUPER_ADMIN';
+    if (!isAdminOrStaff && order.buyerId !== userId && order.sellerId !== userId) {
       throw new Error('Access denied to order chat');
     }
 
@@ -4665,6 +4667,34 @@ export class P2PService {
       where: { orderId },
       orderBy: { createdAt: 'asc' },
     });
+
+    // Resolve names/roles for any non-buyer/non-seller senders (e.g. Admin / Settlement Desk officers)
+    const extraSenderIds = Array.from(
+      new Set(
+        messages
+          .map((m) => m.senderId)
+          .filter((id) => id && id !== 'SYSTEM' && id !== order.buyerId && id !== order.sellerId)
+      )
+    );
+    const extraSenders = extraSenderIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: extraSenderIds } },
+          select: { id: true, role: true, firstName: true, lastName: true, email: true },
+        })
+      : [];
+    const extraSenderMap = new Map(extraSenders.map((u) => [u.id, u]));
+
+    const buyerName =
+      `${order.buyer.firstName || ''} ${order.buyer.lastName || ''}`.trim() ||
+      (order.buyer.displayName ? `@${order.buyer.displayName}` : order.buyer.email.split('@')[0]);
+    const sellerName =
+      `${order.seller.firstName || ''} ${order.seller.lastName || ''}`.trim() ||
+      (order.seller.displayName ? `@${order.seller.displayName}` : order.seller.email.split('@')[0]);
+
+    const buyerIsTreasury =
+      order.buyer.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(order.buyer.email);
+    const sellerIsTreasury =
+      order.seller.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(order.seller.email);
 
     const isSeller = order.sellerId === userId;
     const isOfferMaker = (order.offer?.userId || order.sellerId) === userId;
@@ -4676,6 +4706,30 @@ export class P2PService {
       status: order.status,
       statusBadge: this.getStatusBadge(order.status, isSeller, order.isFrozen, isOfferMaker),
       isSeller,
+      isPriorityDesk: buyerIsTreasury || sellerIsTreasury,
+      cryptoCurrency: (order.cryptoCurrency || order.offer?.cryptoCurrency || 'USDT').toUpperCase(),
+      fiatCurrency: (order.fiatCurrency || order.offer?.fiatCurrency || 'USD').toUpperCase(),
+      cryptoAmount: order.cryptoAmount.toString(),
+      fiatAmount: order.fiatAmount.toString(),
+      price: order.price.toString(),
+      selectedPaymentMethod: order.selectedPaymentMethod || 'Bank Transfer',
+      paymentReference: order.paymentReference || null,
+      paymentProofUrl: order.paymentProofUrl || null,
+      offerPaymentDetails: order.offer?.paymentDetails || null,
+      buyer: {
+        id: order.buyer.id,
+        name: buyerName,
+        email: order.buyer.email,
+        phone: order.buyer.phone || null,
+        isTreasury: buyerIsTreasury,
+      },
+      seller: {
+        id: order.seller.id,
+        name: sellerName,
+        email: order.seller.email,
+        phone: order.seller.phone || null,
+        isTreasury: sellerIsTreasury,
+      },
       counterparty: {
         id: counterparty.id,
         name: `${counterparty.firstName || ''} ${counterparty.lastName || ''}`.trim() || counterparty.email.split('@')[0],
@@ -4685,11 +4739,44 @@ export class P2PService {
       messages: messages.map((m) => {
         const d = new Date(m.createdAt);
         const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const isSystem = m.senderId === 'SYSTEM';
+        const isBuyerSender = m.senderId === order.buyerId;
+        const isSellerSender = m.senderId === order.sellerId;
+        const extraUser = extraSenderMap.get(m.senderId);
+        const isAdminSender =
+          !isSystem &&
+          !isBuyerSender &&
+          !isSellerSender &&
+          (!extraUser || extraUser.role === 'ADMIN' || extraUser.role === 'STAFF');
+
+        const senderRole: 'SYSTEM' | 'ADMIN' | 'BUYER' | 'SELLER' = isSystem
+          ? 'SYSTEM'
+          : isAdminSender
+          ? 'ADMIN'
+          : isBuyerSender
+          ? 'BUYER'
+          : 'SELLER';
+
+        const senderName = isSystem
+          ? 'Avora Escrow System'
+          : isAdminSender
+          ? 'Avora Settlement Desk (Admin)'
+          : isBuyerSender
+          ? buyerIsTreasury
+            ? 'Avora Institutional Treasury'
+            : buyerName
+          : sellerIsTreasury
+          ? 'Avora Institutional Treasury'
+          : sellerName;
+
         return {
           id: m.id,
           senderId: m.senderId,
-          isMe: m.senderId === userId,
-          isSystem: m.senderId === 'SYSTEM',
+          senderRole,
+          senderName,
+          isMe: isAdminOrStaff && !isBuyerSender && !isSellerSender ? isAdminSender : m.senderId === userId,
+          isSystem,
+          isAdmin: isAdminSender,
           message: m.message,
           attachmentUrl: m.attachmentUrl || undefined,
           time: timeStr,
@@ -4700,25 +4787,54 @@ export class P2PService {
   }
 
   /**
-   * In-Order Chat: Send message (with optional uploaded image/proof attachment)
+   * In-Order Chat: Send message (with optional uploaded image/proof attachment).
+   * Accessible to Buyer, Seller, and Admin/Staff (who can message Buyer, Seller, or Both Parties).
    */
-  async sendOrderMessage(orderId: string, senderId: string, messageText: string, attachmentUrl?: string) {
+  async sendOrderMessage(
+    orderId: string,
+    senderId: string,
+    messageText: string,
+    attachmentUrl?: string,
+    callerRole?: string,
+    targetParty?: 'ALL' | 'BUYER' | 'SELLER'
+  ) {
     const [order, sender] = await Promise.all([
-      prisma.p2POrder.findUnique({ where: { id: orderId } }),
+      prisma.p2POrder.findUnique({
+        where: { id: orderId },
+        include: {
+          buyer: { select: { id: true, email: true, firstName: true, lastName: true } },
+          seller: { select: { id: true, email: true, firstName: true, lastName: true } },
+        },
+      }),
       prisma.user.findUnique({
         where: { id: senderId },
-        select: { p2pBlocked: true, status: true, firstName: true, lastName: true, displayName: true, email: true },
+        select: { role: true, p2pBlocked: true, status: true, firstName: true, lastName: true, displayName: true, email: true },
       }),
     ]);
     if (!order) throw new Error('Order not found');
-    if (order.buyerId !== senderId && order.sellerId !== senderId) {
+
+    const effectiveRole = callerRole || sender?.role;
+    const isAdminOrStaff = effectiveRole === 'ADMIN' || effectiveRole === 'STAFF' || effectiveRole === 'SUPER_ADMIN';
+    const isDirectParticipant = order.buyerId === senderId || order.sellerId === senderId;
+
+    if (!isDirectParticipant && !isAdminOrStaff) {
       throw new Error('Access denied');
     }
-    if (sender?.status !== 'ACTIVE' || sender?.p2pBlocked) {
+    if (!isAdminOrStaff && (sender?.status !== 'ACTIVE' || sender?.p2pBlocked)) {
       throw new Error('Your P2P trading/messaging access is restricted.');
     }
 
-    const cleanMessage = messageText?.trim() || (attachmentUrl ? '[Uploaded Attachment]' : '');
+    const rawClean = messageText?.trim() || (attachmentUrl ? '[Uploaded Attachment]' : '');
+    const isAdminIntervention = isAdminOrStaff && !isDirectParticipant;
+    const normalizedTarget = targetParty === 'BUYER' || targetParty === 'SELLER' ? targetParty : 'ALL';
+    const targetPrefix =
+      isAdminIntervention && normalizedTarget === 'BUYER'
+        ? '[To Buyer] '
+        : isAdminIntervention && normalizedTarget === 'SELLER'
+        ? '[To Seller] '
+        : '';
+    const cleanMessage = `${targetPrefix}${rawClean}`;
+
     const msg = await prisma.p2PMessage.create({
       data: {
         orderId,
@@ -4728,29 +4844,100 @@ export class P2PService {
       },
     });
 
-    const recipientId = order.buyerId === senderId ? order.sellerId : order.buyerId;
-    const senderLabel = sender?.displayName
-      ? `@${sender.displayName}`
-      : `${sender?.firstName || ''} ${sender?.lastName || ''}`.trim() || sender?.email?.split('@')[0] || 'Counterparty';
+    const buyerIsTreasury =
+      order.buyer.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(order.buyer.email);
+    const sellerIsTreasury =
+      order.seller.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(order.seller.email);
 
-    createP2PNotification({
-      userId: recipientId,
-      type: 'P2P_NEW_MESSAGE',
-      severity: 'INFO',
-      title: `New P2P Message on #${order.orderCode}`,
-      message: `${senderLabel}: "${cleanMessage.slice(0, 140)}"`,
-      referenceCode: order.orderCode,
-      status: order.status,
-      actionUrl: '/p2p?tab=orders',
-      actionLabel: 'Open Trade Chat',
-    }).catch(() => {});
+    if (isAdminIntervention) {
+      const recipientIds: string[] = [];
+      if (normalizedTarget === 'BUYER') {
+        if (!buyerIsTreasury) recipientIds.push(order.buyerId);
+      } else if (normalizedTarget === 'SELLER') {
+        if (!sellerIsTreasury) recipientIds.push(order.sellerId);
+      } else {
+        if (!buyerIsTreasury) recipientIds.push(order.buyerId);
+        if (!sellerIsTreasury && order.sellerId !== order.buyerId) recipientIds.push(order.sellerId);
+      }
+
+      await Promise.all(
+        recipientIds.map((uid) =>
+          createP2PNotification({
+            userId: uid,
+            type: 'P2P_NEW_MESSAGE',
+            severity: 'INFO',
+            title: `Avora Admin Desk Message on #${order.orderCode}`,
+            message: `Avora Settlement Desk (Admin): "${rawClean.slice(0, 140)}"`,
+            referenceCode: order.orderCode,
+            status: order.status,
+            actionUrl: `/p2p?tab=orders&orderId=${order.id}`,
+            actionLabel: 'Reply in Trade Chat',
+          }).catch(() => {})
+        )
+      );
+    } else {
+      const recipientId = order.buyerId === senderId ? order.sellerId : order.buyerId;
+      const senderLabel = sender?.displayName
+        ? `@${sender.displayName}`
+        : `${sender?.firstName || ''} ${sender?.lastName || ''}`.trim() || sender?.email?.split('@')[0] || 'Counterparty';
+
+      createP2PNotification({
+        userId: recipientId,
+        type: 'P2P_NEW_MESSAGE',
+        severity: 'INFO',
+        title: `New P2P Message on #${order.orderCode}`,
+        message: `${senderLabel}: "${cleanMessage.slice(0, 140)}"`,
+        referenceCode: order.orderCode,
+        status: order.status,
+        actionUrl: `/p2p?tab=orders&orderId=${order.id}`,
+        actionLabel: 'Open Trade Chat',
+      }).catch(() => {});
+
+      // If this is a Priority Desk order (Treasury is counterparty), notify all active Admins immediately
+      // so Admin receives UPI/Bank details or payment proof replies in real time!
+      if (buyerIsTreasury || sellerIsTreasury) {
+        const adminPortalPath = (process.env.ADMIN_PORTAL_PATH || '/ops-vault-9x4k').replace(/\/+$/, '');
+        const admins = await prisma.user
+          .findMany({ where: { role: 'ADMIN', status: 'ACTIVE' }, select: { id: true } })
+          .catch(() => []);
+        await Promise.all(
+          admins
+            .filter((adm) => adm.id !== senderId)
+            .map((adm) =>
+              createP2PNotification({
+                userId: adm.id,
+                type: 'P2P_NEW_MESSAGE',
+                severity: 'INFO',
+                title: `Priority P2P Reply on #${order.orderCode}`,
+                message: `${senderLabel}: "${cleanMessage.slice(0, 140)}"`,
+                referenceCode: order.orderCode,
+                status: order.status,
+                actionUrl: `${adminPortalPath}?tab=p2p&ref=${encodeURIComponent(order.orderCode)}`,
+                actionLabel: 'Open Admin P2P Chat',
+              }).catch(() => {})
+            )
+        );
+      }
+    }
 
     const d = new Date(msg.createdAt);
+    const senderRole: 'ADMIN' | 'BUYER' | 'SELLER' = isAdminIntervention
+      ? 'ADMIN'
+      : order.buyerId === senderId
+      ? 'BUYER'
+      : 'SELLER';
+    const senderName = isAdminIntervention
+      ? 'Avora Settlement Desk (Admin)'
+      : `${sender?.firstName || ''} ${sender?.lastName || ''}`.trim() || sender?.email?.split('@')[0] || 'Counterparty';
+
     return {
       id: msg.id,
       senderId: msg.senderId,
+      senderRole,
+      senderName,
       isMe: true,
       isSystem: false,
+      isAdmin: isAdminIntervention,
       message: msg.message,
       attachmentUrl: msg.attachmentUrl || undefined,
       time: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,

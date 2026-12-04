@@ -6079,6 +6079,7 @@ class AdminController {
                             select: {
                                 id: true,
                                 email: true,
+                                phone: true,
                                 firstName: true,
                                 lastName: true,
                                 displayName: true,
@@ -6095,6 +6096,7 @@ class AdminController {
                             select: {
                                 id: true,
                                 email: true,
+                                phone: true,
                                 firstName: true,
                                 lastName: true,
                                 displayName: true,
@@ -6360,6 +6362,40 @@ class AdminController {
                 message: `Order ${order.orderCode} resolved with status ${nextStatus}`,
                 resolution,
             });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * Admin: Retrieve live P2P Order chat transcript & payment details for any order
+     */
+    async getP2POrderMessages(req, res, next) {
+        try {
+            const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
+            const userRole = req.user?.role || 'ADMIN';
+            const id = String(req.params.id);
+            const chat = await p2p_service_1.p2pService.getOrderMessages(id, adminUserId, userRole);
+            res.json({ success: true, data: chat });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * Admin: Send a live chat message (or receipt attachment) to Buyer, Seller, or Both Parties on any P2P Order
+     */
+    async sendP2POrderMessage(req, res, next) {
+        try {
+            const adminUserId = req.user?.id ? String(req.user.id) : 'SYSTEM_ADMIN';
+            const userRole = req.user?.role || 'ADMIN';
+            const id = String(req.params.id);
+            const { message, attachmentUrl, targetParty } = req.body || {};
+            if ((!message || !String(message).trim()) && !attachmentUrl) {
+                return res.status(400).json({ success: false, message: 'Message text or attachment cannot be empty' });
+            }
+            const msg = await p2p_service_1.p2pService.sendOrderMessage(id, adminUserId, String(message || ''), attachmentUrl, userRole, targetParty);
+            res.status(201).json({ success: true, data: msg });
         }
         catch (err) {
             next(err);

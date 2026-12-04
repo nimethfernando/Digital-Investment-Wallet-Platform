@@ -281,6 +281,8 @@ router.post('/p2p/applications/:id/request-reupload', requireRole([Role.ADMIN, R
   adminController.requestP2PApplicationReupload(req, res, next)
 );
 router.get('/p2p/orders', (req, res, next) => adminController.getP2POrders(req, res, next));
+router.get('/p2p/orders/:id/messages', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.getP2POrderMessages(req, res, next));
+router.post('/p2p/orders/:id/messages', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.sendP2POrderMessage(req, res, next));
 router.post('/p2p/orders/:id/fulfill', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.fulfillP2POrder(req, res, next));
 router.post('/p2p/orders/:id/cancel', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.cancelP2POrder(req, res, next));
 router.post('/p2p/orders/:id/freeze', requireRole([Role.ADMIN]), (req, res, next) => adminController.freezeP2POrder(req, res, next));
