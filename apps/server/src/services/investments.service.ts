@@ -809,7 +809,7 @@ export class InvestmentsService {
     );
     const earlyExitPermitted = Boolean(Number(c.earlyExitPermitted ?? 0) === 1 || c.earlyExitPermitted === true);
     const rawEarlyExitFee = Number(c.earlyExitFeePct ?? 5.0);
-    const earlyExitFeePct = rawEarlyExitFee === 15.0 ? 5.0 : rawEarlyExitFee;
+    const earlyExitFeePct = Number.isFinite(rawEarlyExitFee) && rawEarlyExitFee >= 0 ? rawEarlyExitFee : 5.0;
     const earlyExitConditions =
       c.earlyExitConditions && String(c.earlyExitConditions).trim()
         ? String(c.earlyExitConditions).trim()

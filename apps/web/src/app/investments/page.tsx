@@ -345,12 +345,34 @@ export default function InvestmentsMarketplacePage() {
   const [redeemingCommitmentId, setRedeemingCommitmentId] = useState<string | null>(null);
   const [redeemFeedback, setRedeemFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  const refreshSingleCampaign = async (campaign: StartupItem) => {
+    try {
+      const slugOrId = campaign.slug || campaign.id;
+      if (!slugOrId) return;
+      const res = await api.get(`/investments/campaigns/${encodeURIComponent(slugOrId)}?_t=${Date.now()}`);
+      if (res.data?.success && res.data?.data) {
+        const fresh: StartupItem = res.data.data;
+        setSelectedCampaign((prev) => (prev && prev.id === fresh.id ? fresh : prev));
+        setCampaigns((prev) => prev.map((item) => (item.id === fresh.id ? fresh : item)));
+      }
+    } catch {
+      // keep currently displayed data if background refresh fails
+    }
+  };
+
+  const openDetailsModal = (campaign: StartupItem) => {
+    setSelectedCampaign(campaign);
+    setDetailsModalOpen(true);
+    refreshSingleCampaign(campaign);
+  };
+
   const openContactModal = (campaign: StartupItem) => {
     setSelectedCampaign(campaign);
     setContactSubject(`Investor Inquiry: ${campaign.companyName}`);
     setContactMessage('');
     setContactFeedback(null);
     setContactModalOpen(true);
+    refreshSingleCampaign(campaign);
   };
 
   const handleSubmitContactInquiry = async (e: React.FormEvent) => {
@@ -497,6 +519,18 @@ export default function InvestmentsMarketplacePage() {
 
   useEffect(() => {
     fetchCampaigns();
+  }, [industryFilter, countryFilter, instrumentFilter, fundingTypeFilter, sortBy, campaignsPage, campaignsPageSize, user?.id]);
+
+  // Automatically re-sync startups when returning to this browser tab so any Admin updates show immediately
+  useEffect(() => {
+    let lastRefreshAt = Date.now();
+    const onFocus = () => {
+      if (Date.now() - lastRefreshAt < 3000) return;
+      lastRefreshAt = Date.now();
+      fetchCampaigns();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [industryFilter, countryFilter, instrumentFilter, fundingTypeFilter, sortBy, campaignsPage, campaignsPageSize, user?.id]);
 
   useEffect(() => {
@@ -1147,10 +1181,7 @@ export default function InvestmentsMarketplacePage() {
               {/* Company Title & Tagline (Clickable to open full scrollable Company & Terms modal) */}
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedCampaign(c);
-                  setDetailsModalOpen(true);
-                }}
+                onClick={() => openDetailsModal(c)}
                 className="w-full text-left group/title cursor-pointer focus:outline-none"
                 title={`Click to view complete company details, valuation, lock-in, documents & risks for ${c.companyName}`}
               >
@@ -1298,10 +1329,7 @@ export default function InvestmentsMarketplacePage() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedCampaign(c);
-                    setDetailsModalOpen(true);
-                  }}
+                  onClick={() => openDetailsModal(c)}
                   className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
                 >
                   View Full Startup Details →
@@ -1322,6 +1350,7 @@ export default function InvestmentsMarketplacePage() {
                     setInvestDueDiligenceAccepted(false);
                     setInvestMsg(null);
                     setInvestModalOpen(true);
+                    refreshSingleCampaign(c);
                   }}
                   className="py-3 rounded-2xl font-bold text-xs bg-slate-900 hover:bg-black dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                 >
@@ -1331,10 +1360,7 @@ export default function InvestmentsMarketplacePage() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedCampaign(c);
-                    setDetailsModalOpen(true);
-                  }}
+                  onClick={() => openDetailsModal(c)}
                   className="py-3 rounded-2xl font-bold text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5 text-emerald-500" />
@@ -1534,6 +1560,47 @@ export default function InvestmentsMarketplacePage() {
                     </span>
                   </div>
                 </div>
+                {(Number(selectedCampaign.expectedReturnPct || 0) > 0 || Number(selectedCampaign.performancePct || 0) !== 0) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    {Number(selectedCampaign.expectedReturnPct || 0) > 0 && (
+                      <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-500/30 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold uppercase block">
+                            Target / Projected Return (Not Guaranteed)
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            Startup-provided forward target
+                          </span>
+                        </div>
+                        <span className="text-sm font-black font-mono text-emerald-600 dark:text-emerald-400">
+                          +{Number(selectedCampaign.expectedReturnPct).toFixed(1)}%
+                        </span>
+                      </div>
+                    )}
+                    {Number(selectedCampaign.performancePct || 0) !== 0 && (
+                      <div className="p-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-500/30 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] text-indigo-700 dark:text-indigo-300 font-bold uppercase block">
+                            Reported Valuation Performance
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                            Cumulative marked valuation change
+                          </span>
+                        </div>
+                        <span
+                          className={`text-sm font-black font-mono ${
+                            Number(selectedCampaign.performancePct) >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-500'
+                          }`}
+                        >
+                          {Number(selectedCampaign.performancePct) >= 0 ? '+' : ''}
+                          {Number(selectedCampaign.performancePct).toFixed(2)}%
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* 2. Company Details, Business Model & Founders (only filled fields rendered) */}
@@ -2271,6 +2338,14 @@ export default function InvestmentsMarketplacePage() {
                       <ShieldCheck className="w-4 h-4 shrink-0" />
                       <span>Due-Diligence &amp; Verification Provenance Breakdown</span>
                     </div>
+                    {selectedCampaign.dueDiligenceSummary && selectedCampaign.dueDiligenceSummary.trim() && (
+                      <div className="p-3 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-emerald-500/30 text-[11px] text-slate-700 dark:text-slate-300 whitespace-pre-line">
+                        <strong className="block text-[10px] uppercase text-emerald-700 dark:text-emerald-400 mb-1">
+                          Due Diligence Summary
+                        </strong>
+                        {selectedCampaign.dueDiligenceSummary.trim()}
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {Object.entries(selectedCampaign.verificationClassification).map(([key, item]) => {
                         const vMeta = getProvenanceMeta(item.status);

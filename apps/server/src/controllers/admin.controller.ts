@@ -2002,7 +2002,7 @@ export class AdminController {
         const commitM = Math.max(lockM, Number(lMeta.commitmentPeriodMonths ?? lockM));
         const earlyExitPermitted = Boolean(Number(lMeta.earlyExitPermitted ?? 0) === 1);
         const rawLexitPct = Number(lMeta.earlyExitFeePct ?? 5.0);
-        const earlyExitFeePct = rawLexitPct === 15.0 ? 5.0 : rawLexitPct;
+        const earlyExitFeePct = Number.isFinite(rawLexitPct) && rawLexitPct >= 0 ? rawLexitPct : 5.0;
         const remainingRequirement = Math.max(
           0,
           Number((Number(l.fundingTarget || 0) - Number(l.verifiedFundsRaised || 0)).toFixed(2))
@@ -3047,6 +3047,8 @@ export class AdminController {
         providerNotes,
       } = req.body;
 
+      await investmentsService.ensureVentureSchema();
+
       const listing = await prisma.startupListing.findUnique({
         where: { id: listingId },
         include: { investments: true },
@@ -3075,10 +3077,53 @@ export class AdminController {
       const updateData: any = {
         valuation: newValuation,
         stage: stage || listing.stage,
-        financialHighlights: growthNotes
-          ? `${listing.financialHighlights || ''}\n[${new Date().toISOString()}] ${growthNotes}`
-          : listing.financialHighlights,
       };
+
+      // Cleanly apply edited financialHighlights first, then merge optional growthNotes without corrupting JSON
+      const cleanGrowthNote = typeof growthNotes === 'string' ? growthNotes.trim() : '';
+      if (financialHighlights !== undefined || cleanGrowthNote) {
+        let baseFh: any = null;
+        if (financialHighlights !== undefined) {
+          if (typeof financialHighlights === 'string') {
+            const t = financialHighlights.trim();
+            if (t) {
+              try {
+                baseFh = JSON.parse(t);
+              } catch {
+                baseFh = t;
+              }
+            }
+          } else if (financialHighlights && typeof financialHighlights === 'object' && Object.keys(financialHighlights).length > 0) {
+            baseFh = { ...financialHighlights };
+          }
+        } else if (listing.financialHighlights) {
+          try {
+            baseFh = JSON.parse(listing.financialHighlights);
+          } catch {
+            baseFh = listing.financialHighlights;
+          }
+        }
+
+        if (cleanGrowthNote) {
+          const noteKey = `Update (${new Date().toISOString().slice(0, 10)})`;
+          if (baseFh && typeof baseFh === 'object' && !Array.isArray(baseFh)) {
+            baseFh[noteKey] = cleanGrowthNote;
+          } else if (typeof baseFh === 'string' && baseFh.trim()) {
+            baseFh = `${baseFh.trim()}\n${noteKey}: ${cleanGrowthNote}`;
+          } else {
+            baseFh = { [noteKey]: cleanGrowthNote };
+          }
+        }
+
+        updateData.financialHighlights =
+          baseFh === null
+            ? null
+            : typeof baseFh === 'string'
+            ? baseFh
+            : Object.keys(baseFh).length > 0
+            ? JSON.stringify(baseFh)
+            : null;
+      }
 
       if (companyName !== undefined && String(companyName).trim()) updateData.companyName = String(companyName).trim();
       if (tagline !== undefined) updateData.tagline = String(tagline).trim();
@@ -3097,14 +3142,6 @@ export class AdminController {
       if (problemSolution !== undefined) updateData.problemSolution = problemSolution || null;
       if (businessModel !== undefined) updateData.businessModel = businessModel || null;
       if (marketOpportunity !== undefined) updateData.marketOpportunity = marketOpportunity || null;
-      if (financialHighlights !== undefined && !growthNotes) {
-        updateData.financialHighlights =
-          typeof financialHighlights === 'string'
-            ? financialHighlights || null
-            : financialHighlights
-            ? JSON.stringify(financialHighlights)
-            : null;
-      }
       if (pitchDeckUrl !== undefined) updateData.pitchDeckUrl = pitchDeckUrl || null;
       if (req.body.founders !== undefined) {
         updateData.founders =
@@ -3372,8 +3409,8 @@ export class AdminController {
             listingId
           );
         }
-      } catch {
-        // Ignore if column not ready
+      } catch (extErr: any) {
+        console.warn('[AdminUpdateStartup] Extended columns update warning:', extErr?.message || extErr);
       }
 
       const lockChanged =

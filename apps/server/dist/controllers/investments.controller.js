@@ -58,6 +58,7 @@ class InvestmentsController {
      */
     async getCampaign(req, res, next) {
         try {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
             const userId = req.user?.id || req.user?.userId;
             const role = String(req.user?.role || '').toUpperCase();
             const isAdmin = role === 'ADMIN' || role === 'STAFF' || role === 'SUPER_ADMIN';

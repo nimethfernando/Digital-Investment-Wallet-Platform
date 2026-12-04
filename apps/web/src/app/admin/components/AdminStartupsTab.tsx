@@ -240,6 +240,7 @@ export default function AdminStartupsTab({
     registryVerifyUrl: string;
     pitchDeckUrl: string;
     extraLinks: { label: string; url: string }[];
+    preservedLinks?: Record<string, string>;
   }>({
     websiteUrl: '',
     linkedinUrl: '',
@@ -248,6 +249,7 @@ export default function AdminStartupsTab({
     registryVerifyUrl: '',
     pitchDeckUrl: '',
     extraLinks: [],
+    preservedLinks: {},
   });
   const [editExtraLabel, setEditExtraLabel] = useState('');
   const [editExtraUrl, setEditExtraUrl] = useState('');
@@ -255,7 +257,7 @@ export default function AdminStartupsTab({
   const [editDocTitle, setEditDocTitle] = useState('');
   const [editCommitmentMonths, setEditCommitmentMonths] = useState('12');
   const [editEarlyExitPermitted, setEditEarlyExitPermitted] = useState(false);
-  const [editEarlyExitFeePct, setEditEarlyExitFeePct] = useState('15.0');
+  const [editEarlyExitFeePct, setEditEarlyExitFeePct] = useState('5.0');
   const [editEarlyExitConditions, setEditEarlyExitConditions] = useState('');
   const [editExitConditions, setEditExitConditions] = useState('');
   const [editDistributionStructure, setEditDistributionStructure] = useState('');
@@ -313,25 +315,51 @@ export default function AdminStartupsTab({
   const [exitOverrideReason, setExitOverrideReason] = useState('');
   const [distributingExit, setDistributingExit] = useState(false);
 
-  const pruneOptionalLinks = (links: {
-    websiteUrl: string;
-    linkedinUrl: string;
-    twitterUrl: string;
-    githubUrl: string;
-    registryVerifyUrl: string;
-    pitchDeckUrl: string;
-    extraLinks: { label: string; url: string }[];
-  }) => {
+  const normalizeOptionalUrl = (val: string): string => {
+    const t = (val || '').trim();
+    if (!t) return '';
+    if (/^https?:\/\//i.test(t) || t.startsWith('/') || t.startsWith('@') || t.startsWith('mailto:') || t.startsWith('tel:')) {
+      return t;
+    }
+    return `https://${t}`;
+  };
+
+  const pruneOptionalLinks = (
+    links: {
+      websiteUrl: string;
+      linkedinUrl: string;
+      twitterUrl: string;
+      githubUrl: string;
+      registryVerifyUrl: string;
+      pitchDeckUrl: string;
+      extraLinks: { label: string; url: string }[];
+      preservedLinks?: Record<string, string>;
+    },
+    pendingExtra?: { label: string; url: string }
+  ) => {
     const out: Record<string, any> = {};
-    if (links.websiteUrl?.trim()) out.websiteUrl = links.websiteUrl.trim();
-    if (links.linkedinUrl?.trim()) out.linkedinUrl = links.linkedinUrl.trim();
-    if (links.twitterUrl?.trim()) out.twitterUrl = links.twitterUrl.trim();
-    if (links.githubUrl?.trim()) out.githubUrl = links.githubUrl.trim();
-    if (links.registryVerifyUrl?.trim()) out.registryVerifyUrl = links.registryVerifyUrl.trim();
-    if (links.pitchDeckUrl?.trim()) out.pitchDeckUrl = links.pitchDeckUrl.trim();
-    const validExtra = (links.extraLinks || [])
+    // Preserve any additional link fields (e.g. youtube, instagram, facebook, telegram, pressMedia)
+    if (links.preservedLinks && typeof links.preservedLinks === 'object') {
+      for (const [k, v] of Object.entries(links.preservedLinks)) {
+        if (typeof v === 'string' && v.trim()) out[k] = v.trim();
+      }
+    }
+    if (links.websiteUrl?.trim()) out.websiteUrl = normalizeOptionalUrl(links.websiteUrl);
+    if (links.linkedinUrl?.trim()) out.linkedinUrl = normalizeOptionalUrl(links.linkedinUrl);
+    if (links.twitterUrl?.trim()) out.twitterUrl = normalizeOptionalUrl(links.twitterUrl);
+    if (links.githubUrl?.trim()) out.githubUrl = normalizeOptionalUrl(links.githubUrl);
+    if (links.registryVerifyUrl?.trim()) out.registryVerifyUrl = normalizeOptionalUrl(links.registryVerifyUrl);
+    if (links.pitchDeckUrl?.trim()) out.pitchDeckUrl = normalizeOptionalUrl(links.pitchDeckUrl);
+    const combinedExtra = [...(links.extraLinks || [])];
+    if (pendingExtra?.url?.trim()) {
+      combinedExtra.push({
+        label: pendingExtra.label?.trim() || 'External Link',
+        url: normalizeOptionalUrl(pendingExtra.url),
+      });
+    }
+    const validExtra = combinedExtra
       .filter((x) => x && x.url?.trim())
-      .map((x) => ({ label: (x.label || 'External Link').trim(), url: x.url.trim() }));
+      .map((x) => ({ label: (x.label || 'External Link').trim(), url: normalizeOptionalUrl(x.url) }));
     if (validExtra.length > 0) out.extraLinks = validExtra;
     return Object.keys(out).length > 0 ? out : null;
   };
@@ -468,6 +496,27 @@ export default function AdminStartupsTab({
     setNewRiskFactors(listing.riskFactors || '');
     const rawLinks =
       listing.officialLinks && typeof listing.officialLinks === 'object' ? listing.officialLinks : {};
+    const managedLinkKeys = new Set([
+      'website',
+      'websiteUrl',
+      'linkedin',
+      'linkedinUrl',
+      'twitter',
+      'twitterUrl',
+      'github',
+      'githubUrl',
+      'registryUrl',
+      'registryVerifyUrl',
+      'pitchDeck',
+      'pitchDeckUrl',
+      'extraLinks',
+    ]);
+    const preservedLinks: Record<string, string> = {};
+    for (const [k, v] of Object.entries(rawLinks)) {
+      if (!managedLinkKeys.has(k) && typeof v === 'string' && v.trim()) {
+        preservedLinks[k] = v.trim();
+      }
+    }
     setEditLinks({
       websiteUrl: rawLinks.websiteUrl || rawLinks.website || '',
       linkedinUrl: rawLinks.linkedinUrl || rawLinks.linkedin || '',
@@ -476,6 +525,7 @@ export default function AdminStartupsTab({
       registryVerifyUrl: rawLinks.registryVerifyUrl || rawLinks.registryUrl || '',
       pitchDeckUrl: rawLinks.pitchDeckUrl || rawLinks.pitchDeck || listing.pitchDeckUrl || '',
       extraLinks: Array.isArray(rawLinks.extraLinks) ? rawLinks.extraLinks : [],
+      preservedLinks,
     });
     setEditExtraLabel('');
     setEditExtraUrl('');
@@ -483,7 +533,7 @@ export default function AdminStartupsTab({
     setEditDocTitle('');
     setEditCommitmentMonths(String(listing.commitmentPeriodMonths ?? listing.lockInMonths ?? '12'));
     setEditEarlyExitPermitted(Boolean(listing.earlyExitPermitted));
-    setEditEarlyExitFeePct(String(listing.earlyExitFeePct ?? '15.0'));
+    setEditEarlyExitFeePct(String(listing.earlyExitFeePct ?? '5.0'));
     setEditEarlyExitConditions(listing.earlyExitConditions || '');
     setEditExitConditions(listing.exitConditions || '');
     setEditDistributionStructure(listing.distributionStructure || '');
@@ -540,6 +590,19 @@ export default function AdminStartupsTab({
     setSavingValuation(true);
     try {
       const parsedFinancialHighlights = parseKeyValueLines(editFinancialHighlightsText);
+      // Auto-include any typed custom link or YouTube video even if Admin clicked Save directly without pressing "+ Add"
+      const finalLinksPayload = pruneOptionalLinks(editLinks, { label: editExtraLabel, url: editExtraUrl });
+      const finalVideosPayload = newVideoUrl.trim()
+        ? [
+            ...editVideos,
+            {
+              title: newVideoTitle.trim() || 'Founder Video',
+              category: newVideoCategory,
+              youtubeUrl: normalizeOptionalUrl(newVideoUrl),
+              description: newVideoDesc.trim() || undefined,
+            },
+          ]
+        : editVideos;
       const res = await api.patch(
         `/admin/investments/listings/${selectedListing.id}/valuation`,
         {
@@ -575,16 +638,16 @@ export default function AdminStartupsTab({
           dueDiligenceSummary: newDueDiligenceSummary,
           registrationDetails: newRegistrationDetails,
           riskFactors: newRiskFactors,
-          pitchDeckUrl: editLinks.pitchDeckUrl?.trim() || null,
-          officialLinks: pruneOptionalLinks(editLinks),
+          pitchDeckUrl: editLinks.pitchDeckUrl?.trim() ? normalizeOptionalUrl(editLinks.pitchDeckUrl) : null,
+          officialLinks: finalLinksPayload,
           supportingDocuments: editDocs.length > 0 ? editDocs : null,
           commitmentPeriodMonths: parseInt(editCommitmentMonths || newLockInMonths || '12', 10),
           earlyExitPermitted: editEarlyExitPermitted,
-          earlyExitFeePct: parseFloat(editEarlyExitFeePct || '15'),
+          earlyExitFeePct: parseFloat(editEarlyExitFeePct || '5'),
           earlyExitConditions: editEarlyExitConditions || null,
           exitConditions: editExitConditions || null,
           distributionStructure: editDistributionStructure || null,
-          videos: editVideos,
+          videos: finalVideosPayload,
           growthNotes,
           providerName: provName,
           providerInvestedAmount: parseFloat(provInvestedAmt || '0') || 0,
@@ -2755,42 +2818,42 @@ export default function AdminStartupsTab({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
-                      type="url"
+                      type="text"
                       placeholder="Official Website URL (https://...)"
                       value={editLinks.websiteUrl}
                       onChange={(e) => setEditLinks((p) => ({ ...p, websiteUrl: e.target.value }))}
                       className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                     />
                     <input
-                      type="url"
+                      type="text"
                       placeholder="LinkedIn Company Page (https://linkedin.com/company/...)"
                       value={editLinks.linkedinUrl}
                       onChange={(e) => setEditLinks((p) => ({ ...p, linkedinUrl: e.target.value }))}
                       className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                     />
                     <input
-                      type="url"
+                      type="text"
                       placeholder="X / Twitter Profile (https://x.com/...)"
                       value={editLinks.twitterUrl}
                       onChange={(e) => setEditLinks((p) => ({ ...p, twitterUrl: e.target.value }))}
                       className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                     />
                     <input
-                      type="url"
+                      type="text"
                       placeholder="Corporate Registry / SEC / Regulatory Filing Link"
                       value={editLinks.registryVerifyUrl}
                       onChange={(e) => setEditLinks((p) => ({ ...p, registryVerifyUrl: e.target.value }))}
                       className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                     />
                     <input
-                      type="url"
+                      type="text"
                       placeholder="GitHub / Product Demo URL"
                       value={editLinks.githubUrl}
                       onChange={(e) => setEditLinks((p) => ({ ...p, githubUrl: e.target.value }))}
                       className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                     />
                     <input
-                      type="url"
+                      type="text"
                       placeholder="Pitch Deck / Data Room External URL"
                       value={editLinks.pitchDeckUrl}
                       onChange={(e) => setEditLinks((p) => ({ ...p, pitchDeckUrl: e.target.value }))}
@@ -2806,7 +2869,7 @@ export default function AdminStartupsTab({
                       className="flex-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                     />
                     <input
-                      type="url"
+                      type="text"
                       placeholder="https://..."
                       value={editExtraUrl}
                       onChange={(e) => setEditExtraUrl(e.target.value)}
@@ -2946,7 +3009,7 @@ export default function AdminStartupsTab({
                       <option value="BUSINESS_UPDATE">Business Update</option>
                     </select>
                     <input
-                      type="url"
+                      type="text"
                       placeholder="YouTube URL (https://www.youtube.com/watch?v=...)"
                       value={newVideoUrl}
                       onChange={(e) => setNewVideoUrl(e.target.value)}

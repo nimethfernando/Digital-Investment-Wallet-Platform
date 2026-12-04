@@ -70,6 +70,7 @@ export class InvestmentsController {
    */
   async getCampaign(req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const userId = (req as any).user?.id || (req as any).user?.userId;
       const role = String((req as any).user?.role || '').toUpperCase();
       const isAdmin = role === 'ADMIN' || role === 'STAFF' || role === 'SUPER_ADMIN';
