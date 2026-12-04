@@ -280,7 +280,9 @@ export class GlobalMoneyTransferService {
   }) {
     const { sendingAmount, recipientCurrency } = params;
     if (!sendingAmount || sendingAmount <= 0 || Number.isNaN(sendingAmount)) {
-      throw new Error('Please enter a valid sending amount.');
+      const err = new Error('Please enter a valid sending amount.');
+      (err as any).statusCode = 400;
+      throw err;
     }
 
     const fromCur = (params.sendingCurrency || 'USD').toUpperCase();
@@ -302,7 +304,9 @@ export class GlobalMoneyTransferService {
     const minSendingLimit = new Decimal(minAmountSetting?.value || '10.00');
     const sendAmtDec = new Decimal(sendingAmount);
     if (sendAmtDec.lessThan(minSendingLimit)) {
-      throw new Error(`Minimum sending amount is $${minSendingLimit.toFixed(2)} ${fromCur}.`);
+      const err = new Error(`Minimum sending amount is $${minSendingLimit.toFixed(2)} ${fromCur}.`);
+      (err as any).statusCode = 400;
+      throw err;
     }
 
     // Admin Exchange Rate Adjustment (reduction to recipient currency rate so bank never incurs forex loss)

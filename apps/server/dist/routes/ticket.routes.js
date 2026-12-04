@@ -14,6 +14,7 @@ router.get('/', (req, res, next) => ticket_controller_1.ticketController.getUser
 router.get('/admin/all', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ticket_controller_1.ticketController.getAllTicketsAdmin(req, res, next));
 router.post('/admin/:id/reply', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ticket_controller_1.ticketController.addReply(req, res, next));
 router.put('/admin/:id/status', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ticket_controller_1.ticketController.updateTicketStatusAdmin(req, res, next));
+router.patch('/admin/:id/status', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ticket_controller_1.ticketController.updateTicketStatusAdmin(req, res, next));
 // Individual ticket endpoints
 router.get('/:id', (req, res, next) => ticket_controller_1.ticketController.getTicketDetails(req, res, next));
 router.post('/:id/reply', (req, res, next) => ticket_controller_1.ticketController.addReply(req, res, next));

@@ -7110,12 +7110,12 @@ export class AdminController {
           returns: true,
         },
         orderBy: { createdAt: 'asc' },
-      }),
+      }).catch(() => []),
       prisma.depositRequest.findMany({
         where: { status: DepositStatus.PENDING },
         include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
         orderBy: { createdAt: 'asc' },
-      }),
+      }).catch(() => []),
       prisma.withdrawalRequest.findMany({
         where: {
           status: {
@@ -7127,12 +7127,12 @@ export class AdminController {
           package: { select: { packageCode: true } },
         },
         orderBy: { createdAt: 'asc' },
-      }),
+      }).catch(() => []),
       prisma.kycDocument.findMany({
         where: { status: KycStatus.PENDING },
         include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
         orderBy: { createdAt: 'asc' },
-      }),
+      }).catch(() => []),
     ]);
 
     const [pendingTransfersList, openTicketsList, disputedP2PList, pendingInquiriesList] = await Promise.all([
@@ -7140,12 +7140,12 @@ export class AdminController {
         where: { status: { in: ['SUBMITTED', 'COMPLIANCE_SCREENED', 'PROCESSING'] } },
         include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
         orderBy: { createdAt: 'asc' },
-      }),
+      }).catch(() => []),
       prisma.supportTicket.findMany({
         where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
         include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
         orderBy: { createdAt: 'asc' },
-      }),
+      }).catch(() => []),
       prisma.p2POrder.findMany({
         where: { status: { in: [P2POrderStatus.DISPUTED, P2POrderStatus.FROZEN] } },
         include: {
@@ -7154,11 +7154,11 @@ export class AdminController {
           offer: { select: { fiatCurrency: true, cryptoCurrency: true } },
         },
         orderBy: { createdAt: 'asc' },
-      }),
+      }).catch(() => []),
       prisma.inquiry.findMany({
         where: { status: 'NEW' },
         orderBy: { createdAt: 'asc' },
-      }),
+      }).catch(() => []),
     ]);
 
     const last72Hours = new Date(now.getTime() - 72 * 60 * 60 * 1000);
@@ -7190,21 +7190,34 @@ export class AdminController {
         },
         orderBy: { createdAt: 'desc' },
         take: 100,
-      }),
+      }).catch(() => []),
       prisma.otcDesk.findMany({
         where: { status: 'UNDER_REVIEW' },
         include: {
           user: { select: { id: true, email: true, firstName: true, lastName: true } },
         },
         orderBy: { createdAt: 'asc' },
-      }),
-      prisma.p2POnboardingApplication.findMany({
-        where: { status: 'PENDING' },
-        include: {
-          user: { select: { id: true, email: true, firstName: true, lastName: true } },
-        },
-        orderBy: { createdAt: 'asc' },
-      }),
+      }).catch(() => []),
+      (async () => {
+        const rawApps = await prisma.p2POnboardingApplication
+          .findMany({
+            where: { status: 'PENDING' },
+            orderBy: { createdAt: 'asc' },
+          })
+          .catch(() => []);
+        if (rawApps.length === 0) return [];
+        const userIds = Array.from(new Set(rawApps.map((a) => a.userId).filter(Boolean)));
+        const users = await prisma.user
+          .findMany({
+            where: { id: { in: userIds } },
+            select: { id: true, email: true, firstName: true, lastName: true },
+          })
+          .catch(() => []);
+        const userMap = new Map(users.map((u) => [u.id, u]));
+        return rawApps
+          .filter((a) => userMap.has(a.userId))
+          .map((a) => ({ ...a, user: userMap.get(a.userId)! }));
+      })(),
       prisma.otcInquiry
         .findMany({
           where: { status: 'OPEN' },

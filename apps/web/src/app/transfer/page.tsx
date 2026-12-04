@@ -463,7 +463,7 @@ export default function GlobalMoneyTransferPage() {
   // Calculate live quote from server with race-condition protection
   const fetchQuote = async (amountToQuote: number) => {
     const seq = ++quoteReqSeqRef.current;
-    if (!amountToQuote || amountToQuote <= 0) {
+    if (!amountToQuote || amountToQuote < minSendingLimit) {
       setQuote(null);
       setQuoteLoading(false);
       setQuoteError(null);
@@ -946,7 +946,7 @@ export default function GlobalMoneyTransferPage() {
               {sendingAmount > 0 && sendingAmount < minSendingLimit && (
                 <p className="text-xs font-semibold text-rose-500 flex items-center gap-1 mt-1">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Minimum sending amount is ${minSendingLimit.toFixed(2)} ${sendingCurrency}.</span>
+                  <span>Minimum sending amount is ${minSendingLimit.toFixed(2)} {sendingCurrency}.</span>
                 </p>
               )}
             </div>

@@ -22,6 +22,9 @@ router.post('/admin/:id/reply', requireRole([Role.ADMIN, Role.STAFF]), (req, res
 router.put('/admin/:id/status', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) =>
   ticketController.updateTicketStatusAdmin(req, res, next)
 );
+router.patch('/admin/:id/status', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) =>
+  ticketController.updateTicketStatusAdmin(req, res, next)
+);
 
 // Individual ticket endpoints
 router.get('/:id', (req, res, next) => ticketController.getTicketDetails(req, res, next));

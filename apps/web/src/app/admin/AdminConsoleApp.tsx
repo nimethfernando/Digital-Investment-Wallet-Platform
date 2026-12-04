@@ -1166,7 +1166,7 @@ export default function AdminPortalPage() {
       const res = await api.post('/admin/ledger/purge-e2e-sweeps');
       if (res.data?.success) {
         showToast(res.data.message || 'Automated test sweeps purged successfully.', 'success');
-        const revRes = await api.get('/admin/ledger/platform-revenue');
+        const revRes = await api.get('/admin/ledger/revenue');
         if (revRes.data?.success) setPlatformRevenue(revRes.data.data);
         await loadData();
       }
@@ -1182,6 +1182,18 @@ export default function AdminPortalPage() {
       loadData();
     }
   }, [activeTab, isAdmin]);
+
+  // Ensure client directory is loaded whenever global action modals (Deploy FD / Credit Deposit) open from any tab
+  useEffect(() => {
+    if (!isAdmin || (!deployPackageModalOpen && !manualDepositModalOpen) || users.length > 0) return;
+    api
+      .get('/admin/users?limit=1000')
+      .then((res) => {
+        const list = res.data?.data?.users || res.data?.users || res.data?.data;
+        if (Array.isArray(list)) setUsers(list);
+      })
+      .catch(() => {});
+  }, [isAdmin, deployPackageModalOpen, manualDepositModalOpen, users.length]);
 
   // Handle Date-Based Monthly Returns Job across active packages (credits ONLY packages with completed monthly cycles)
   const handleTriggerMonthlyReturns = async () => {

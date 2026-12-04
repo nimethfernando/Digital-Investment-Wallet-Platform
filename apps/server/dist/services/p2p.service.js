@@ -4517,43 +4517,57 @@ class P2PService {
         if (statusFilter && statusFilter.toUpperCase() !== 'ALL') {
             where.status = statusFilter.toUpperCase();
         }
-        if (searchFilter && searchFilter.trim()) {
-            const q = searchFilter.trim();
-            where.OR = [
-                { applicationCode: { contains: q } },
-                { sourceOfFunds: { contains: q } },
-                { user: { email: { contains: q } } },
-                { user: { firstName: { contains: q } } },
-                { user: { lastName: { contains: q } } },
-                { user: { displayName: { contains: q } } },
-            ];
-        }
-        const apps = await prisma_1.prisma.p2POnboardingApplication.findMany({
+        // Fetch raw applications first and manually join existing users so orphaned userIds never crash Prisma
+        const rawApps = await prisma_1.prisma.p2POnboardingApplication.findMany({
             where,
-            include: {
-                user: {
-                    select: {
-                        id: true,
-                        email: true,
-                        firstName: true,
-                        lastName: true,
-                        displayName: true,
-                        country: true,
-                        kycStatus: true,
-                        p2pOnboardingStatus: true,
-                        isP2pMerchant: true,
-                        p2pBlocked: true,
-                        createdAt: true,
-                        kycDocuments: {
-                            orderBy: { createdAt: 'desc' },
-                            take: 5,
-                        },
+            orderBy: { createdAt: 'desc' },
+            take: 250,
+        });
+        const userIds = Array.from(new Set(rawApps.map((a) => a.userId).filter(Boolean)));
+        const users = userIds.length > 0
+            ? await prisma_1.prisma.user.findMany({
+                where: { id: { in: userIds } },
+                select: {
+                    id: true,
+                    email: true,
+                    firstName: true,
+                    lastName: true,
+                    displayName: true,
+                    country: true,
+                    kycStatus: true,
+                    p2pOnboardingStatus: true,
+                    isP2pMerchant: true,
+                    p2pBlocked: true,
+                    createdAt: true,
+                    kycDocuments: {
+                        orderBy: { createdAt: 'desc' },
+                        take: 5,
                     },
                 },
-            },
-            orderBy: { createdAt: 'desc' },
-            take: 100,
-        });
+            })
+            : [];
+        const userMap = new Map(users.map((u) => [u.id, u]));
+        const q = (searchFilter || '').trim().toLowerCase();
+        const apps = rawApps
+            .filter((a) => userMap.has(a.userId))
+            .map((a) => ({ ...a, user: userMap.get(a.userId) }))
+            .filter((a) => {
+            if (!q)
+                return true;
+            const hay = [
+                a.applicationCode,
+                a.sourceOfFunds,
+                a.user.email,
+                a.user.firstName,
+                a.user.lastName,
+                a.user.displayName,
+            ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+            return hay.includes(q);
+        })
+            .slice(0, 100);
         return apps.map((a) => ({
             id: a.id,
             applicationCode: a.applicationCode,

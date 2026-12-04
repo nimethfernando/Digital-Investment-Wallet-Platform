@@ -12,6 +12,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { useFeatureControls } from '../context/FeatureControlContext';
+import { AvailableBalanceBanner } from './AvailableBalanceBanner';
 
 interface ChooseSendMethodModalProps {
   isOpen: boolean;
@@ -86,6 +87,13 @@ export const ChooseSendMethodModal: React.FC<ChooseSendMethodModalProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Live Available Balance Preview */}
+        <AvailableBalanceBanner
+          mode="usd_or_usdt"
+          compact
+          label="Available Spendable Balance"
+        />
 
         {/* Transfer Options matching RedotPay */}
         <div className="space-y-3">
