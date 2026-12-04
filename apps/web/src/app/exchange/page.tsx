@@ -1716,176 +1716,6 @@ export default function ExchangeDeskPage() {
         </div>
       )}
 
-      {/* My Active / Recent OTC Escrow Trades */}
-      {user && myTrades.length > 0 && (
-        <div id="otc-active-trades" className="p-5 rounded-3xl bg-slate-900/90 border border-emerald-500/30 text-white space-y-3 shadow-lg scroll-mt-20">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-black flex items-center gap-2 text-emerald-400">
-              <MessageSquare className="w-4 h-4" />
-              <span>Your Active &amp; Recent OTC Escrow Trades ({myTrades.length})</span>
-            </h2>
-            <span className="text-[11px] text-slate-400 font-mono">
-              Live auto-syncing incoming messages every 6s
-            </span>
-          </div>
-          <div className="max-h-72 scrollable-panel pr-1">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {myTradesPagination.pagedItems.map((tr) => {
-              const msgs = Array.isArray(tr.messages) ? tr.messages : [];
-              const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
-              const isOperatorRole = user.id === tr.operatorId;
-              const counterpartyLabel = isOperatorRole
-                ? `${tr.customer?.firstName || ''} ${tr.customer?.lastName || ''}`.trim() ||
-                  (tr.customer?.displayName ? `@${tr.customer.displayName}` : 'Client')
-                : tr.desk?.deskName || 'OTC Desk';
-              return (
-                <div
-                  key={tr.id}
-                  className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-2.5 text-xs"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-mono font-bold text-white flex flex-wrap items-center gap-1.5">
-                        <span>{tr.tradeCode}</span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
-                            tr.status === 'COMPLETED'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : tr.status === 'DISPUTED'
-                              ? 'bg-rose-500/20 text-rose-300'
-                              : tr.status === 'IN_PROGRESS'
-                              ? 'bg-amber-500/20 text-amber-300'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          {tr.status}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-300 truncate mt-0.5">
-                        {parseFloat(tr.cryptoAmount).toFixed(2)} USDT •{' '}
-                        <span className="text-emerald-300 font-semibold">{counterpartyLabel}</span>
-                      </div>
-                      {(Number(tr.operatorFee || 0) > 0 || Number(tr.platformFee || 0) > 0) && (
-                        <div className="text-[10px] font-mono text-slate-400 mt-0.5">
-                          Comm:{' '}
-                          <span className="text-emerald-400 font-bold">
-                            {Number(tr.operatorFee || 0).toFixed(2)} USDT Broker
-                          </span>{' '}
-                          + {Number(tr.platformFee || 0).toFixed(2)} Bank{' '}
-                          <span className={tr.status === 'COMPLETED' ? 'text-emerald-300' : 'text-amber-300'}>
-                            ({tr.status === 'COMPLETED' ? 'Credited' : tr.status === 'CANCELLED' ? 'Void' : 'Escrowed'})
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenExistingTrade(tr)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shrink-0 cursor-pointer"
-                    >
-                      Open Room ({msgs.length})
-                    </button>
-                  </div>
-                  {lastMsg && (
-                    <div className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800/80 text-[11px] text-slate-300 truncate">
-                      <span className="font-bold text-emerald-400">{lastMsg.senderName}: </span>
-                      <span>{lastMsg.message}</span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          </div>
-          <PaginationControls
-            currentPage={myTradesPagination.page}
-            totalItems={myTrades.length}
-            pageSize={myTradesPagination.pageSize}
-            onPageChange={myTradesPagination.setPage}
-            onPageSizeChange={myTradesPagination.setPageSize}
-            itemLabel="OTC trades"
-            theme="dark"
-          />
-        </div>
-      )}
-
-      {/* My Pre-Trade OTC Desk Inquiries (Ask availability / currency before escrow) */}
-      {user && otcInquiries.length > 0 && (
-        <div id="otc-inquiries" className="p-5 rounded-3xl bg-slate-900/90 border border-sky-500/30 text-white space-y-3 shadow-lg scroll-mt-20">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-black flex items-center gap-2 text-sky-400">
-              <MessageSquare className="w-4 h-4" />
-              <span>Pre-Trade OTC Desk Questions &amp; Messages ({otcInquiries.length})</span>
-            </h2>
-            <span className="text-[11px] text-slate-400 font-mono">
-              Live synced with Operator &amp; Admin • No escrow lock needed
-            </span>
-          </div>
-          <div className="max-h-72 scrollable-panel pr-1">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {otcInquiriesPagination.pagedItems.map((inq) => {
-              const msgs = Array.isArray(inq.messages) ? inq.messages : [];
-              const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
-              const isOperatorRole = user.id === inq.operatorId;
-              const counterpartyLabel = isOperatorRole
-                ? `${inq.customer?.firstName || ''} ${inq.customer?.lastName || ''}`.trim() ||
-                  (inq.customer?.displayName ? `@${inq.customer.displayName}` : 'Client')
-                : inq.desk?.deskName || 'OTC Desk';
-              return (
-                <div
-                  key={inq.id}
-                  className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-2.5 text-xs"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-mono font-bold text-white flex flex-wrap items-center gap-1.5">
-                        <span>{inq.inquiryCode}</span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
-                            inq.status === 'REPLIED'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-sky-500/20 text-sky-300'
-                          }`}
-                        >
-                          {inq.status}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-300 truncate mt-0.5">
-                        {isOperatorRole ? 'Question from ' : 'Desk: '}
-                        <span className="text-sky-300 font-semibold">{counterpartyLabel}</span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenExistingInquiry(inq)}
-                      className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] shrink-0 cursor-pointer"
-                    >
-                      Open Chat ({msgs.length})
-                    </button>
-                  </div>
-                  {lastMsg && (
-                    <div className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800/80 text-[11px] text-slate-300 truncate">
-                      <span className="font-bold text-sky-400">{lastMsg.senderName}: </span>
-                      <span>{lastMsg.message}</span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          </div>
-          <PaginationControls
-            currentPage={otcInquiriesPagination.page}
-            totalItems={otcInquiries.length}
-            pageSize={otcInquiriesPagination.pageSize}
-            onPageChange={otcInquiriesPagination.setPage}
-            onPageSizeChange={otcInquiriesPagination.setPageSize}
-            itemLabel="inquiries"
-            theme="dark"
-          />
-        </div>
-      )}
-
       {/* Mandatory Off-Platform Security & Account-Block Warning */}
       <OutsideSystemDisclaimer compact />
 
@@ -2224,6 +2054,176 @@ export default function ExchangeDeskPage() {
           </div>
         )}
       </div>
+
+      {/* My Active / Recent OTC Escrow Trades (Positioned cleanly below Available OTC Desks by Location) */}
+      {user && myTrades.length > 0 && (
+        <div id="otc-active-trades" className="p-5 rounded-3xl bg-slate-900/90 border border-emerald-500/30 text-white space-y-3 shadow-lg scroll-mt-20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-black flex items-center gap-2 text-emerald-400">
+              <MessageSquare className="w-4 h-4" />
+              <span>Your Active &amp; Recent OTC Escrow Trades ({myTrades.length})</span>
+            </h2>
+            <span className="text-[11px] text-slate-400 font-mono">
+              Live auto-syncing incoming messages every 6s
+            </span>
+          </div>
+          <div className="max-h-72 scrollable-panel pr-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {myTradesPagination.pagedItems.map((tr) => {
+              const msgs = Array.isArray(tr.messages) ? tr.messages : [];
+              const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+              const isOperatorRole = user.id === tr.operatorId;
+              const counterpartyLabel = isOperatorRole
+                ? `${tr.customer?.firstName || ''} ${tr.customer?.lastName || ''}`.trim() ||
+                  (tr.customer?.displayName ? `@${tr.customer.displayName}` : 'Client')
+                : tr.desk?.deskName || 'OTC Desk';
+              return (
+                <div
+                  key={tr.id}
+                  className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-2.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-white flex flex-wrap items-center gap-1.5">
+                        <span>{tr.tradeCode}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                            tr.status === 'COMPLETED'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : tr.status === 'DISPUTED'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : tr.status === 'IN_PROGRESS'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {tr.status}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-300 truncate mt-0.5">
+                        {parseFloat(tr.cryptoAmount).toFixed(2)} USDT •{' '}
+                        <span className="text-emerald-300 font-semibold">{counterpartyLabel}</span>
+                      </div>
+                      {(Number(tr.operatorFee || 0) > 0 || Number(tr.platformFee || 0) > 0) && (
+                        <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          Comm:{' '}
+                          <span className="text-emerald-400 font-bold">
+                            {Number(tr.operatorFee || 0).toFixed(2)} USDT Broker
+                          </span>{' '}
+                          + {Number(tr.platformFee || 0).toFixed(2)} Bank{' '}
+                          <span className={tr.status === 'COMPLETED' ? 'text-emerald-300' : 'text-amber-300'}>
+                            ({tr.status === 'COMPLETED' ? 'Credited' : tr.status === 'CANCELLED' ? 'Void' : 'Escrowed'})
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenExistingTrade(tr)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      Open Room ({msgs.length})
+                    </button>
+                  </div>
+                  {lastMsg && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800/80 text-[11px] text-slate-300 truncate">
+                      <span className="font-bold text-emerald-400">{lastMsg.senderName}: </span>
+                      <span>{lastMsg.message}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          </div>
+          <PaginationControls
+            currentPage={myTradesPagination.page}
+            totalItems={myTrades.length}
+            pageSize={myTradesPagination.pageSize}
+            onPageChange={myTradesPagination.setPage}
+            onPageSizeChange={myTradesPagination.setPageSize}
+            itemLabel="OTC trades"
+            theme="dark"
+          />
+        </div>
+      )}
+
+      {/* My Pre-Trade OTC Desk Inquiries (Ask availability / currency before escrow) */}
+      {user && otcInquiries.length > 0 && (
+        <div id="otc-inquiries" className="p-5 rounded-3xl bg-slate-900/90 border border-sky-500/30 text-white space-y-3 shadow-lg scroll-mt-20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-black flex items-center gap-2 text-sky-400">
+              <MessageSquare className="w-4 h-4" />
+              <span>Pre-Trade OTC Desk Questions &amp; Messages ({otcInquiries.length})</span>
+            </h2>
+            <span className="text-[11px] text-slate-400 font-mono">
+              Live synced with Operator &amp; Admin • No escrow lock needed
+            </span>
+          </div>
+          <div className="max-h-72 scrollable-panel pr-1">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {otcInquiriesPagination.pagedItems.map((inq) => {
+              const msgs = Array.isArray(inq.messages) ? inq.messages : [];
+              const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+              const isOperatorRole = user.id === inq.operatorId;
+              const counterpartyLabel = isOperatorRole
+                ? `${inq.customer?.firstName || ''} ${inq.customer?.lastName || ''}`.trim() ||
+                  (inq.customer?.displayName ? `@${inq.customer.displayName}` : 'Client')
+                : inq.desk?.deskName || 'OTC Desk';
+              return (
+                <div
+                  key={inq.id}
+                  className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-2.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-white flex flex-wrap items-center gap-1.5">
+                        <span>{inq.inquiryCode}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                            inq.status === 'REPLIED'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-sky-500/20 text-sky-300'
+                          }`}
+                        >
+                          {inq.status}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-300 truncate mt-0.5">
+                        {isOperatorRole ? 'Question from ' : 'Desk: '}
+                        <span className="text-sky-300 font-semibold">{counterpartyLabel}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenExistingInquiry(inq)}
+                      className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      Open Chat ({msgs.length})
+                    </button>
+                  </div>
+                  {lastMsg && (
+                    <div className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800/80 text-[11px] text-slate-300 truncate">
+                      <span className="font-bold text-sky-400">{lastMsg.senderName}: </span>
+                      <span>{lastMsg.message}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          </div>
+          <PaginationControls
+            currentPage={otcInquiriesPagination.page}
+            totalItems={otcInquiries.length}
+            pageSize={otcInquiriesPagination.pageSize}
+            onPageChange={otcInquiriesPagination.setPage}
+            onPageSizeChange={otcInquiriesPagination.setPageSize}
+            itemLabel="inquiries"
+            theme="dark"
+          />
+        </div>
+      )}
 
       {/* ========================================================================= */}
       {/* SECTION 2: LIVE QUOTE CALCULATOR & DYNAMIC COMMISSION BREAKDOWN */}
