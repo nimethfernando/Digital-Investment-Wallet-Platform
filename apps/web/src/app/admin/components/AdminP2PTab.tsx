@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useScrollToTopOnChange } from '../../../lib/scrollUtils';
 import {
   TrendingUp,
   Search,
@@ -281,6 +282,7 @@ export default function AdminP2PTab({
 
   // P2P Onboarding Applications Compliance Queue
   const [p2pSubTab, setP2pSubTab] = useState<'orders' | 'applications' | 'corridors' | 'priority-desk'>('orders');
+  useScrollToTopOnChange(p2pSubTab);
   const [priorityDesks, setPriorityDesks] = useState<any[]>([]);
   const [priorityTreasuryWallet, setPriorityTreasuryWallet] = useState<{ availableBalance: number; lockedPrincipal: number }>({
     availableBalance: 0,

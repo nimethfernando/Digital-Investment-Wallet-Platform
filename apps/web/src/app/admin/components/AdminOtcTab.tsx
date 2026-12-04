@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useScrollToTopOnChange } from '../../../lib/scrollUtils';
 import {
   Building2,
   MapPin,
@@ -59,6 +60,7 @@ export default function AdminOtcTab({
   onOpenAssignDesk,
 }: AdminOtcTabProps) {
   const [subTab, setSubTab] = useState<'DESKS' | 'TRADES' | 'INQUIRIES' | 'CORRIDORS'>('DESKS');
+  useScrollToTopOnChange(subTab);
   const [search, setSearch] = useState('');
   const [deskStatusFilter, setDeskStatusFilter] = useState('ALL');
   const [tradeStatusFilter, setTradeStatusFilter] = useState('ALL');

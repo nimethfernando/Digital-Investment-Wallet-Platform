@@ -20,6 +20,7 @@ import PaginationControls, { usePagination } from '../../components/PaginationCo
 import ListingDateFilterAndExport from '../../components/ListingDateFilterAndExport';
 import { useDateRangeFilter } from '../../lib/useDateRangeFilter';
 import { exportToCsv, exportToJson, printReportTable } from '../../lib/exportUtils';
+import { scrollPageToTop, useScrollToTopOnChange } from '../../lib/scrollUtils';
 import {
   CustomerNotificationItem,
   CustomerNotificationSummary,
@@ -388,6 +389,7 @@ function DashboardContent() {
   const viewedUser: any = isInspectMode && inspectedUser ? inspectedUser : user;
 
   const [activeTab, setActiveTab] = useState<'overview' | 'notifications' | 'packages' | 'card' | 'transactions' | 'withdrawals' | 'p2p' | 'transfers' | 'support' | 'security' | 'swap' | 'bank_details' | 'earnings'>('overview');
+  useScrollToTopOnChange(activeTab);
   const [earningsSubTab, setEarningsSubTab] = useState<'ALL' | 'FD' | 'P2P_OTC' | 'VENTURE'>('ALL');
   const [virtualCardsEnabled, setVirtualCardsEnabled] = useState(false);
   const [p2pMinTransferUsd, setP2pMinTransferUsd] = useState<number>(10);
@@ -1860,7 +1862,7 @@ function DashboardContent() {
                 <button
                   onClick={() => {
                     setActiveTab('swap');
-                    window.scrollTo({ top: 320, behavior: 'smooth' });
+                    scrollPageToTop('auto');
                   }}
                   className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
                 >

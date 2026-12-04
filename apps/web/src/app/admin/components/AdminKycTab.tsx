@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useScrollToTopOnChange } from '../../../lib/scrollUtils';
 import {
   UserCheck,
   Search,
@@ -89,6 +90,7 @@ export default function AdminKycTab({
   onFeedback,
 }: KycTabProps) {
   const [subTab, setSubTab] = useState<'QUEUE' | 'MANUAL' | 'POLICY' | 'SUSPICIOUS'>('QUEUE');
+  useScrollToTopOnChange(subTab);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
 

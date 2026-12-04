@@ -9,6 +9,7 @@ import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBala
 import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage } from '../../lib/api';
 import PaginationControls, { usePagination } from '../../components/PaginationControls';
+import { useScrollToTopOnChange } from '../../lib/scrollUtils';
 import {
   Globe,
   ArrowRight,
@@ -152,6 +153,7 @@ export default function GlobalMoneyTransferPage() {
 
   // Step state: 1 = Form & Quote, 2 = Recipient Details, 3 = Confirmation & Live Tracking
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  useScrollToTopOnChange(step);
 
   // Transfer Calculation State
   const [sendingCurrency, setSendingCurrency] = useState<string>('USD');

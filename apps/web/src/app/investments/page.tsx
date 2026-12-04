@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBalanceContext';
 import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage, resolveMediaUrl } from '../../lib/api';
+import { useScrollToTopOnChange } from '../../lib/scrollUtils';
 import {
   TrendingUp,
   ShieldCheck,
@@ -318,6 +319,7 @@ export default function InvestmentsMarketplacePage() {
 
   // Top-Level Navigation Tab: 'PORTFOLIO' (Curated Campaigns) vs 'DEALFLOW' (Capital & Dealflow Matchmaking Desk)
   const [activeInvestmentTab, setActiveInvestmentTab] = useState<'PORTFOLIO' | 'DEALFLOW'>('PORTFOLIO');
+  useScrollToTopOnChange(activeInvestmentTab);
 
   // Directory State (Server-Side Filtered & Paginated)
   const [campaigns, setCampaigns] = useState<StartupItem[]>([]);

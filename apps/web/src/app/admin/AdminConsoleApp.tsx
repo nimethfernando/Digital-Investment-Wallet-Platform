@@ -28,6 +28,7 @@ import PaginationControls, { usePagination } from '../../components/PaginationCo
 import ListingDateFilterAndExport from '../../components/ListingDateFilterAndExport';
 import { useDateRangeFilter } from '../../lib/useDateRangeFilter';
 import { exportToCsv, exportToJson, printReportTable } from '../../lib/exportUtils';
+import { scrollPageToTop, useScrollToTopOnChange } from '../../lib/scrollUtils';
 import {
   LayoutDashboard,
   Globe,
@@ -110,6 +111,7 @@ export default function AdminPortalPage() {
   const [activeTab, setActiveTab] = useState<
     'overview' | 'live' | 'alerts' | 'users' | 'liquidity' | 'features' | 'packages' | 'remittance' | 'investments' | 'token' | 'newsletter' | 'p2p' | 'otc' | 'deposits' | 'withdrawals' | 'kyc' | 'treasury' | 'addresses' | 'config' | 'system' | 'audit' | 'disputes' | 'content'
   >('overview');
+  useScrollToTopOnChange(activeTab);
   const [liquidityRiskData, setLiquidityRiskData] = useState<any | null>(null);
   const [liquidityLoading, setLiquidityLoading] = useState(false);
   const [featureControlsData, setFeatureControlsData] = useState<any | null>(null);
@@ -2921,7 +2923,10 @@ export default function AdminPortalPage() {
             return (
               <button
                 key={t.id}
-                onClick={() => setActiveTab(t.id as any)}
+                onClick={() => {
+                  setActiveTab(t.id as any);
+                  scrollPageToTop('auto');
+                }}
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all cursor-pointer ${
                   activeTab === t.id
                     ? isLiveTab
@@ -2959,6 +2964,7 @@ export default function AdminPortalPage() {
             corridorsCount={platformConfig.remittance_corridors_count || '7'}
             onNavigateTab={(tab) => {
               setActiveTab(tab as any);
+              scrollPageToTop('auto');
             }}
             onTriggerYieldRun={handleTriggerMonthlyReturns}
             runningReturns={runningReturns}

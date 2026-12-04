@@ -2,6 +2,7 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useScrollToTopOnChange } from '../../../lib/scrollUtils';
 import {
   Building,
   Plus,
@@ -97,6 +98,7 @@ export default function AdminStartupsTab({
   onFeedback,
 }: StartupsTabProps) {
   const [subTab, setSubTab] = useState<'CAMPAIGNS' | 'DEALFLOW_DESK'>('CAMPAIGNS');
+  useScrollToTopOnChange(subTab);
   const [listingViewMode, setListingViewMode] = useState<'ACTIVE' | 'DELETED'>('ACTIVE');
   const [listingStatusFilter, setListingStatusFilter] = useState<string>('ALL');
   const [listingCategoryFilter, setListingCategoryFilter] = useState<string>('ALL');

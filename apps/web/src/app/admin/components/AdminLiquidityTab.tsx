@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { useScrollToTopOnChange } from '../../../lib/scrollUtils';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -64,6 +65,7 @@ export default function AdminLiquidityTab({
   onFeedback,
 }: AdminLiquidityTabProps) {
   const [subTab, setSubTab] = useState<'OVERVIEW' | 'APPROVALS' | 'CONTROLS' | 'AUDIT'>('OVERVIEW');
+  useScrollToTopOnChange(subTab);
   const [assetSearch, setAssetSearch] = useState('');
   const [assetClassFilter, setAssetClassFilter] = useState<'ALL' | 'CRYPTO' | 'STABLECOIN' | 'FIAT'>('ALL');
   const [onlyAlertsFilter, setOnlyAlertsFilter] = useState(false);

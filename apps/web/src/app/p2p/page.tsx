@@ -73,6 +73,7 @@ import CredibilityBadge from '../../components/CredibilityBadge';
 import { ListingDateFilterAndExport } from '../../components/ListingDateFilterAndExport';
 import { useDateRangeFilter } from '../../lib/useDateRangeFilter';
 import { exportToCsv, exportToJson, printReportTable } from '../../lib/exportUtils';
+import { useScrollToTopOnChange } from '../../lib/scrollUtils';
 
 interface CountryRail {
   id: string;
@@ -712,6 +713,8 @@ function P2PPageContent() {
   // Modern P2P Top & Bottom Navigation (Default to Marketplace)
   const [p2pTopTab, setP2pTopTab] = useState<'express' | 'marketplace'>('marketplace');
   const [bottomNav, setBottomNav] = useState<'p2p' | 'orders' | 'chat' | 'ads' | 'profile'>('p2p');
+  useScrollToTopOnChange(p2pTopTab);
+  useScrollToTopOnChange(bottomNav);
 
   // Saved Preference Storage Keys
   const SAVED_CURRENCY_KEY = 'avora_p2p_saved_currency';

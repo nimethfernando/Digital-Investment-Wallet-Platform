@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
+import { scrollPageToTop } from '../lib/scrollUtils';
 
 /**
  * Single authoritative scroll-lock controller for the entire platform.
@@ -13,6 +14,18 @@ import { usePathname } from 'next/navigation';
  */
 export function GlobalModalScrollLock() {
   const pathname = usePathname();
+  const prevPathnameRef = useRef<string | null>(null);
+
+  // Reset scroll to the top whenever navigating to a different page (unless targeting an explicit #hash anchor)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (prevPathnameRef.current !== null && prevPathnameRef.current !== pathname) {
+      if (!window.location.hash) {
+        scrollPageToTop('auto');
+      }
+    }
+    prevPathnameRef.current = pathname;
+  }, [pathname]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
