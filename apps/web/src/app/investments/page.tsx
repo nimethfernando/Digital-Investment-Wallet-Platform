@@ -205,6 +205,10 @@ interface StartupItem {
     twitterUrl?: string;
     instagram?: string;
     facebook?: string;
+    telegram?: string;
+    telegramUrl?: string;
+    whatsapp?: string;
+    whatsappUrl?: string;
     appStore?: string;
     googlePlay?: string;
     github?: string;
@@ -222,6 +226,7 @@ interface StartupItem {
     contactEmail?: string;
     contactPhone?: string;
     contactWhatsApp?: string;
+    contactTelegram?: string;
     contactNote?: string;
   };
   allocationFeePct: number;
@@ -2129,6 +2134,39 @@ export default function InvestmentsMarketplacePage() {
                   : null;
                 const instagramUrl = isRealProvidedUrl(links.instagram) ? String(links.instagram).trim() : null;
                 const facebookUrl = isRealProvidedUrl(links.facebook) ? String(links.facebook).trim() : null;
+                const resolveMsgLink = (raw?: string | null): { label: string; display: string; url: string } | null => {
+                  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+                  if (!trimmed || trimmed === '#') return null;
+                  const lower = trimmed.toLowerCase();
+                  if (trimmed.startsWith('@')) {
+                    const handle = trimmed.slice(1).replace(/\s+/g, '');
+                    if (!handle) return null;
+                    return { label: `Telegram (@${handle})`, display: `@${handle}`, url: `https://t.me/${handle}` };
+                  }
+                  if (lower.includes('t.me/') || lower.includes('telegram.me/') || lower.includes('telegram.dog/')) {
+                    const href = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+                    const handlePart = href.split('/').filter(Boolean).pop()?.replace(/^@/, '');
+                    return { label: handlePart ? `Telegram (@${handlePart})` : 'Telegram', display: handlePart ? `@${handlePart}` : trimmed, url: href };
+                  }
+                  if (lower.includes('wa.me/') || lower.includes('whatsapp.com')) {
+                    const href = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+                    return { label: 'WhatsApp', display: trimmed, url: href };
+                  }
+                  if (/^https?:\/\//i.test(trimmed)) {
+                    return { label: 'Messaging / Direct Link', display: trimmed, url: trimmed };
+                  }
+                  const digits = trimmed.replace(/[^0-9]/g, '');
+                  if (digits.length >= 7 && /^[+0-9\s().-]+$/.test(trimmed)) {
+                    return { label: `WhatsApp (${trimmed})`, display: trimmed, url: `https://wa.me/${digits}` };
+                  }
+                  const handle = trimmed.replace(/^@/, '').replace(/\s+/g, '');
+                  return { label: `Telegram (@${handle})`, display: `@${handle}`, url: `https://t.me/${handle}` };
+                };
+                const telegramFromLinks = resolveMsgLink(links.telegram || links.telegramUrl);
+                const whatsappFromLinks = resolveMsgLink(links.whatsapp || links.whatsappUrl);
+                const contactMessaging = resolveMsgLink(
+                  selectedCampaign.contactInfo?.contactTelegram || selectedCampaign.contactInfo?.contactWhatsApp
+                );
                 const appStoreUrl = isRealProvidedUrl(links.appStore) ? String(links.appStore).trim() : null;
                 const googlePlayUrl = isRealProvidedUrl(links.googlePlay) ? String(links.googlePlay).trim() : null;
                 const githubUrl = isRealProvidedUrl(links.github || links.githubUrl)
@@ -2151,6 +2189,9 @@ export default function InvestmentsMarketplacePage() {
                   twitterUrl ? { label: 'X / Twitter', url: twitterUrl } : null,
                   instagramUrl ? { label: 'Instagram', url: instagramUrl } : null,
                   facebookUrl ? { label: 'Facebook', url: facebookUrl } : null,
+                  telegramFromLinks ? { label: telegramFromLinks.label, url: telegramFromLinks.url } : null,
+                  whatsappFromLinks ? { label: whatsappFromLinks.label, url: whatsappFromLinks.url } : null,
+                  contactMessaging ? { label: contactMessaging.label, url: contactMessaging.url } : null,
                   appStoreUrl ? { label: 'App Store', url: appStoreUrl } : null,
                   googlePlayUrl ? { label: 'Google Play', url: googlePlayUrl } : null,
                   githubUrl ? { label: 'GitHub', url: githubUrl } : null,
@@ -2288,27 +2329,83 @@ export default function InvestmentsMarketplacePage() {
               {/* 12. Direct Investor Contact / Reach Out Desk */}
               {(() => {
                 const cInfo = selectedCampaign.contactInfo || {};
-                const contactDetailsLine = [
-                  cInfo.contactEmail,
-                  cInfo.contactPhone,
-                  cInfo.contactNote,
-                ]
-                  .filter((v) => typeof v === 'string' && v.trim())
-                  .join(' • ');
+                const rawMsg = (cInfo.contactTelegram || cInfo.contactWhatsApp || '').trim();
+                const lowerMsg = rawMsg.toLowerCase();
+                let msgChannel: { label: string; display: string; href: string } | null = null;
+                if (rawMsg && rawMsg !== '#') {
+                  if (rawMsg.startsWith('@')) {
+                    const h = rawMsg.slice(1).replace(/\s+/g, '');
+                    if (h) msgChannel = { label: 'Telegram', display: `@${h}`, href: `https://t.me/${h}` };
+                  } else if (lowerMsg.includes('t.me/') || lowerMsg.includes('telegram.me/') || lowerMsg.includes('telegram.dog/')) {
+                    const href = /^https?:\/\//i.test(rawMsg) ? rawMsg : `https://${rawMsg}`;
+                    const h = href.split('/').filter(Boolean).pop()?.replace(/^@/, '');
+                    msgChannel = { label: 'Telegram', display: h ? `@${h}` : rawMsg, href };
+                  } else if (lowerMsg.includes('wa.me/') || lowerMsg.includes('whatsapp.com')) {
+                    const href = /^https?:\/\//i.test(rawMsg) ? rawMsg : `https://${rawMsg}`;
+                    msgChannel = { label: 'WhatsApp', display: rawMsg, href };
+                  } else if (/^https?:\/\//i.test(rawMsg)) {
+                    msgChannel = { label: 'Messaging', display: rawMsg, href: rawMsg };
+                  } else {
+                    const digits = rawMsg.replace(/[^0-9]/g, '');
+                    if (digits.length >= 7 && /^[+0-9\s().-]+$/.test(rawMsg)) {
+                      msgChannel = { label: 'WhatsApp', display: rawMsg, href: `https://wa.me/${digits}` };
+                    } else {
+                      const h = rawMsg.replace(/^@/, '').replace(/\s+/g, '');
+                      msgChannel = { label: 'Telegram', display: `@${h}`, href: `https://t.me/${h}` };
+                    }
+                  }
+                }
+                const cEmail = cInfo.contactEmail?.trim() || '';
+                const cPhone = cInfo.contactPhone?.trim() || '';
+                const cRole = cInfo.contactRole?.trim() || '';
+                const cNote = cInfo.contactNote?.trim() || '';
                 return (
                   <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <div className="font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
                         <MessageSquare className="w-4 h-4 text-indigo-500 shrink-0" />
                         <span>
                           {cInfo.contactName
-                            ? `Questions About ${selectedCampaign.companyName}? Reach Out to ${cInfo.contactName}`
+                            ? `Questions About ${selectedCampaign.companyName}? Reach Out to ${cInfo.contactName}${cRole ? ` (${cRole})` : ''}`
                             : `Questions About ${selectedCampaign.companyName}?`}
                         </span>
                       </div>
-                      {contactDetailsLine && (
+                      {(cEmail || cPhone || msgChannel) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {msgChannel && (
+                            <a
+                              href={msgChannel.href}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-indigo-300 dark:border-indigo-500/40 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:border-emerald-500 transition-colors"
+                            >
+                              <ExternalLink className="w-3 h-3 text-emerald-500" />
+                              <span>{msgChannel.label}: {msgChannel.display}</span>
+                            </a>
+                          )}
+                          {cEmail && (
+                            <a
+                              href={`mailto:${cEmail}?subject=${encodeURIComponent(`Investment Inquiry: ${selectedCampaign.companyName}`)}`}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-800 dark:text-slate-200 hover:border-emerald-500 transition-colors"
+                            >
+                              <Mail className="w-3 h-3 text-emerald-500" />
+                              <span>{cEmail}</span>
+                            </a>
+                          )}
+                          {cPhone && (
+                            <a
+                              href={`tel:${cPhone.replace(/\s+/g, '')}`}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-mono font-bold text-slate-800 dark:text-slate-200 hover:border-emerald-500 transition-colors"
+                            >
+                              <Phone className="w-3 h-3 text-emerald-500" />
+                              <span>{cPhone}</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
+                      {cNote && (
                         <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                          {contactDetailsLine}
+                          {cNote}
                         </p>
                       )}
                     </div>
@@ -3297,9 +3394,34 @@ export default function InvestmentsMarketplacePage() {
         const contactName = contact.contactName?.trim() || '';
         const contactRole = contact.contactRole?.trim() || '';
         const contactPhone = contact.contactPhone?.trim() || '';
-        const contactWhatsApp = contact.contactWhatsApp?.trim() || '';
+        const contactWhatsApp = (contact.contactTelegram || contact.contactWhatsApp || '').trim();
         const contactNote = contact.contactNote?.trim() || '';
-        const hasAnyDirectChannel = Boolean(contactEmail || contactPhone || contactWhatsApp || contactNote);
+        const lowerMsgVal = contactWhatsApp.toLowerCase();
+        let resolvedMessaging: { label: string; display: string; href: string } | null = null;
+        if (contactWhatsApp && contactWhatsApp !== '#') {
+          if (contactWhatsApp.startsWith('@')) {
+            const h = contactWhatsApp.slice(1).replace(/\s+/g, '');
+            if (h) resolvedMessaging = { label: 'Telegram', display: `@${h}`, href: `https://t.me/${h}` };
+          } else if (lowerMsgVal.includes('t.me/') || lowerMsgVal.includes('telegram.me/') || lowerMsgVal.includes('telegram.dog/')) {
+            const href = /^https?:\/\//i.test(contactWhatsApp) ? contactWhatsApp : `https://${contactWhatsApp}`;
+            const h = href.split('/').filter(Boolean).pop()?.replace(/^@/, '');
+            resolvedMessaging = { label: 'Telegram', display: h ? `@${h}` : contactWhatsApp, href };
+          } else if (lowerMsgVal.includes('wa.me/') || lowerMsgVal.includes('whatsapp.com')) {
+            const href = /^https?:\/\//i.test(contactWhatsApp) ? contactWhatsApp : `https://${contactWhatsApp}`;
+            resolvedMessaging = { label: 'WhatsApp', display: contactWhatsApp, href };
+          } else if (/^https?:\/\//i.test(contactWhatsApp)) {
+            resolvedMessaging = { label: 'WhatsApp / Messaging', display: contactWhatsApp, href: contactWhatsApp };
+          } else {
+            const digits = contactWhatsApp.replace(/[^0-9]/g, '');
+            if (digits.length >= 7 && /^[+0-9\s().-]+$/.test(contactWhatsApp)) {
+              resolvedMessaging = { label: 'WhatsApp', display: contactWhatsApp, href: `https://wa.me/${digits}` };
+            } else {
+              const h = contactWhatsApp.replace(/^@/, '').replace(/\s+/g, '');
+              resolvedMessaging = { label: 'Telegram', display: `@${h}`, href: `https://t.me/${h}` };
+            }
+          }
+        }
+        const hasAnyDirectChannel = Boolean(contactEmail || contactPhone || resolvedMessaging || contactNote);
 
         return (
           <div
@@ -3341,7 +3463,7 @@ export default function InvestmentsMarketplacePage() {
                   {contactNote && (
                     <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">{contactNote}</p>
                   )}
-                  {(contactEmail || contactPhone || contactWhatsApp) && (
+                  {(contactEmail || contactPhone || resolvedMessaging) && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {contactEmail && (
                         <a
@@ -3369,21 +3491,17 @@ export default function InvestmentsMarketplacePage() {
                         </a>
                       )}
 
-                      {contactWhatsApp && (
+                      {resolvedMessaging && (
                         <a
-                          href={
-                            contactWhatsApp.startsWith('http')
-                              ? contactWhatsApp
-                              : `https://wa.me/${contactWhatsApp.replace(/[^0-9]/g, '')}`
-                          }
+                          href={resolvedMessaging.href}
                           target="_blank"
                           rel="noreferrer"
                           className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 flex items-center gap-2.5 transition-colors sm:col-span-2"
                         >
                           <ExternalLink className="w-4 h-4 text-emerald-500 shrink-0" />
                           <div className="min-w-0">
-                            <span className="text-[10px] text-slate-400 block uppercase font-bold">WhatsApp / Messaging</span>
-                            <span className="font-bold text-slate-900 dark:text-white truncate block">{contactWhatsApp}</span>
+                            <span className="text-[10px] text-slate-400 block uppercase font-bold">{resolvedMessaging.label}</span>
+                            <span className="font-bold text-slate-900 dark:text-white truncate block">{resolvedMessaging.display}</span>
                           </div>
                         </a>
                       )}

@@ -2681,7 +2681,7 @@ export default function AdminStartupsTab({
                     />
                     <input
                       type="text"
-                      placeholder="WhatsApp / Telegram Handle or URL"
+                      placeholder="Telegram / WhatsApp Handle or URL (e.g. @username, https://t.me/..., or +1...)"
                       value={editContact.contactWhatsApp}
                       onChange={(e) => setEditContact((p) => ({ ...p, contactWhatsApp: e.target.value }))}
                       className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none sm:col-span-2"
@@ -3507,10 +3507,17 @@ export default function AdminStartupsTab({
                   />
                   <input
                     type="text"
-                    placeholder="Phone / WhatsApp Number"
+                    placeholder="Phone / Hotline (e.g. +1 415 555 0199)"
                     value={newStartupContact.contactPhone}
                     onChange={(e) => setNewStartupContact((p) => ({ ...p, contactPhone: e.target.value }))}
                     className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Telegram / WhatsApp Handle or URL (e.g. @username, https://t.me/..., or +1...)"
+                    value={newStartupContact.contactWhatsApp}
+                    onChange={(e) => setNewStartupContact((p) => ({ ...p, contactWhatsApp: e.target.value }))}
+                    className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none sm:col-span-2"
                   />
                   <input
                     type="text"
