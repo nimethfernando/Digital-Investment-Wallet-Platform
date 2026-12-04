@@ -2038,6 +2038,7 @@ export class AdminController {
           yearlyTimeline: safeJson(lMeta.yearlyTimeline, []),
           videos: safeJson(lMeta.videos, []),
           verificationClassification: safeJson(lMeta.verificationClassification, null),
+          financialHighlights: safeJson(l.financialHighlights, l.financialHighlights || null),
           founders: safeJson(l.founders, []),
           useOfFunds: safeJson(l.useOfFunds, null),
           milestones: safeJson(l.milestones, []),
@@ -2124,7 +2125,7 @@ export class AdminController {
           ),
           earlyExitFeePct: (() => {
             const rawCexit = Number(cMeta.earlyExitFeePct ?? lMeta.earlyExitFeePct ?? 5.0);
-            return rawCexit === 15.0 ? 5.0 : rawCexit;
+            return Number.isFinite(rawCexit) && rawCexit >= 0 ? rawCexit : 5.0;
           })(),
           listing: c.listing
             ? {
@@ -2166,6 +2167,7 @@ export class AdminController {
         pagedListings = filteredListings.slice((listingsPage - 1) * listingsLimit, listingsPage * listingsLimit);
       }
 
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.json({
         success: true,
         data: {

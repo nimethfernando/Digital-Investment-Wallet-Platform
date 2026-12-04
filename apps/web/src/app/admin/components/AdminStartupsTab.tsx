@@ -50,8 +50,19 @@ interface StartupsTabProps {
 }
 
 const formatKeyValueLines = (obj: any): string => {
-  if (!obj || typeof obj !== 'object') return '';
-  return Object.entries(obj)
+  if (!obj) return '';
+  let parsed = obj;
+  if (typeof obj === 'string') {
+    const trimmed = obj.trim();
+    if (!trimmed) return '';
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return trimmed;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
+  return Object.entries(parsed)
     .filter(([, v]) => v !== undefined && v !== null && String(v).trim() !== '')
     .map(([k, v]) => `${k}: ${v}`)
     .join('\n');
@@ -236,6 +247,11 @@ export default function AdminStartupsTab({
     websiteUrl: string;
     linkedinUrl: string;
     twitterUrl: string;
+    telegramUrl: string;
+    youtubeUrl: string;
+    instagramUrl: string;
+    facebookUrl: string;
+    pressMediaUrl: string;
     githubUrl: string;
     registryVerifyUrl: string;
     pitchDeckUrl: string;
@@ -245,6 +261,11 @@ export default function AdminStartupsTab({
     websiteUrl: '',
     linkedinUrl: '',
     twitterUrl: '',
+    telegramUrl: '',
+    youtubeUrl: '',
+    instagramUrl: '',
+    facebookUrl: '',
+    pressMediaUrl: '',
     githubUrl: '',
     registryVerifyUrl: '',
     pitchDeckUrl: '',
@@ -253,6 +274,30 @@ export default function AdminStartupsTab({
   });
   const [editExtraLabel, setEditExtraLabel] = useState('');
   const [editExtraUrl, setEditExtraUrl] = useState('');
+  const [editUseOfFundsText, setEditUseOfFundsText] = useState('');
+  const [editFounders, setEditFounders] = useState<{ name: string; role: string; bio: string; linkedinUrl?: string }[]>([]);
+  const [newFounderName, setNewFounderName] = useState('');
+  const [newFounderRole, setNewFounderRole] = useState('');
+  const [newFounderBio, setNewFounderBio] = useState('');
+  const [newFounderLinkedin, setNewFounderLinkedin] = useState('');
+  const [editPrevFunding, setEditPrevFunding] = useState<
+    { roundName: string; stage: string; fundingYear: string; amountRaisedUsd: number; valuationUsd?: number; leadInvestors?: string; useOfFunds?: string }[]
+  >([]);
+  const [newRoundName, setNewRoundName] = useState('');
+  const [newRoundStage, setNewRoundStage] = useState('SEED');
+  const [newRoundYear, setNewRoundYear] = useState('');
+  const [newRoundRaised, setNewRoundRaised] = useState('');
+  const [newRoundValuation, setNewRoundValuation] = useState('');
+  const [newRoundLeads, setNewRoundLeads] = useState('');
+  const [editYearlyTimeline, setEditYearlyTimeline] = useState<
+    { year: string; headline: string; revenueUsd?: number; fundingRaisedUsd?: number; growthPct?: number; milestones?: string }[]
+  >([]);
+  const [newTlYear, setNewTlYear] = useState('');
+  const [newTlHeadline, setNewTlHeadline] = useState('');
+  const [newTlRevenue, setNewTlRevenue] = useState('');
+  const [newTlFunding, setNewTlFunding] = useState('');
+  const [newTlGrowth, setNewTlGrowth] = useState('');
+  const [newTlMilestones, setNewTlMilestones] = useState('');
   const [editDocs, setEditDocs] = useState<{ title: string; url: string; uploadedAt: string }[]>([]);
   const [editDocTitle, setEditDocTitle] = useState('');
   const [editCommitmentMonths, setEditCommitmentMonths] = useState('12');
@@ -329,6 +374,11 @@ export default function AdminStartupsTab({
       websiteUrl: string;
       linkedinUrl: string;
       twitterUrl: string;
+      telegramUrl?: string;
+      youtubeUrl?: string;
+      instagramUrl?: string;
+      facebookUrl?: string;
+      pressMediaUrl?: string;
       githubUrl: string;
       registryVerifyUrl: string;
       pitchDeckUrl: string;
@@ -338,7 +388,7 @@ export default function AdminStartupsTab({
     pendingExtra?: { label: string; url: string }
   ) => {
     const out: Record<string, any> = {};
-    // Preserve any additional link fields (e.g. youtube, instagram, facebook, telegram, pressMedia)
+    // Preserve any additional link fields (e.g. appStore, googlePlay, whatsapp)
     if (links.preservedLinks && typeof links.preservedLinks === 'object') {
       for (const [k, v] of Object.entries(links.preservedLinks)) {
         if (typeof v === 'string' && v.trim()) out[k] = v.trim();
@@ -347,6 +397,16 @@ export default function AdminStartupsTab({
     if (links.websiteUrl?.trim()) out.websiteUrl = normalizeOptionalUrl(links.websiteUrl);
     if (links.linkedinUrl?.trim()) out.linkedinUrl = normalizeOptionalUrl(links.linkedinUrl);
     if (links.twitterUrl?.trim()) out.twitterUrl = normalizeOptionalUrl(links.twitterUrl);
+    if (links.telegramUrl?.trim()) {
+      const tg = links.telegramUrl.trim();
+      out.telegramUrl = tg.startsWith('@')
+        ? `https://t.me/${tg.slice(1).replace(/\s+/g, '')}`
+        : normalizeOptionalUrl(tg);
+    }
+    if (links.youtubeUrl?.trim()) out.youtube = normalizeOptionalUrl(links.youtubeUrl);
+    if (links.instagramUrl?.trim()) out.instagram = normalizeOptionalUrl(links.instagramUrl);
+    if (links.facebookUrl?.trim()) out.facebook = normalizeOptionalUrl(links.facebookUrl);
+    if (links.pressMediaUrl?.trim()) out.pressMedia = normalizeOptionalUrl(links.pressMediaUrl);
     if (links.githubUrl?.trim()) out.githubUrl = normalizeOptionalUrl(links.githubUrl);
     if (links.registryVerifyUrl?.trim()) out.registryVerifyUrl = normalizeOptionalUrl(links.registryVerifyUrl);
     if (links.pitchDeckUrl?.trim()) out.pitchDeckUrl = normalizeOptionalUrl(links.pitchDeckUrl);
@@ -503,6 +563,12 @@ export default function AdminStartupsTab({
       'linkedinUrl',
       'twitter',
       'twitterUrl',
+      'telegram',
+      'telegramUrl',
+      'youtube',
+      'instagram',
+      'facebook',
+      'pressMedia',
       'github',
       'githubUrl',
       'registryUrl',
@@ -521,6 +587,11 @@ export default function AdminStartupsTab({
       websiteUrl: rawLinks.websiteUrl || rawLinks.website || '',
       linkedinUrl: rawLinks.linkedinUrl || rawLinks.linkedin || '',
       twitterUrl: rawLinks.twitterUrl || rawLinks.twitter || '',
+      telegramUrl: rawLinks.telegramUrl || rawLinks.telegram || '',
+      youtubeUrl: rawLinks.youtube || '',
+      instagramUrl: rawLinks.instagram || '',
+      facebookUrl: rawLinks.facebook || '',
+      pressMediaUrl: rawLinks.pressMedia || '',
       githubUrl: rawLinks.githubUrl || rawLinks.github || '',
       registryVerifyUrl: rawLinks.registryVerifyUrl || rawLinks.registryUrl || '',
       pitchDeckUrl: rawLinks.pitchDeckUrl || rawLinks.pitchDeck || listing.pitchDeckUrl || '',
@@ -529,6 +600,26 @@ export default function AdminStartupsTab({
     });
     setEditExtraLabel('');
     setEditExtraUrl('');
+    setEditUseOfFundsText(formatKeyValueLines(listing.useOfFunds));
+    setEditFounders(Array.isArray(listing.founders) ? listing.founders : []);
+    setNewFounderName('');
+    setNewFounderRole('');
+    setNewFounderBio('');
+    setNewFounderLinkedin('');
+    setEditPrevFunding(Array.isArray(listing.previousFundingHistory) ? listing.previousFundingHistory : []);
+    setNewRoundName('');
+    setNewRoundStage('SEED');
+    setNewRoundYear('');
+    setNewRoundRaised('');
+    setNewRoundValuation('');
+    setNewRoundLeads('');
+    setEditYearlyTimeline(Array.isArray(listing.yearlyTimeline) ? listing.yearlyTimeline : []);
+    setNewTlYear('');
+    setNewTlHeadline('');
+    setNewTlRevenue('');
+    setNewTlFunding('');
+    setNewTlGrowth('');
+    setNewTlMilestones('');
     setEditDocs(Array.isArray(listing.supportingDocuments) ? listing.supportingDocuments : []);
     setEditDocTitle('');
     setEditCommitmentMonths(String(listing.commitmentPeriodMonths ?? listing.lockInMonths ?? '12'));
@@ -590,7 +681,8 @@ export default function AdminStartupsTab({
     setSavingValuation(true);
     try {
       const parsedFinancialHighlights = parseKeyValueLines(editFinancialHighlightsText);
-      // Auto-include any typed custom link or YouTube video even if Admin clicked Save directly without pressing "+ Add"
+      const parsedUseOfFunds = parseKeyValueLines(editUseOfFundsText);
+      // Auto-include any typed custom link, video, founder, funding round, or timeline row even if "+ Add" wasn't clicked
       const finalLinksPayload = pruneOptionalLinks(editLinks, { label: editExtraLabel, url: editExtraUrl });
       const finalVideosPayload = newVideoUrl.trim()
         ? [
@@ -603,6 +695,43 @@ export default function AdminStartupsTab({
             },
           ]
         : editVideos;
+      const finalFoundersPayload = newFounderName.trim()
+        ? [
+            ...editFounders,
+            {
+              name: newFounderName.trim(),
+              role: newFounderRole.trim(),
+              bio: newFounderBio.trim(),
+              linkedinUrl: newFounderLinkedin.trim() ? normalizeOptionalUrl(newFounderLinkedin) : undefined,
+            },
+          ]
+        : editFounders;
+      const finalPrevFundingPayload = newRoundName.trim()
+        ? [
+            ...editPrevFunding,
+            {
+              roundName: newRoundName.trim(),
+              stage: newRoundStage,
+              fundingYear: newRoundYear.trim() || String(new Date().getFullYear()),
+              amountRaisedUsd: parseFloat(newRoundRaised || '0') || 0,
+              valuationUsd: newRoundValuation.trim() ? parseFloat(newRoundValuation) || undefined : undefined,
+              leadInvestors: newRoundLeads.trim() || undefined,
+            },
+          ]
+        : editPrevFunding;
+      const finalTimelinePayload = newTlYear.trim() || newTlHeadline.trim()
+        ? [
+            ...editYearlyTimeline,
+            {
+              year: newTlYear.trim() || String(new Date().getFullYear()),
+              headline: newTlHeadline.trim() || 'Milestone Update',
+              revenueUsd: newTlRevenue.trim() ? parseFloat(newTlRevenue) : undefined,
+              fundingRaisedUsd: newTlFunding.trim() ? parseFloat(newTlFunding) : undefined,
+              growthPct: newTlGrowth.trim() ? parseFloat(newTlGrowth) : undefined,
+              milestones: newTlMilestones.trim() || undefined,
+            },
+          ]
+        : editYearlyTimeline;
       const res = await api.patch(
         `/admin/investments/listings/${selectedListing.id}/valuation`,
         {
@@ -618,6 +747,10 @@ export default function AdminStartupsTab({
           businessModel: editBusinessModel,
           marketOpportunity: editMarketOpportunity,
           financialHighlights: parsedFinancialHighlights,
+          useOfFunds: parsedUseOfFunds,
+          founders: finalFoundersPayload,
+          previousFundingHistory: finalPrevFundingPayload,
+          yearlyTimeline: finalTimelinePayload,
           contactInfo: pruneOptionalContact(editContact),
           logoUrl: editLogoUrl,
           valuation: parseFloat(newValuation),
@@ -1596,8 +1729,13 @@ export default function AdminStartupsTab({
                   </div>
                 )}
 
-                {(Number(l.providerInvestedAmount || 0) > 0 || Number(l.providerActualReceivedAmount || 0) > 0) && (
+                {(Number(l.providerInvestedAmount || 0) > 0 || Number(l.providerActualReceivedAmount || 0) > 0 || l.providerName) && (
                   <div className="p-2.5 rounded-xl bg-emerald-950/25 border border-emerald-500/25 text-[10px] font-mono flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                    {l.providerName && (
+                      <span>
+                        Provider: <strong className="text-sky-300">{l.providerName}</strong>
+                      </span>
+                    )}
                     <span>
                       Provider Sent: <strong className="text-white">${Number(l.providerInvestedAmount || 0).toLocaleString()}</strong>
                     </span>
@@ -1609,6 +1747,39 @@ export default function AdminStartupsTab({
                     </span>
                   </div>
                 )}
+
+                {/* Live Saved Dossier Fields Snapshot on Admin Card */}
+                {(() => {
+                  const cInfo = l.contactInfo && typeof l.contactInfo === 'object' ? l.contactInfo : {};
+                  const oLinks = l.officialLinks && typeof l.officialLinks === 'object' ? l.officialLinks : {};
+                  const msgVal = cInfo.contactTelegram || cInfo.contactWhatsApp || oLinks.telegramUrl || oLinks.telegram || '';
+                  const linkCount =
+                    Object.entries(oLinks).filter(([k, v]) => k !== 'extraLinks' && typeof v === 'string' && v.trim()).length +
+                    (Array.isArray(oLinks.extraLinks) ? oLinks.extraLinks.length : 0);
+                  const vidCount = Array.isArray(l.videos) ? l.videos.length : 0;
+                  const founderCount = Array.isArray(l.founders) ? l.founders.length : 0;
+                  const pills: string[] = [];
+                  if (msgVal) pills.push(`Messaging: ${msgVal}`);
+                  if (cInfo.contactEmail) pills.push(`Email: ${cInfo.contactEmail}`);
+                  if (cInfo.contactPhone) pills.push(`Phone: ${cInfo.contactPhone}`);
+                  if (linkCount > 0) pills.push(`${linkCount} link${linkCount === 1 ? '' : 's'}`);
+                  if (vidCount > 0) pills.push(`${vidCount} video${vidCount === 1 ? '' : 's'}`);
+                  if (founderCount > 0) pills.push(`${founderCount} founder${founderCount === 1 ? '' : 's'}`);
+                  if (l.dueDiligenceSummary?.trim()) pills.push('DD Summary ✓');
+                  if (pills.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                      {pills.map((p, idx) => (
+                        <span
+                          key={idx}
+                          className="px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-emerald-300"
+                        >
+                          {p}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {/* Action Buttons */}
                 <div
@@ -2692,17 +2863,291 @@ export default function AdminStartupsTab({
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">
-                    Financial &amp; Operational Highlights (One per line, Label: Value)
-                  </label>
-                  <textarea
-                    rows={3}
-                    placeholder={'Stage: Pre-Launch / Early Growth\nRevenue Target: $1.2M ARR\nUse of Funds: Engineering, Licensing & Product'}
-                    value={editFinancialHighlightsText}
-                    onChange={(e) => setEditFinancialHighlightsText(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white font-mono text-[11px] outline-none"
-                  />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">
+                      Financial &amp; Operational Highlights (One per line, Label: Value)
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder={'Stage: Pre-Launch / Early Growth\nRevenue Target: $1.2M ARR\nGross Margin: 78%'}
+                      value={editFinancialHighlightsText}
+                      onChange={(e) => setEditFinancialHighlightsText(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white font-mono text-[11px] outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-emerald-400 uppercase font-mono">
+                      Use of Proceeds (One per line, Category: Allocation)
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder={'Product & Engineering: 45%\nLicensing & Compliance: 30%\nGo-To-Market & Ops: 25%'}
+                      value={editUseOfFundsText}
+                      onChange={(e) => setEditUseOfFundsText(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-xl text-white font-mono text-[11px] outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Founders & Executive Team Editor */}
+                <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+                  <div>
+                    <div className="font-bold text-white">Founders &amp; Executive Team</div>
+                    <p className="text-[10px] text-slate-400">
+                      Add or update founders shown in the Startup Profile section of the user dossier.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Founder Full Name (e.g. Jane Doe)"
+                      value={newFounderName}
+                      onChange={(e) => setNewFounderName(e.target.value)}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Role / Title (e.g. CEO & Co-Founder)"
+                      value={newFounderRole}
+                      onChange={(e) => setNewFounderRole(e.target.value)}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Short Bio / Experience"
+                      value={newFounderBio}
+                      onChange={(e) => setNewFounderBio(e.target.value)}
+                      className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="LinkedIn URL (optional)"
+                        value={newFounderLinkedin}
+                        onChange={(e) => setNewFounderLinkedin(e.target.value)}
+                        className="flex-1 px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newFounderName.trim()) return;
+                          setEditFounders((p) => [
+                            ...p,
+                            {
+                              name: newFounderName.trim(),
+                              role: newFounderRole.trim(),
+                              bio: newFounderBio.trim(),
+                              linkedinUrl: newFounderLinkedin.trim() ? normalizeOptionalUrl(newFounderLinkedin) : undefined,
+                            },
+                          ]);
+                          setNewFounderName('');
+                          setNewFounderRole('');
+                          setNewFounderBio('');
+                          setNewFounderLinkedin('');
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer shrink-0"
+                      >
+                        + Add Founder
+                      </button>
+                    </div>
+                  </div>
+                  {editFounders.length > 0 && (
+                    <div className="space-y-1.5">
+                      {editFounders.map((f, idx) => (
+                        <div key={idx} className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950 border border-slate-800">
+                          <div className="truncate">
+                            <span className="font-bold text-white">{f.name}</span>
+                            {f.role && <span className="text-emerald-400"> • {f.role}</span>}
+                            {f.bio && <span className="text-slate-400"> — {f.bio}</span>}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditFounders((p) => p.filter((_, i) => i !== idx))}
+                            className="text-rose-400 hover:text-rose-300 text-[11px] font-bold cursor-pointer shrink-0"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Previous Fundraising History & Yearly Timeline Editors */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2.5">
+                    <div className="font-bold text-white">Previous Fundraising Rounds</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Round Name (e.g. Pre-Seed)"
+                        value={newRoundName}
+                        onChange={(e) => setNewRoundName(e.target.value)}
+                        className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Year (e.g. 2025)"
+                        value={newRoundYear}
+                        onChange={(e) => setNewRoundYear(e.target.value)}
+                        className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Amount Raised ($)"
+                        value={newRoundRaised}
+                        onChange={(e) => setNewRoundRaised(e.target.value)}
+                        className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono outline-none"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Valuation ($ opt.)"
+                        value={newRoundValuation}
+                        onChange={(e) => setNewRoundValuation(e.target.value)}
+                        className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono outline-none"
+                      />
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Lead Investors (optional)"
+                        value={newRoundLeads}
+                        onChange={(e) => setNewRoundLeads(e.target.value)}
+                        className="flex-1 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newRoundName.trim()) return;
+                          setEditPrevFunding((p) => [
+                            ...p,
+                            {
+                              roundName: newRoundName.trim(),
+                              stage: newRoundStage,
+                              fundingYear: newRoundYear.trim() || String(new Date().getFullYear()),
+                              amountRaisedUsd: parseFloat(newRoundRaised || '0') || 0,
+                              valuationUsd: newRoundValuation.trim() ? parseFloat(newRoundValuation) || undefined : undefined,
+                              leadInvestors: newRoundLeads.trim() || undefined,
+                            },
+                          ]);
+                          setNewRoundName('');
+                          setNewRoundYear('');
+                          setNewRoundRaised('');
+                          setNewRoundValuation('');
+                          setNewRoundLeads('');
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-bold cursor-pointer shrink-0"
+                      >
+                        + Add Round
+                      </button>
+                    </div>
+                    {editPrevFunding.length > 0 && (
+                      <div className="space-y-1">
+                        {editPrevFunding.map((r, idx) => (
+                          <div key={idx} className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px]">
+                            <span className="truncate text-slate-200">
+                              <strong>{r.roundName}</strong> ({r.fundingYear}) • ${Number(r.amountRaisedUsd || 0).toLocaleString()}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setEditPrevFunding((p) => p.filter((_, i) => i !== idx))}
+                              className="text-rose-400 hover:text-rose-300 font-bold cursor-pointer shrink-0"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 space-y-2.5">
+                    <div className="font-bold text-white">Year-by-Year Timeline</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Year (e.g. 2026)"
+                        value={newTlYear}
+                        onChange={(e) => setNewTlYear(e.target.value)}
+                        className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Headline (e.g. Global Launch)"
+                        value={newTlHeadline}
+                        onChange={(e) => setNewTlHeadline(e.target.value)}
+                        className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Revenue ($ opt.)"
+                        value={newTlRevenue}
+                        onChange={(e) => setNewTlRevenue(e.target.value)}
+                        className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono outline-none"
+                      />
+                      <input
+                        type="number"
+                        placeholder="YoY Growth % (opt.)"
+                        value={newTlGrowth}
+                        onChange={(e) => setNewTlGrowth(e.target.value)}
+                        className="px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono outline-none"
+                      />
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Key milestones..."
+                        value={newTlMilestones}
+                        onChange={(e) => setNewTlMilestones(e.target.value)}
+                        className="flex-1 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newTlYear.trim() && !newTlHeadline.trim()) return;
+                          setEditYearlyTimeline((p) => [
+                            ...p,
+                            {
+                              year: newTlYear.trim() || String(new Date().getFullYear()),
+                              headline: newTlHeadline.trim() || 'Milestone Update',
+                              revenueUsd: newTlRevenue.trim() ? parseFloat(newTlRevenue) : undefined,
+                              fundingRaisedUsd: newTlFunding.trim() ? parseFloat(newTlFunding) : undefined,
+                              growthPct: newTlGrowth.trim() ? parseFloat(newTlGrowth) : undefined,
+                              milestones: newTlMilestones.trim() || undefined,
+                            },
+                          ]);
+                          setNewTlYear('');
+                          setNewTlHeadline('');
+                          setNewTlRevenue('');
+                          setNewTlFunding('');
+                          setNewTlGrowth('');
+                          setNewTlMilestones('');
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-emerald-600 text-white font-bold cursor-pointer shrink-0"
+                      >
+                        + Add Year
+                      </button>
+                    </div>
+                    {editYearlyTimeline.length > 0 && (
+                      <div className="space-y-1">
+                        {editYearlyTimeline.map((yt, idx) => (
+                          <div key={idx} className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px]">
+                            <span className="truncate text-slate-200">
+                              <strong>{yt.year}</strong> — {yt.headline}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setEditYearlyTimeline((p) => p.filter((_, i) => i !== idx))}
+                              className="text-rose-400 hover:text-rose-300 font-bold cursor-pointer shrink-0"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Direct Contact / Reach Out Details */}
@@ -2836,6 +3281,41 @@ export default function AdminStartupsTab({
                       placeholder="X / Twitter Profile (https://x.com/...)"
                       value={editLinks.twitterUrl}
                       onChange={(e) => setEditLinks((p) => ({ ...p, twitterUrl: e.target.value }))}
+                      className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Telegram Channel / Handle (@username or https://t.me/...)"
+                      value={editLinks.telegramUrl}
+                      onChange={(e) => setEditLinks((p) => ({ ...p, telegramUrl: e.target.value }))}
+                      className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="YouTube Channel URL (https://youtube.com/...)"
+                      value={editLinks.youtubeUrl}
+                      onChange={(e) => setEditLinks((p) => ({ ...p, youtubeUrl: e.target.value }))}
+                      className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Instagram URL (https://instagram.com/...)"
+                      value={editLinks.instagramUrl}
+                      onChange={(e) => setEditLinks((p) => ({ ...p, instagramUrl: e.target.value }))}
+                      className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Facebook Page URL (https://facebook.com/...)"
+                      value={editLinks.facebookUrl}
+                      onChange={(e) => setEditLinks((p) => ({ ...p, facebookUrl: e.target.value }))}
+                      className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Press & Media URL (https://...)"
+                      value={editLinks.pressMediaUrl}
+                      onChange={(e) => setEditLinks((p) => ({ ...p, pressMediaUrl: e.target.value }))}
                       className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                     />
                     <input
