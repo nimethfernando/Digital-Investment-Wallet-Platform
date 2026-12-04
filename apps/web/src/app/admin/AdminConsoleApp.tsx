@@ -652,14 +652,37 @@ export default function AdminPortalPage() {
     }
   }, [isLoading, token, isAdmin, router]);
 
-  // Honor ?tab= deep-link (e.g. returning from Client View to Users & Accounts)
+  // Honor ?tab= / ?ref= deep-links on initial load AND when clicking any item in the top-right Live Notifications bell
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const tabParam = new URLSearchParams(window.location.search).get('tab');
     const validTabs = ['overview', 'live', 'alerts', 'users', 'liquidity', 'features', 'packages', 'remittance', 'investments', 'token', 'newsletter', 'p2p', 'otc', 'deposits', 'withdrawals', 'kyc', 'treasury', 'addresses', 'config', 'system', 'audit', 'disputes', 'content'];
-    if (tabParam && validTabs.includes(tabParam)) {
-      setActiveTab(tabParam as any);
-    }
+
+    const applyUrlParams = (rawSearch: string) => {
+      const qs = rawSearch.includes('?') ? rawSearch.slice(rawSearch.indexOf('?')) : rawSearch;
+      const params = new URLSearchParams(qs);
+      const tabParam = params.get('tab');
+      const refParam = params.get('ref');
+      if (tabParam && validTabs.includes(tabParam)) {
+        setActiveTab(tabParam as any);
+        if (tabParam === 'withdrawals') {
+          setWithdrawalStatusFilter('PENDING');
+          if (refParam) setWithdrawalSearch(refParam);
+        } else if (tabParam === 'deposits') {
+          setDepStatusFilter('PENDING');
+        } else if (tabParam === 'alerts' && refParam) {
+          setPendingSearch(refParam);
+        }
+      }
+    };
+
+    applyUrlParams(window.location.search);
+
+    const onNotifNavigate = (ev: Event) => {
+      const actionUrl = (ev as CustomEvent<{ actionUrl?: string }>)?.detail?.actionUrl || '';
+      if (actionUrl) applyUrlParams(actionUrl);
+    };
+    window.addEventListener('avora-notification-navigate', onNotifNavigate);
+    return () => window.removeEventListener('avora-notification-navigate', onNotifNavigate);
   }, []);
 
   // Load Tab Data
@@ -1370,6 +1393,7 @@ export default function AdminPortalPage() {
           'success'
         );
         loadData();
+        window.dispatchEvent(new Event('avora-notifications-refresh'));
         api.get('/admin/notifications')
           .then((nRes) => {
             if (nRes.data?.success && nRes.data?.data) setCommandCenter(nRes.data.data);
@@ -1399,6 +1423,7 @@ export default function AdminPortalPage() {
         setSettlementRef('');
         setSelectedWithdrawal(null);
         loadData();
+        window.dispatchEvent(new Event('avora-notifications-refresh'));
       }
     } catch (err: any) {
       showToast(err.response?.data?.message || 'Settlement failed', 'error');
@@ -1429,6 +1454,7 @@ export default function AdminPortalPage() {
       if (res.data?.success) {
         showToast(`Withdrawal ${requestCode} rejected. Funds refunded to investor balance.`, 'success');
         loadData();
+        window.dispatchEvent(new Event('avora-notifications-refresh'));
       }
     } catch (err: any) {
       showToast(err.response?.data?.message || 'Failed to reject withdrawal', 'error');
@@ -2007,7 +2033,7 @@ export default function AdminPortalPage() {
 
   const filteredAlerts = useMemo(() => {
     const rawAlerts: any[] = Array.isArray(commandCenter?.alerts) ? commandCenter.alerts : [];
-    return rawAlerts.filter((item) => {
+    const matched = rawAlerts.filter((item) => {
       if (alertCategoryFilter === 'P2P') {
         return ['P2P_ORDER', 'P2P_DISPUTE', 'P2P_TRANSFER', 'P2P_OFFER'].includes(item.category) || String(item.category).startsWith('P2P');
       }
@@ -2034,6 +2060,15 @@ export default function AdminPortalPage() {
       }
       return true;
     });
+    // Sort newest first in the Alerts Feed so newly submitted requests (e.g. a fresh $50 withdrawal)
+    // surface immediately at the top instead of being buried under weeks-old overdue items.
+    // Keep oldest-first only when the user explicitly filters "Overdue Only".
+    if (alertCategoryFilter === 'OVERDUE') return matched;
+    return [...matched].sort(
+      (a, b) =>
+        new Date(b.requestDate || b.createdDate || 0).getTime() -
+        new Date(a.requestDate || a.createdDate || 0).getTime()
+    );
   }, [commandCenter, alertCategoryFilter]);
 
   const filteredPendingRequests = useMemo(() => {

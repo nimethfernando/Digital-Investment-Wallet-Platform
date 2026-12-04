@@ -41,6 +41,8 @@ export interface CustomerNotificationItem {
 export interface CustomerNotificationSummary {
   totalCount: number;
   unreadCount: number;
+  withdrawalCount?: number;
+  depositCount?: number;
   p2pCount?: number;
   swapCount?: number;
   supportCount: number;
@@ -132,6 +134,8 @@ export const CustomerNotificationBell: React.FC = () => {
   const [summary, setSummary] = useState<CustomerNotificationSummary>({
     totalCount: 0,
     unreadCount: 0,
+    withdrawalCount: 0,
+    depositCount: 0,
     p2pCount: 0,
     swapCount: 0,
     supportCount: 0,
@@ -143,7 +147,7 @@ export const CustomerNotificationBell: React.FC = () => {
   });
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'P2P' | 'SWAP' | 'OTC' | 'SUPPORT' | 'FD_PACKAGE' | 'DEP_WTH' | 'TRANSACTION'>('ALL');
+  const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'WITHDRAWAL' | 'DEPOSIT' | 'P2P' | 'SWAP' | 'OTC' | 'SUPPORT' | 'FD_PACKAGE' | 'DEP_WTH' | 'TRANSACTION'>('ALL');
   const [liveToast, setLiveToast] = useState<CustomerNotificationItem | null>(null);
 
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -177,43 +181,60 @@ export const CustomerNotificationBell: React.FC = () => {
         const res = await api.get('/admin/notifications');
         const adminData = res.data?.data || res.data;
         const rawAlerts: any[] = Array.isArray(adminData?.alerts) ? adminData.alerts : [];
-        list = rawAlerts.slice(0, 60).map((al: any) => {
-          const catMap = (c: string, title: string = '', type: string = ''): CustomerNotificationItem['category'] => {
-            const sc = String(c || '').toUpperCase();
-            const st = String(type || '').toUpperCase();
-            const sTitle = String(title || '').toUpperCase();
-            if (sc === 'P2P_ORDER' || sc === 'P2P_DISPUTE' || sc === 'P2P_TRANSFER' || sc === 'P2P_OFFER' || sc.startsWith('P2P') || st.startsWith('P2P') || sTitle.includes('P2P')) return 'P2P';
-            if (sc === 'CURRENCY_SWAP' || sc === 'SWAP_APPROVAL' || sc === 'SWAP' || sc.startsWith('SWAP') || st.startsWith('SWAP') || sTitle.includes('SWAP')) return 'SWAP';
-            if (sc === 'DEPOSIT') return 'DEPOSIT';
-            if (sc === 'WITHDRAWAL') return 'WITHDRAWAL';
-            if (sc === 'SUPPORT_TICKET' || sc === 'INQUIRY' || sc === 'VENTURE_INQUIRY') return 'SUPPORT';
-            if (sc.startsWith('FD_')) return 'FD_PACKAGE';
-            if (sc.startsWith('OTC_')) return 'OTC';
-            if (sc === 'KYC_VERIFICATION' || sc === 'P2P_APPLICATION') return 'ACCOUNT';
-            return 'TRANSACTION';
-          };
-          const resolvedCat = catMap(al.category || '', al.title || '', al.type || '');
-          const defaultTargetTab = resolvedCat === 'P2P' ? 'p2p' : resolvedCat === 'SWAP' ? 'liquidity' : 'alerts';
-          return {
-            id: String(al.id),
-            category: resolvedCat,
-            type: al.category || 'ADMIN_ALERT',
-            severity: al.isOverdue ? 'CRITICAL' : al.urgency === 'HIGH' || al.urgency === 'DUE_TODAY' ? 'WARNING' : 'INFO',
-            title: al.title || al.typeLabel || 'Admin Alert',
-            message: `${al.customerName || 'Client'}${al.customerEmail ? ` (${al.customerEmail})` : ''} — ${al.description || ''}`,
-            referenceCode: al.code || null,
-            amount: al.amount || null,
-            currency: al.currency || null,
-            status: al.status || null,
-            actionUrl: `${ADMIN_PORTAL_PATH}?tab=${encodeURIComponent(al.targetTab || defaultTargetTab)}`,
-            actionLabel: 'Open in Admin',
-            createdAt: al.requestDate || al.createdDate || new Date().toISOString(),
-            isRead: false,
-          };
-        });
+        // Map ALL alerts and sort newest-first so newly submitted requests (e.g. a new $50 withdrawal)
+        // always appear at the top of Live Notifications instead of getting buried behind older overdue items.
+        list = rawAlerts
+          .map((al: any): CustomerNotificationItem => {
+            const catMap = (c: string, title: string = '', type: string = ''): CustomerNotificationItem['category'] => {
+              const sc = String(c || '').toUpperCase();
+              const st = String(type || '').toUpperCase();
+              const sTitle = String(title || '').toUpperCase();
+              if (sc === 'WITHDRAWAL') return 'WITHDRAWAL';
+              if (sc === 'DEPOSIT') return 'DEPOSIT';
+              if (sc === 'P2P_ORDER' || sc === 'P2P_DISPUTE' || sc === 'P2P_TRANSFER' || sc === 'P2P_OFFER' || sc.startsWith('P2P') || st.startsWith('P2P') || sTitle.includes('P2P')) return 'P2P';
+              if (sc === 'CURRENCY_SWAP' || sc === 'SWAP_APPROVAL' || sc === 'SWAP' || sc.startsWith('SWAP') || st.startsWith('SWAP') || sTitle.includes('SWAP')) return 'SWAP';
+              if (sc === 'SUPPORT_TICKET' || sc === 'INQUIRY' || sc === 'VENTURE_INQUIRY') return 'SUPPORT';
+              if (sc.startsWith('FD_')) return 'FD_PACKAGE';
+              if (sc.startsWith('OTC_')) return 'OTC';
+              if (sc === 'KYC_VERIFICATION' || sc === 'P2P_APPLICATION') return 'ACCOUNT';
+              return 'TRANSACTION';
+            };
+            const resolvedCat = catMap(al.category || '', al.title || '', al.type || '');
+            const defaultTargetTab =
+              resolvedCat === 'WITHDRAWAL'
+                ? 'withdrawals'
+                : resolvedCat === 'DEPOSIT'
+                ? 'deposits'
+                : resolvedCat === 'P2P'
+                ? 'p2p'
+                : resolvedCat === 'SWAP'
+                ? 'liquidity'
+                : 'alerts';
+            const targetTab = al.targetTab || defaultTargetTab;
+            const refQuery = al.code ? `&ref=${encodeURIComponent(al.code)}` : '';
+            return {
+              id: String(al.id),
+              category: resolvedCat,
+              type: al.category || 'ADMIN_ALERT',
+              severity: al.isOverdue ? 'CRITICAL' : al.urgency === 'HIGH' || al.urgency === 'DUE_TODAY' ? 'WARNING' : 'INFO',
+              title: al.title || al.typeLabel || 'Admin Alert',
+              message: `${al.customerName || 'Client'}${al.customerEmail ? ` (${al.customerEmail})` : ''} — ${al.description || ''}`,
+              referenceCode: al.code || null,
+              amount: al.amount || null,
+              currency: al.currency || null,
+              status: al.status || null,
+              actionUrl: `${ADMIN_PORTAL_PATH}?tab=${encodeURIComponent(targetTab)}${refQuery}`,
+              actionLabel: resolvedCat === 'WITHDRAWAL' ? 'Review & Approve' : 'Open in Admin',
+              createdAt: al.requestDate || al.createdDate || new Date().toISOString(),
+              isRead: false,
+            };
+          })
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         sum = {
           totalCount: rawAlerts.length,
           unreadCount: rawAlerts.length,
+          withdrawalCount: list.filter((n) => n.category === 'WITHDRAWAL').length,
+          depositCount: list.filter((n) => n.category === 'DEPOSIT').length,
           p2pCount: list.filter((n) => n.category === 'P2P').length,
           swapCount: list.filter((n) => n.category === 'SWAP').length,
           supportCount: list.filter((n) => n.category === 'SUPPORT').length,
@@ -248,6 +269,8 @@ export const CustomerNotificationBell: React.FC = () => {
         sum = {
           totalCount: list.length,
           unreadCount: list.filter((n) => !n.isRead).length,
+          withdrawalCount: list.filter((n) => n.category === 'WITHDRAWAL').length,
+          depositCount: list.filter((n) => n.category === 'DEPOSIT').length,
           p2pCount: serverSummary.p2pCount ?? list.filter((n) => n.category === 'P2P').length,
           swapCount: serverSummary.swapCount ?? list.filter((n) => n.category === 'SWAP').length,
           supportCount: serverSummary.supportCount ?? list.filter((n) => n.category === 'SUPPORT').length,
@@ -364,6 +387,8 @@ export const CustomerNotificationBell: React.FC = () => {
 
   const filteredList = notifications.filter((item) => {
     if (filter === 'UNREAD') return !item.isRead;
+    if (filter === 'WITHDRAWAL') return item.category === 'WITHDRAWAL';
+    if (filter === 'DEPOSIT') return item.category === 'DEPOSIT';
     if (filter === 'P2P') return item.category === 'P2P';
     if (filter === 'SWAP') return item.category === 'SWAP';
     if (filter === 'OTC') return item.category === 'OTC';
@@ -440,19 +465,22 @@ export const CustomerNotificationBell: React.FC = () => {
             {/* Filter Pills */}
             <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-1 overflow-x-auto scrollbar-none">
               {[
-                { key: 'ALL', label: 'All', count: summary.totalCount },
+                { key: 'ALL', label: `All (${summary.totalCount})`, count: summary.totalCount },
+                { key: 'WITHDRAWAL', label: `Withdrawals (${summary.withdrawalCount ?? 0})`, count: summary.withdrawalCount ?? 0, highlight: 'amber' },
+                { key: 'DEPOSIT', label: `Deposits (${summary.depositCount ?? 0})`, count: summary.depositCount ?? 0, highlight: 'emerald' },
                 { key: 'UNREAD', label: `Unread (${summary.unreadCount})`, count: summary.unreadCount, highlight: 'rose' },
                 { key: 'P2P', label: `P2P (${summary.p2pCount ?? 0})`, count: summary.p2pCount ?? 0, highlight: 'violet' },
                 { key: 'SWAP', label: `Swap (${summary.swapCount ?? 0})`, count: summary.swapCount ?? 0, highlight: 'cyan' },
-                { key: 'OTC', label: 'OTC Desk', count: summary.otcCount ?? 0 },
-                { key: 'SUPPORT', label: 'Tickets', count: summary.supportCount },
-                { key: 'FD_PACKAGE', label: 'FDs & Yields', count: summary.fdCount },
-                { key: 'DEP_WTH', label: 'Dep / Wth', count: summary.depositWithdrawalCount },
-                { key: 'TRANSACTION', label: 'Tx & Transfers', count: summary.transactionCount },
+                { key: 'OTC', label: `OTC (${summary.otcCount ?? 0})`, count: summary.otcCount ?? 0 },
+                { key: 'SUPPORT', label: `Tickets (${summary.supportCount})`, count: summary.supportCount },
+                { key: 'FD_PACKAGE', label: `FDs (${summary.fdCount})`, count: summary.fdCount },
+                { key: 'TRANSACTION', label: 'Other', count: summary.transactionCount },
               ].map((pill) => {
                 const isActive = filter === pill.key;
                 const hasCount = (pill.count || 0) > 0;
                 let activeClass = 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white';
+                if (pill.key === 'WITHDRAWAL') activeClass = 'bg-amber-600 text-white shadow-sm';
+                if (pill.key === 'DEPOSIT') activeClass = 'bg-emerald-600 text-white shadow-sm';
                 if (pill.key === 'P2P') activeClass = 'bg-violet-600 text-white shadow-sm';
                 if (pill.key === 'SWAP') activeClass = 'bg-cyan-600 text-white shadow-sm';
                 return (
@@ -463,6 +491,10 @@ export const CustomerNotificationBell: React.FC = () => {
                     className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
                       isActive
                         ? activeClass
+                        : pill.highlight === 'amber' && hasCount
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35 font-extrabold'
+                        : pill.highlight === 'emerald' && hasCount
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 font-extrabold'
                         : pill.highlight === 'violet' && hasCount
                         ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-500/30 font-extrabold'
                         : pill.highlight === 'cyan' && hasCount
@@ -477,7 +509,7 @@ export const CustomerNotificationBell: React.FC = () => {
             </div>
 
             {/* Notification Items */}
-            <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
+            <div className="max-h-[400px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
               {filteredList.length === 0 ? (
                 <div className="py-10 px-4 text-center space-y-2">
                   <CheckCircle2 className="w-7 h-7 text-emerald-500 mx-auto opacity-80" />
@@ -488,7 +520,7 @@ export const CustomerNotificationBell: React.FC = () => {
                   </p>
                 </div>
               ) : (
-                filteredList.slice(0, 25).map((item) => {
+                filteredList.slice(0, 100).map((item) => {
                   const visual = getNotificationVisuals(item);
                   const Icon = visual.Icon;
                   return (
@@ -559,7 +591,13 @@ export const CustomerNotificationBell: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setPopoverOpen(false);
-                  router.push(isAdmin ? `${ADMIN_PORTAL_PATH}?tab=alerts` : '/dashboard?tab=notifications');
+                  const dest = isAdmin ? `${ADMIN_PORTAL_PATH}?tab=alerts` : '/dashboard?tab=notifications';
+                  window.dispatchEvent(
+                    new CustomEvent('avora-notification-navigate', {
+                      detail: { actionUrl: dest },
+                    })
+                  );
+                  router.push(dest);
                 }}
                 className="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
