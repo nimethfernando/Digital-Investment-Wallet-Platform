@@ -170,6 +170,7 @@ export const ListingDateFilterAndExport: React.FC<ListingDateFilterAndExportProp
                 <>
                   <div
                     className="fixed inset-0 z-40"
+                    data-scroll-lock-ignore="true"
                     onClick={() => setExportDropdownOpen(false)}
                   />
                   <div className="absolute right-0 top-full mt-1.5 w-44 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl py-1 z-50 animate-in fade-in zoom-in-95">

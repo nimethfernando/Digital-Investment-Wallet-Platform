@@ -448,15 +448,10 @@ export default function ExchangeDeskPage() {
     clearDeepLinkQueryParam('tradeId');
   }, [clearDeepLinkQueryParam]);
 
-  // Lock background page scroll cleanly while modal is open & allow Escape dismissal
+  // Allow Escape dismissal for open modals (background scroll lock is managed globally by GlobalModalScrollLock)
   useEffect(() => {
     const anyModalOpen = applyModalOpen || chatModalOpen || manageDeskModalOpen || inquiryModalOpen;
-    const prevOverflow = document.body.style.overflow;
-    if (anyModalOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
+    if (!anyModalOpen) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -466,12 +461,9 @@ export default function ExchangeDeskPage() {
         if (inquiryModalOpen) closeInquiryModal();
       }
     };
-    if (anyModalOpen) {
-      window.addEventListener('keydown', onKeyDown);
-    }
+    window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      document.body.style.overflow = prevOverflow || '';
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [applyModalOpen, chatModalOpen, manageDeskModalOpen, inquiryModalOpen, closeChatModal, closeInquiryModal]);

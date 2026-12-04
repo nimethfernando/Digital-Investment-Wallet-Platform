@@ -1991,12 +1991,9 @@ export default function AdminPortalPage() {
       txLookupOpen
   );
 
+  // Allow Escape key dismissal for open admin modals (scroll locking is handled globally by GlobalModalScrollLock)
   useEffect(() => {
     if (!anyAdminModalOpen) return;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         if (deletePkgTarget) setDeletePkgTarget(null);
@@ -2012,8 +2009,6 @@ export default function AdminPortalPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [

@@ -31,16 +31,14 @@
 }
 
 html {
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100%;
   width: 100%;
 }
 
-/* Lock background page scrolling whenever any full-screen modal / popup overlay is open */
+/* Lock background page scrolling strictly via GlobalModalScrollLock (single authoritative source of truth) */
 html.modal-scroll-locked,
-body.modal-scroll-locked,
-html:has(.fixed.inset-0:not(:empty):not(.pointer-events-none):not(.hidden)),
-body:has(.fixed.inset-0:not(:empty):not(.pointer-events-none):not(.hidden)) {
+html.modal-scroll-locked body {
   overflow: hidden !important;
   overscroll-behavior: none !important;
 }
@@ -55,7 +53,7 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100%;
   width: 100%;
   -webkit-overflow-scrolling: touch;

@@ -162,13 +162,9 @@ export default function AdminActionModals({
 
   const anyModalOpen = Boolean(onboardOpen || createdUserResult || deployPackageOpen || manualDepositOpen);
 
-  // Lock background page scroll and allow Escape key to close any open modal
+  // Allow Escape key to close any open modal (background scroll lock is managed globally by GlobalModalScrollLock)
   useEffect(() => {
     if (!anyModalOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
 
     const handleKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
@@ -181,8 +177,6 @@ export default function AdminActionModals({
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [anyModalOpen, createdUserResult, deployPackageOpen, manualDepositOpen, onboardOpen, onCloseDeployPackage, onCloseManualDeposit, onCloseOnboard]);
