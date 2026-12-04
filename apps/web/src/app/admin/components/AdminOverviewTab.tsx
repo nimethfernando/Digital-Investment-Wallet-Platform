@@ -475,6 +475,63 @@ export default function AdminOverviewTab({
             </button>
           </div>
 
+          {revData?.dailyIncomeSummary && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('treasury')}
+                className="p-3 rounded-2xl bg-emerald-950/30 hover:bg-emerald-950/45 border border-emerald-500/35 text-left transition-all cursor-pointer"
+              >
+                <div className="text-[10px] text-emerald-400 uppercase font-mono font-bold">Today&apos;s Income</div>
+                <div className="text-lg font-black text-emerald-300 font-mono mt-0.5">
+                  ${formatMoney(revData.dailyIncomeSummary.todayIncomeUsd || '0')}
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {revData.dailyIncomeSummary.todayTxCount || 0} income tx(s) • {revData.dailyIncomeSummary.todayDate}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('treasury')}
+                className="p-3 rounded-2xl bg-slate-950/80 hover:bg-slate-900 border border-slate-800 text-left transition-all cursor-pointer"
+              >
+                <div className="text-[10px] text-slate-400 uppercase font-mono font-bold">Yesterday</div>
+                <div className="text-lg font-black text-white font-mono mt-0.5">
+                  ${formatMoney(revData.dailyIncomeSummary.yesterdayIncomeUsd || '0')}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {revData.dailyIncomeSummary.yesterdayTxCount || 0} income tx(s)
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('treasury')}
+                className="p-3 rounded-2xl bg-slate-950/80 hover:bg-slate-900 border border-slate-800 text-left transition-all cursor-pointer"
+              >
+                <div className="text-[10px] text-cyan-400 uppercase font-mono font-bold">Last 7 Days</div>
+                <div className="text-lg font-black text-cyan-300 font-mono mt-0.5">
+                  ${formatMoney(revData.dailyIncomeSummary.last7DaysIncomeUsd || '0')}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  {revData.dailyIncomeSummary.last7DaysTxCount || 0} income tx(s)
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('treasury')}
+                className="p-3 rounded-2xl bg-slate-950/80 hover:bg-slate-900 border border-slate-800 text-left transition-all cursor-pointer"
+              >
+                <div className="text-[10px] text-amber-400 uppercase font-mono font-bold">Last 30 Days</div>
+                <div className="text-lg font-black text-amber-300 font-mono mt-0.5">
+                  ${formatMoney(revData.dailyIncomeSummary.last30DaysIncomeUsd || '0')}
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {revData.dailyIncomeSummary.last30DaysTxCount || 0} tx(s) • Daily Ledger →
+                </div>
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-[11px]">
             <button
               type="button"

@@ -104,6 +104,7 @@ router.post('/deposits/:id/approve', auth_1.requireAdmin2FA, (req, res, next) =>
 router.post('/deposits/:id/reject', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.rejectDeposit(req, res, next));
 // Withdrawal settlement desk operations
 router.get('/withdrawals', (req, res, next) => admin_controller_1.adminController.getWithdrawals(req, res, next));
+router.post('/withdrawals/:id/approve', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.approveWithdrawal(req, res, next));
 router.post('/withdrawals/:id/settle', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.settleWithdrawal(req, res, next));
 router.post('/withdrawals/:id/reject', auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.rejectWithdrawal(req, res, next));
 // KYC Compliance review, private document streaming & manual/email-channel updates

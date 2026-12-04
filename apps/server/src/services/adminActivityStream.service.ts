@@ -109,6 +109,10 @@ export interface AdminTxEventPayload {
 
 const FIAT_AND_STABLE = new Set(['USD', 'USDT', 'USDC', 'EUR', 'GBP', 'INR', 'AED', 'GEL', 'LKR', 'SGD', 'AUD', 'CAD']);
 const VOLATILE_CRYPTO = new Set(['BTC', 'ETH', 'BNB', 'SOL', 'XRP', 'ADA', 'DOGE', 'LTC', 'AVAX', 'DOT', 'MATIC', 'TRX', 'TON', 'AVR']);
+// Newly submitted unapproved withdrawal requests belong strictly in Alerts & Pending Queue + Settlements,
+// and only enter Live Transactions once Admin approves, settles, or rejects them.
+const EXCLUDE_UNAPPROVED_WITHDRAWALS_SQL =
+  "NOT (category = 'WITHDRAWAL' AND status = 'PENDING' AND paymentStatus IN ('REQUESTED', 'PENDING', 'UNDER_REVIEW'))";
 
 export function classifySwapAction(fromCurrency: string, toCurrency: string): {
   category: ActivityCategory;
@@ -391,7 +395,7 @@ class AdminActivityStreamService {
           .catch(() => []),
         prisma.withdrawalRequest
           .findMany({
-            where: { status: { in: ['REQUESTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED'] } },
+            where: { status: { in: ['APPROVED', 'SETTLED', 'REJECTED'] } },
             include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
             orderBy: { createdAt: 'desc' },
             take: 20,
@@ -401,6 +405,10 @@ class AdminActivityStreamService {
 
       for (const tx of recentTxs) {
         const typeStr = String(tx.type);
+        // Never seed unapproved pending withdrawal requests into Live Transactions
+        if (typeStr === 'WITHDRAWAL_REQUEST' && tx.status === 'PENDING') {
+          continue;
+        }
         const cur = String(tx.currency || 'USD').toUpperCase();
         let category: ActivityCategory = 'SYSTEM';
         let action: ActivityAction = 'SYSTEM';
@@ -501,8 +509,19 @@ class AdminActivityStreamService {
 
       for (const wth of recentWths) {
         const fullName = `${wth.user?.firstName || ''} ${wth.user?.lastName || ''}`.trim() || wth.user?.email || 'User';
-        const st: ActivityStatus = wth.status === 'REJECTED' ? 'REJECTED' : 'PENDING';
+        const st: ActivityStatus =
+          wth.status === 'SETTLED'
+            ? 'COMPLETED'
+            : wth.status === 'REJECTED'
+            ? 'REJECTED'
+            : 'PROCESSING';
         const usdVal = await this.estimateUsdValue(wth.currency, wth.amount.toString());
+        const stageLabel =
+          wth.status === 'SETTLED'
+            ? '3/3 Settled & Payout Dispatched'
+            : wth.status === 'REJECTED'
+            ? 'Withdrawal Rejected & Refunded'
+            : '2/3 Approved by Admin — Queued for Payout Dispatch';
         await prisma
           .$executeRawUnsafe(
             `INSERT IGNORE INTO diw_admin_tx_events (
@@ -523,10 +542,10 @@ class AdminActivityStreamService {
             usdVal,
             st,
             wth.status,
-            st === 'REJECTED' ? 'Withdrawal Rejected & Refunded' : 'Pending Settlement Review',
+            stageLabel,
             wth.settlementReference || null,
             wth.payoutMethod,
-            st === 'REJECTED' ? 'REJECTED' : 'PENDING',
+            st === 'REJECTED' ? 'REJECTED' : 'NONE',
             `${wth.payoutMethod} withdrawal ${wth.requestCode}: ${wth.amount.toString()} ${wth.currency} (${wth.status})`,
             wth.createdAt
           )
@@ -595,7 +614,7 @@ class AdminActivityStreamService {
     await this.ensureSchema();
     await this.backfillIfEmpty();
 
-    const conditions: string[] = [];
+    const conditions: string[] = [EXCLUDE_UNAPPROVED_WITHDRAWALS_SQL];
     const values: any[] = [];
 
     if (params?.status && params.status !== 'ALL') {
@@ -657,6 +676,7 @@ class AdminActivityStreamService {
           SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) as completedCount,
           SUM(CASE WHEN status IN ('FAILED', 'REJECTED', 'CANCELLED', 'PARTIAL', 'DUPLICATE', 'EXPIRED') THEN 1 ELSE 0 END) as flaggedCount
         FROM diw_admin_tx_events
+        WHERE ${EXCLUDE_UNAPPROVED_WITHDRAWALS_SQL}
       `) as Promise<any[]>,
     ]);
 
@@ -703,7 +723,7 @@ class AdminActivityStreamService {
     const d = new Date(sinceIso);
     if (isNaN(d.getTime())) return [];
     const rows = (await prisma.$queryRawUnsafe(
-      `SELECT * FROM diw_admin_tx_events WHERE createdAt > ? ORDER BY createdAt ASC LIMIT ?`,
+      `SELECT * FROM diw_admin_tx_events WHERE createdAt > ? AND ${EXCLUDE_UNAPPROVED_WITHDRAWALS_SQL} ORDER BY createdAt ASC LIMIT ?`,
       d,
       limit
     )) as any[];

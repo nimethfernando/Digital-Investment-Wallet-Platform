@@ -556,7 +556,14 @@ export class AdminController {
       }),
       prisma.depositRequest.findMany({
         where: { status: DepositStatus.APPROVED, depositMethod: 'RAZORPAY' },
-        select: { currency: true, adminNotes: true },
+        select: {
+          id: true,
+          depositCode: true,
+          currency: true,
+          adminNotes: true,
+          createdAt: true,
+          user: { select: { email: true, firstName: true, lastName: true } },
+        },
       }),
     ]);
 
@@ -575,8 +582,7 @@ export class AdminController {
                 ],
               },
             },
-            { transactionCode: { startsWith: 'OTCF-' } },
-            { transactionCode: { startsWith: 'OTCAF-' } },
+            { transactionCode: { startsWith: 'OTCP-' } },
             { transactionCode: { startsWith: 'TX-ADMREV-' } },
           ],
         },
@@ -584,11 +590,20 @@ export class AdminController {
           user: { select: { email: true, firstName: true, lastName: true } },
         },
         orderBy: { createdAt: 'desc' },
-        take: 1000,
+        take: 1500,
       }),
       prisma.exchangeOrder.findMany({
         where: { status: 'COMPLETED' },
-        select: { feeAmount: true, fromCurrency: true },
+        select: {
+          id: true,
+          orderCode: true,
+          feeAmount: true,
+          fromCurrency: true,
+          toCurrency: true,
+          completedAt: true,
+          createdAt: true,
+          user: { select: { email: true, firstName: true, lastName: true } },
+        },
       }),
       adminUserId
         ? prisma.wallet
@@ -601,9 +616,9 @@ export class AdminController {
     ]);
 
     const vaultSummary = ledgerService.computeVaultSummaryFromAccounts(reconcile.accounts || [], liveRates);
-    const feeTransactions = allCommissionTxs
-      .filter((t) => !String(t.transactionCode || '').startsWith('TX-ADMREV-'))
-      .slice(0, 40);
+    const allPlatformFeeTxs = allCommissionTxs.filter(
+      (t) => !String(t.transactionCode || '').startsWith('TX-ADMREV-')
+    );
     const p2pPromoTransactions = allCommissionTxs.filter((t) =>
       String(t.transactionCode || '').startsWith('TX-P2PPROMO-')
     );
@@ -792,6 +807,286 @@ export class AdminController {
       availableBalance: new Decimal(b.availableBalance?.toString() || '0').toFixed(4),
     }));
 
+    // Classify every platform fee transaction into a clear income stream / module
+    const classifyIncomeStream = (txCode: string, txType: string, notes: string): { moduleCategory: string; moduleLabel: string } => {
+      const code = String(txCode || '').toUpperCase();
+      const type = String(txType || '').toUpperCase();
+      const lowerNotes = String(notes || '').toLowerCase();
+      if (code.startsWith('TX-WTHF-') || lowerNotes.includes('withdrawal')) {
+        return { moduleCategory: 'WITHDRAWAL', moduleLabel: 'Withdrawal Fee' };
+      }
+      if (code.startsWith('TX-SWAPF-') || code.startsWith('EXC-') || lowerNotes.includes('swap') || lowerNotes.includes('exchange')) {
+        return { moduleCategory: 'SWAP', moduleLabel: 'Swap & FX Spread' };
+      }
+      if (code.startsWith('TX-P2PPROMO-') || lowerNotes.includes('sponsored p2p') || lowerNotes.includes('boost')) {
+        return { moduleCategory: 'P2P_PROMO', moduleLabel: 'P2P Listing Promo' };
+      }
+      if (code.startsWith('TX-P2PF-') || lowerNotes.includes('p2p')) {
+        return { moduleCategory: 'P2P_ESCROW', moduleLabel: 'P2P Marketplace Fee' };
+      }
+      if (code.startsWith('OTCP-') || lowerNotes.includes('otc')) {
+        return { moduleCategory: 'OTC', moduleLabel: 'OTC Platform Fee' };
+      }
+      if (type === 'GLOBAL_TRANSFER_FEE' || code.startsWith('TX-GMTF-') || lowerNotes.includes('remittance') || lowerNotes.includes('gmt')) {
+        return { moduleCategory: 'GMT', moduleLabel: 'GMT Remittance Fee' };
+      }
+      if (type === 'INVESTMENT_PROFIT_SHARE' || lowerNotes.includes('profit-share') || lowerNotes.includes('profit share')) {
+        return { moduleCategory: 'VENTURE_PROFIT', moduleLabel: 'Venture Profit-Share' };
+      }
+      if (code.startsWith('TX-INVEXITF-') || lowerNotes.includes('early exit')) {
+        return { moduleCategory: 'STARTUP_EXIT', moduleLabel: 'Startup Early Exit Fee' };
+      }
+      if (type === 'INVESTMENT_FEE' || code.startsWith('TX-INVF-') || lowerNotes.includes('allocation fee') || lowerNotes.includes('venture')) {
+        return { moduleCategory: 'VENTURE', moduleLabel: 'Venture Allocation Fee' };
+      }
+      if (code.startsWith('TX-CARDF-') || lowerNotes.includes('card')) {
+        return { moduleCategory: 'CARD', moduleLabel: 'Card Issuance Fee' };
+      }
+      if (code.startsWith('TX-FDPEN-') || lowerNotes.includes('early redemption')) {
+        return { moduleCategory: 'FD_PENALTY', moduleLabel: 'FD Early Exit Penalty' };
+      }
+      if (code.startsWith('TX-FDMAT-') || lowerNotes.includes('maturity')) {
+        return { moduleCategory: 'FD_MATURITY', moduleLabel: 'FD Maturity Deduction' };
+      }
+      if (code.startsWith('RZP-') || lowerNotes.includes('razorpay')) {
+        return { moduleCategory: 'RAZORPAY', moduleLabel: 'Razorpay Deposit Margin' };
+      }
+      return { moduleCategory: 'PLATFORM_FEE', moduleLabel: 'Platform Fee' };
+    };
+
+    const recordedTxRefs = new Set(
+      allPlatformFeeTxs.map((t) => String(t.settlementReference || t.transactionCode || '').toUpperCase())
+    );
+
+    const unifiedIncomeRows: Array<{
+      id: string;
+      transactionCode: string;
+      type: string;
+      moduleCategory: string;
+      moduleLabel: string;
+      amount: string;
+      currency: string;
+      usdEquivalent: string;
+      dateKey: string;
+      sourceClient: string;
+      clientName: string;
+      feeAccount: string;
+      destinationVault: string;
+      settlementReference: string | null;
+      status: string;
+      notes: string | null;
+      userEmail: string;
+      createdAt: Date;
+    }> = [];
+
+    for (const t of allPlatformFeeTxs) {
+      const amtDec = new Decimal(t.amount.toString());
+      if (!amtDec.isFinite() || amtDec.lte(0)) continue;
+      const cur = (t.currency || 'USD').toUpperCase();
+      const usdDec = toUsdDec(amtDec, cur);
+      const stream = classifyIncomeStream(t.transactionCode, String(t.type), t.notes || '');
+      const dt = t.createdAt instanceof Date ? t.createdAt : new Date(t.createdAt);
+      unifiedIncomeRows.push({
+        id: t.id,
+        transactionCode: t.transactionCode,
+        type: String(t.type),
+        moduleCategory: stream.moduleCategory,
+        moduleLabel: stream.moduleLabel,
+        amount: amtDec.toFixed(4),
+        currency: cur,
+        usdEquivalent: usdDec.toFixed(2),
+        dateKey: dt.toISOString().slice(0, 10),
+        sourceClient: t.user?.email || 'Platform Client',
+        clientName: t.user?.firstName ? `${t.user.firstName} ${t.user.lastName || ''}`.trim() : 'Platform Client',
+        feeAccount: `PLATFORM_FEE_REVENUE_${cur}`,
+        destinationVault: `Platform Revenue Vault (${cur})`,
+        settlementReference: t.settlementReference,
+        status: t.status || 'COMPLETED',
+        notes: t.notes,
+        userEmail: t.user?.email || 'N/A',
+        createdAt: dt,
+      });
+    }
+
+    // Include completed ExchangeOrder fee records if not already captured in Transaction
+    for (const ex of exchangeOrdersCompleted) {
+      const amtDec = new Decimal(ex.feeAmount?.toString() || '0');
+      if (!amtDec.isFinite() || amtDec.lte(0)) continue;
+      if (recordedTxRefs.has(String(ex.orderCode || '').toUpperCase())) continue;
+      const cur = (ex.fromCurrency || 'USD').toUpperCase();
+      const usdDec = toUsdDec(amtDec, cur);
+      const dt = ex.completedAt || ex.createdAt || new Date();
+      unifiedIncomeRows.push({
+        id: `exc_${ex.id}`,
+        transactionCode: ex.orderCode,
+        type: 'EXCHANGE_FEE',
+        moduleCategory: 'SWAP',
+        moduleLabel: 'Swap & FX Spread',
+        amount: amtDec.toFixed(4),
+        currency: cur,
+        usdEquivalent: usdDec.toFixed(2),
+        dateKey: dt.toISOString().slice(0, 10),
+        sourceClient: ex.user?.email || 'Platform Client',
+        clientName: ex.user?.firstName ? `${ex.user.firstName} ${ex.user.lastName || ''}`.trim() : 'Platform Client',
+        feeAccount: `PLATFORM_FEE_REVENUE_${cur}`,
+        destinationVault: `Platform Revenue Vault (${cur})`,
+        settlementReference: ex.orderCode,
+        status: 'COMPLETED',
+        notes: `Exchange order fee (${ex.fromCurrency} → ${ex.toCurrency})`,
+        userEmail: ex.user?.email || 'N/A',
+        createdAt: dt,
+      });
+    }
+
+    // Include approved Razorpay deposit margin records if not already captured
+    for (const d of approvedRazorpay) {
+      const match = (d.adminNotes || '').match(/Avora Margin:\s*\$?([\d,]+(?:\.\d+)?)/i);
+      if (!match) continue;
+      const amtDec = new Decimal(match[1].replace(/,/g, ''));
+      if (!amtDec.isFinite() || amtDec.lte(0)) continue;
+      if (recordedTxRefs.has(String(d.depositCode || '').toUpperCase())) continue;
+      const dt = d.createdAt || new Date();
+      unifiedIncomeRows.push({
+        id: `rzp_${d.id}`,
+        transactionCode: `RZP-${d.depositCode}`,
+        type: 'RAZORPAY_MARGIN',
+        moduleCategory: 'RAZORPAY',
+        moduleLabel: 'Razorpay Deposit Margin',
+        amount: amtDec.toFixed(4),
+        currency: 'USD',
+        usdEquivalent: amtDec.toFixed(2),
+        dateKey: dt.toISOString().slice(0, 10),
+        sourceClient: d.user?.email || 'Platform Client',
+        clientName: d.user?.firstName ? `${d.user.firstName} ${d.user.lastName || ''}`.trim() : 'Platform Client',
+        feeAccount: 'PLATFORM_FEE_REVENUE_USD',
+        destinationVault: 'Platform Revenue Vault (USD)',
+        settlementReference: d.depositCode,
+        status: 'COMPLETED',
+        notes: `Razorpay Avora deposit margin on ${d.depositCode}`,
+        userEmail: d.user?.email || 'N/A',
+        createdAt: dt,
+      });
+    }
+
+    unifiedIncomeRows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
+    // Build Daily Income Summary & Day-by-Day Breakdown
+    const nowUtc = new Date();
+    const todayKey = nowUtc.toISOString().slice(0, 10);
+    const yesterdayDate = new Date(nowUtc.getTime() - 24 * 60 * 60 * 1000);
+    const yesterdayKey = yesterdayDate.toISOString().slice(0, 10);
+    const last7Cutoff = new Date(nowUtc.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const last30Cutoff = new Date(nowUtc.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const monthPrefix = todayKey.slice(0, 7); // YYYY-MM
+
+    let todayIncomeDec = new Decimal(0);
+    let todayTxCount = 0;
+    let yesterdayIncomeDec = new Decimal(0);
+    let yesterdayTxCount = 0;
+    let last7DaysIncomeDec = new Decimal(0);
+    let last7DaysTxCount = 0;
+    let last30DaysIncomeDec = new Decimal(0);
+    let last30DaysTxCount = 0;
+    let monthToDateIncomeDec = new Decimal(0);
+    let monthToDateTxCount = 0;
+    let allTimeRecordedIncomeDec = new Decimal(0);
+
+    const dailyMap = new Map<
+      string,
+      {
+        date: string;
+        totalUsd: Decimal;
+        txCount: number;
+        byModule: Record<string, Decimal>;
+        currencies: Record<string, Decimal>;
+      }
+    >();
+
+    // Always seed Today so Admin can immediately see today's income row (even if $0.00 so far)
+    dailyMap.set(todayKey, {
+      date: todayKey,
+      totalUsd: new Decimal(0),
+      txCount: 0,
+      byModule: {},
+      currencies: {},
+    });
+
+    for (const row of unifiedIncomeRows) {
+      const usdDec = new Decimal(row.usdEquivalent);
+      const nativeDec = new Decimal(row.amount);
+      allTimeRecordedIncomeDec = allTimeRecordedIncomeDec.plus(usdDec);
+
+      if (row.dateKey === todayKey) {
+        todayIncomeDec = todayIncomeDec.plus(usdDec);
+        todayTxCount += 1;
+      }
+      if (row.dateKey === yesterdayKey) {
+        yesterdayIncomeDec = yesterdayIncomeDec.plus(usdDec);
+        yesterdayTxCount += 1;
+      }
+      if (row.createdAt >= last7Cutoff) {
+        last7DaysIncomeDec = last7DaysIncomeDec.plus(usdDec);
+        last7DaysTxCount += 1;
+      }
+      if (row.createdAt >= last30Cutoff) {
+        last30DaysIncomeDec = last30DaysIncomeDec.plus(usdDec);
+        last30DaysTxCount += 1;
+      }
+      if (row.dateKey.startsWith(monthPrefix)) {
+        monthToDateIncomeDec = monthToDateIncomeDec.plus(usdDec);
+        monthToDateTxCount += 1;
+      }
+
+      let bucket = dailyMap.get(row.dateKey);
+      if (!bucket) {
+        bucket = {
+          date: row.dateKey,
+          totalUsd: new Decimal(0),
+          txCount: 0,
+          byModule: {},
+          currencies: {},
+        };
+        dailyMap.set(row.dateKey, bucket);
+      }
+      bucket.totalUsd = bucket.totalUsd.plus(usdDec);
+      bucket.txCount += 1;
+      bucket.byModule[row.moduleLabel] = (bucket.byModule[row.moduleLabel] || new Decimal(0)).plus(usdDec);
+      bucket.currencies[row.currency] = (bucket.currencies[row.currency] || new Decimal(0)).plus(nativeDec);
+    }
+
+    const dailyIncomeBreakdown = Array.from(dailyMap.values())
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 90)
+      .map((d) => ({
+        date: d.date,
+        isToday: d.date === todayKey,
+        totalUsd: d.totalUsd.toFixed(2),
+        txCount: d.txCount,
+        byModule: Object.fromEntries(
+          Object.entries(d.byModule).map(([k, v]) => [k, v.toFixed(2)])
+        ),
+        currencies: Object.fromEntries(
+          Object.entries(d.currencies).map(([k, v]) => [k, v.toFixed(4)])
+        ),
+      }));
+
+    const dailyIncomeSummary = {
+      todayDate: todayKey,
+      todayIncomeUsd: todayIncomeDec.toFixed(2),
+      todayTxCount,
+      yesterdayDate: yesterdayKey,
+      yesterdayIncomeUsd: yesterdayIncomeDec.toFixed(2),
+      yesterdayTxCount,
+      last7DaysIncomeUsd: last7DaysIncomeDec.toFixed(2),
+      last7DaysTxCount,
+      last30DaysIncomeUsd: last30DaysIncomeDec.toFixed(2),
+      last30DaysTxCount,
+      monthToDateIncomeUsd: monthToDateIncomeDec.toFixed(2),
+      monthToDateTxCount,
+      allTimeRecordedIncomeUsd: allTimeRecordedIncomeDec.toFixed(2),
+      allTimeTxCount: unifiedIncomeRows.length,
+    };
+
     return {
       ledgerStatus: reconcile.status,
       ledgerIsBalanced: reconcile.isBalanced,
@@ -800,6 +1095,8 @@ export class AdminController {
         ...vaultSummary,
         grandTotalModuleEarningsUsd: grandTotalModuleEarningsUsd.toFixed(2),
       },
+      dailyIncomeSummary,
+      dailyIncomeBreakdown,
       adminWalletBalances,
       moduleBreakdown: {
         grandTotalEarningsUsd: grandTotalModuleEarningsUsd.toFixed(2),
@@ -842,22 +1139,7 @@ export class AdminController {
         startupEarlyExitFeeTotalUsd: startupEarlyExitFeeTotalUsd.toFixed(2),
         startupEarlyExitFeeCount: startupEarlyExitFeeTransactions.length,
       },
-      recentFeeTransactions: feeTransactions.map((t) => ({
-        id: t.id,
-        transactionCode: t.transactionCode,
-        type: t.type,
-        amount: new Decimal(t.amount.toString()).toFixed(4),
-        currency: t.currency,
-        sourceClient: t.user?.email || 'Platform Client',
-        clientName: t.user?.firstName ? `${t.user.firstName} ${t.user.lastName || ''}`.trim() : 'Platform Client',
-        feeAccount: `PLATFORM_FEE_REVENUE_${t.currency}`,
-        destinationVault: `Platform Revenue Vault (${t.currency})`,
-        settlementReference: t.settlementReference,
-        status: t.status || 'COMPLETED',
-        notes: t.notes,
-        userEmail: t.user?.email || 'N/A',
-        createdAt: t.createdAt,
-      })),
+      recentFeeTransactions: unifiedIncomeRows.slice(0, 500),
       recentClaimTransactions: claimTransactions.map((t) => {
         const isE2E =
           String(t.notes || '').toLowerCase().includes('e2e test') ||
@@ -1077,6 +1359,41 @@ export class AdminController {
           page: result.page,
           totalPages: result.totalPages,
         },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Approve a pending withdrawal request (moves it from Alerts & Pending Queue into Live Transactions as APPROVED / Queued for Payout)
+   */
+  async approveWithdrawal(req: Request, res: Response, next: NextFunction) {
+    try {
+      const adminUserId = (req as any).user.id;
+      const withdrawalId = req.params.id as string;
+      const { adminNotes } = req.body || {};
+
+      const approved = await withdrawalService.adminApproveWithdrawal(
+        withdrawalId,
+        adminUserId,
+        adminNotes
+      );
+
+      await prisma.adminAuditLog.create({
+        data: {
+          userId: adminUserId,
+          action: 'APPROVE_WITHDRAWAL',
+          entity: 'WithdrawalRequest',
+          entityId: withdrawalId,
+          details: `Approved withdrawal ${approved.requestCode} ($${new Decimal(approved.amount.toString()).toFixed(2)} ${approved.currency}) for payout dispatch.${adminNotes ? ` Note: ${adminNotes}` : ''}`,
+        },
+      });
+
+      res.json({
+        success: true,
+        message: `Withdrawal ${approved.requestCode} approved and moved to Live Transactions (awaiting final payout TX hash settlement).`,
+        data: approved,
       });
     } catch (err) {
       next(err);
@@ -7118,18 +7435,44 @@ export class AdminController {
         include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
         orderBy: { createdAt: 'asc' },
       }).catch(() => []),
-      prisma.withdrawalRequest.findMany({
-        where: {
-          status: {
-            in: [WithdrawalStatus.REQUESTED, WithdrawalStatus.UNDER_REVIEW, WithdrawalStatus.APPROVED],
-          },
-        },
-        include: {
-          user: { select: { id: true, email: true, firstName: true, lastName: true } },
-          package: { select: { packageCode: true } },
-        },
-        orderBy: { createdAt: 'asc' },
-      }).catch(() => []),
+      (async () => {
+        const rawWths = await prisma.withdrawalRequest
+          .findMany({
+            where: {
+              status: {
+                in: [WithdrawalStatus.REQUESTED, WithdrawalStatus.UNDER_REVIEW, WithdrawalStatus.APPROVED],
+              },
+            },
+            orderBy: { createdAt: 'asc' },
+          })
+          .catch(() => []);
+        if (rawWths.length === 0) return [];
+        const userIds = Array.from(new Set(rawWths.map((w) => w.userId).filter(Boolean)));
+        const pkgIds = Array.from(new Set(rawWths.map((w) => w.packageId).filter(Boolean))) as string[];
+        const [users, pkgs] = await Promise.all([
+          prisma.user
+            .findMany({
+              where: { id: { in: userIds } },
+              select: { id: true, email: true, firstName: true, lastName: true },
+            })
+            .catch(() => []),
+          pkgIds.length > 0
+            ? prisma.investmentPackage
+                .findMany({
+                  where: { id: { in: pkgIds } },
+                  select: { id: true, packageCode: true },
+                })
+                .catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        const userMap = new Map(users.map((u) => [u.id, u]));
+        const pkgMap = new Map(pkgs.map((p) => [p.id, p]));
+        return rawWths.map((w) => ({
+          ...w,
+          user: userMap.get(w.userId) || null,
+          package: w.packageId ? pkgMap.get(w.packageId) || null : null,
+        }));
+      })(),
       prisma.kycDocument.findMany({
         where: { status: KycStatus.PENDING },
         include: { user: { select: { id: true, email: true, firstName: true, lastName: true } } },
@@ -7585,14 +7928,21 @@ export class AdminController {
       } catch {
         parsedDetails = null;
       }
+      const isApprovedAwaitingPayout = wth.status === WithdrawalStatus.APPROVED;
+      const feeAmtMeta = parsedDetails?.withdrawalFeeAmount ? String(parsedDetails.withdrawalFeeAmount) : null;
+      const netAmtMeta = parsedDetails?.netSettlementAmount ? String(parsedDetails.netSettlementAmount) : null;
       const item = {
         id: `WTH-${wth.id}`,
         entityId: wth.id,
         code: wth.requestCode,
         category: 'WITHDRAWAL',
-        typeLabel: 'Withdrawal Settlement',
-        title: `Withdrawal Request: ${wth.requestCode} (${amountFixed} ${wth.currency})`,
-        description: `${wth.payoutMethod}${parsedDetails?.network ? ` • ${parsedDetails.network}` : ''} • ${parsedDetails?.sourceBalanceLabel || wth.withdrawalType}${wth.package?.packageCode ? ` (${wth.package.packageCode})` : ''}`,
+        typeLabel: isApprovedAwaitingPayout
+          ? 'Withdrawal Approved — Awaiting Payout TX'
+          : 'Withdrawal Request — Needs Approval',
+        title: isApprovedAwaitingPayout
+          ? `Approved Withdrawal Ready for Payout: ${wth.requestCode} (${amountFixed} ${wth.currency})`
+          : `Withdrawal Request: ${wth.requestCode} (${amountFixed} ${wth.currency})`,
+        description: `${wth.payoutMethod}${parsedDetails?.network ? ` • ${parsedDetails.network}` : ''}${feeAmtMeta ? ` • Fee: ${feeAmtMeta} ${wth.currency}` : ''}${netAmtMeta ? ` • Net Payout: ${netAmtMeta} ${wth.currency}` : ''} • ${parsedDetails?.sourceBalanceLabel || wth.withdrawalType}${wth.package?.packageCode ? ` (${wth.package.packageCode})` : ''}`,
         customerId: wth.userId,
         customerName: fullName,
         customerEmail: wth.user?.email || '',
@@ -7608,12 +7958,15 @@ export class AdminController {
         ageLabel: age.ageLabel,
         isOverdue: age.isOverdue,
         urgency: age.isOverdue ? 'OVERDUE' : age.ageHours >= 24 ? 'HIGH' : 'NORMAL',
-        priorityRank: age.isOverdue ? 0 : 2,
+        priorityRank: age.isOverdue ? 0 : isApprovedAwaitingPayout ? 1 : 2,
         meta: {
           payoutMethod: wth.payoutMethod,
           network: parsedDetails?.network || null,
           sourceBalanceLabel: parsedDetails?.sourceBalanceLabel || null,
           withdrawalType: wth.withdrawalType,
+          feeAmount: feeAmtMeta,
+          feePct: parsedDetails?.withdrawalFeePct ?? null,
+          netSettlementAmount: netAmtMeta,
         },
       };
       pendingRequests.push(item);

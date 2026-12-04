@@ -249,6 +249,9 @@ export default function AdminPortalPage() {
   const [runningReturns, setRunningReturns] = useState(false);
   const [admin2FaCode, setAdmin2FaCode] = useState('');
   const [claimTxFilter, setClaimTxFilter] = useState<'ALL' | 'PROD' | 'E2E'>('ALL');
+  const [feeModuleFilter, setFeeModuleFilter] = useState<string>('ALL');
+  const [feeSearchQuery, setFeeSearchQuery] = useState<string>('');
+  const [approvingWthId, setApprovingWthId] = useState<string | null>(null);
   const [purgingE2E, setPurgingE2E] = useState(false);
 
   // FD Tenure & Full Edit Management State
@@ -585,15 +588,27 @@ export default function AdminPortalPage() {
     setTimeout(() => setFeedback(null), 4000);
   };
 
-  // Fast initial mount analytics fetch so ALL tab badges, alerts & KPI cards are immediately populated with real counts
+  // Fast initial mount analytics & notifications fetch so ALL tab badges, alerts & KPI cards are immediately populated
   useEffect(() => {
     if (token && isAdmin) {
+      api.get('/admin/notifications')
+        .then((res) => {
+          if (res.data?.success && res.data?.data) {
+            setCommandCenter(res.data.data);
+            setLastSyncedTime(new Date().toLocaleTimeString());
+          }
+        })
+        .catch((err) => console.error('Initial notifications preload error:', err));
+
       api.get('/admin/analytics/overview')
         .then((res) => {
           if (res.data?.success && res.data?.data) {
             setOverviewAnalytics(res.data.data);
             if (res.data.data.commandCenter) {
               setCommandCenter(res.data.data.commandCenter);
+            }
+            if (res.data.data.platformRevenueSummary) {
+              setPlatformRevenue((prev: any) => prev || res.data.data.platformRevenueSummary);
             }
             setLastSyncedTime(new Date().toLocaleTimeString());
           }
@@ -1337,6 +1352,34 @@ export default function AdminPortalPage() {
       showToast(err.response?.data?.message || 'Deposit approval failed', 'error');
     } finally {
       setApprovingDepId(null);
+    }
+  };
+
+  // Handle Withdrawal Approval (moves pending request from Alerts & Pending Queue into Live Transactions as APPROVED)
+  const handleApproveWithdrawal = async (withdrawalId: string, requestCode: string) => {
+    setApprovingWthId(withdrawalId);
+    try {
+      const res = await api.post(
+        `/admin/withdrawals/${withdrawalId}/approve`,
+        {},
+        { headers: admin2FaCode ? { 'x-admin-2fa': admin2FaCode } : {} }
+      );
+      if (res.data?.success) {
+        showToast(
+          `Withdrawal ${requestCode} approved and moved to Live Transactions! Complete payout settlement in Settlements when dispatched.`,
+          'success'
+        );
+        loadData();
+        api.get('/admin/notifications')
+          .then((nRes) => {
+            if (nRes.data?.success && nRes.data?.data) setCommandCenter(nRes.data.data);
+          })
+          .catch(() => {});
+      }
+    } catch (err: any) {
+      showToast(err.response?.data?.message || 'Withdrawal approval failed', 'error');
+    } finally {
+      setApprovingWthId(null);
     }
   };
 
@@ -2268,11 +2311,72 @@ export default function AdminPortalPage() {
   const depositsPagination = usePagination(filteredDeposits, 50);
   const withdrawalsPagination = usePagination(filteredWithdrawals, 50);
   const ticketsPagination = usePagination(filteredTickets, 50);
-  const feeTransactionsList = useMemo(
+  const feeTransactionsList = useMemo<any[]>(
     () => (Array.isArray(platformRevenue?.recentFeeTransactions) ? platformRevenue.recentFeeTransactions : []),
     [platformRevenue]
   );
-  const feeTxPagination = usePagination(feeTransactionsList, 50);
+  const feeDateFilter = useDateRangeFilter(feeTransactionsList, (tx) => tx.createdAt);
+  const filteredFeeTransactions = useMemo(() => {
+    const q = feeSearchQuery.trim().toLowerCase();
+    return feeDateFilter.filteredItems.filter((tx: any) => {
+      if (feeModuleFilter !== 'ALL' && (tx.moduleCategory || 'PLATFORM_FEE') !== feeModuleFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = `${tx.transactionCode || ''} ${tx.settlementReference || ''} ${tx.moduleLabel || ''} ${tx.type || ''} ${tx.clientName || ''} ${tx.sourceClient || ''} ${tx.currency || ''} ${tx.notes || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [feeDateFilter.filteredItems, feeModuleFilter, feeSearchQuery]);
+  const filteredFeeTotalUsd = useMemo(
+    () => filteredFeeTransactions.reduce((sum: number, tx: any) => sum + Number(tx.usdEquivalent || tx.amount || 0), 0),
+    [filteredFeeTransactions]
+  );
+  const feeTxPagination = usePagination(filteredFeeTransactions, 25);
+
+  const handleExportFeeTxCsv = () => {
+    exportToCsv(
+      `avora_platform_income_${feeDateFilter.startDate || 'all'}_to_${feeDateFilter.endDate || 'now'}`,
+      filteredFeeTransactions,
+      [
+        { label: 'Date & Time (UTC)', format: (tx) => new Date(tx.createdAt).toISOString() },
+        { label: 'Date', key: 'dateKey' },
+        { label: 'Transaction Code', key: 'transactionCode' },
+        { label: 'Reference', key: 'settlementReference' },
+        { label: 'Income Stream', format: (tx) => tx.moduleLabel || tx.type },
+        { label: 'Client Name', key: 'clientName' },
+        { label: 'Client Email', format: (tx) => tx.sourceClient || tx.userEmail },
+        { label: 'Fee Amount (Native)', format: (tx) => `${Number(tx.amount || 0).toFixed(4)} ${tx.currency}` },
+        { label: 'USD Equivalent', format: (tx) => Number(tx.usdEquivalent || 0).toFixed(2) },
+        { label: 'Revenue Vault', key: 'feeAccount' },
+        { label: 'Status', key: 'status' },
+        { label: 'Notes', key: 'notes' },
+      ]
+    );
+  };
+
+  const handleExportFeeTxJson = () => {
+    exportToJson(
+      `avora_platform_income_${feeDateFilter.startDate || 'all'}_to_${feeDateFilter.endDate || 'now'}`,
+      filteredFeeTransactions
+    );
+  };
+
+  const handlePrintFeeTxPdf = () => {
+    printReportTable({
+      title: 'Avora Bank Platform Income & Fee Revenue Breakdown',
+      subtitle: `Transaction-wise platform earnings (${filteredFeeTransactions.length} entries • Total: $${filteredFeeTotalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD eq.)`,
+      dateRangeText: feeDateFilter.dateRangeText,
+      columns: [
+        { label: 'Date & Time', format: (tx) => new Date(tx.createdAt).toLocaleString() },
+        { label: 'Transaction', key: 'transactionCode' },
+        { label: 'Income Stream', format: (tx) => tx.moduleLabel || tx.type },
+        { label: 'Client', format: (tx) => tx.sourceClient || tx.userEmail || 'Client' },
+        { label: 'Native Fee', format: (tx) => `+${Number(tx.amount || 0).toFixed(4)} ${tx.currency}` },
+        { label: 'USD Equiv.', format: (tx) => `$${Number(tx.usdEquivalent || 0).toFixed(2)}` },
+      ],
+      rows: filteredFeeTransactions,
+    });
+  };
 
   const rawClaimTransactions = useMemo<any[]>(
     () => (Array.isArray(platformRevenue?.recentClaimTransactions) ? platformRevenue.recentClaimTransactions : []),
@@ -2832,7 +2936,16 @@ export default function AdminPortalPage() {
         )}
 
         {/* TAB 0.25: REAL-TIME LIVE TRANSACTION MONITOR (SSE) */}
-        {activeTab === 'live' && <AdminLiveActivityTab />}
+        {activeTab === 'live' && (
+          <AdminLiveActivityTab
+            pendingWithdrawalsCount={commandCenterSummary?.pendingWithdrawalsCount ?? 0}
+            onViewPendingWithdrawals={() => {
+              setAlertCategoryFilter('WITHDRAWALS');
+              setPendingTypeFilter('WITHDRAWAL');
+              setActiveTab('alerts');
+            }}
+          />
+        )}
 
         {/* TAB 0.5: ADMIN NOTIFICATION CENTER & TRACKABLE PENDING REQUESTS QUEUE */}
         {activeTab === 'alerts' && (
@@ -3567,10 +3680,29 @@ export default function AdminPortalPage() {
                             Process Full Settlement
                           </button>
                         )}
+                        {alert.category === 'WITHDRAWAL' && ['REQUESTED', 'UNDER_REVIEW'].includes(alert.status) && (
+                          <button
+                            type="button"
+                            disabled={approvingWthId === alert.entityId}
+                            onClick={() => handleApproveWithdrawal(alert.entityId, alert.code)}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            {approvingWthId === alert.entityId ? 'Approving...' : 'Approve → Live TX'}
+                          </button>
+                        )}
+                        {alert.category === 'WITHDRAWAL' && alert.status === 'APPROVED' && (
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[10px] font-bold">
+                            ✓ Approved (In Live TX)
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
                             if (alert.category === 'DEPOSIT') setDepStatusFilter('PENDING');
+                            if (alert.category === 'WITHDRAWAL') {
+                              setWithdrawalStatusFilter('PENDING');
+                              setWithdrawalSearch(alert.code || '');
+                            }
                             setActiveTab((alert.targetTab || 'overview') as any);
                           }}
                           className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold border border-slate-700 cursor-pointer"
@@ -3798,15 +3930,29 @@ export default function AdminPortalPage() {
                                   Full Settle
                                 </button>
                               )}
+                              {reqItem.category === 'WITHDRAWAL' && ['REQUESTED', 'UNDER_REVIEW'].includes(reqItem.status) && (
+                                <button
+                                  type="button"
+                                  disabled={approvingWthId === reqItem.entityId}
+                                  onClick={() => handleApproveWithdrawal(reqItem.entityId, reqItem.code)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                  {approvingWthId === reqItem.entityId ? 'Approving...' : 'Approve'}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
                                   if (reqItem.category === 'DEPOSIT') setDepStatusFilter('PENDING');
+                                  if (reqItem.category === 'WITHDRAWAL') {
+                                    setWithdrawalStatusFilter('PENDING');
+                                    setWithdrawalSearch(reqItem.code || '');
+                                  }
                                   setActiveTab((reqItem.targetTab || 'overview') as any);
                                 }}
                                 className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold border border-slate-700 cursor-pointer"
                               >
-                                Go to Tab →
+                                {reqItem.category === 'WITHDRAWAL' ? 'Settle →' : 'Go to Tab →'}
                               </button>
                             </div>
                           </td>
@@ -5262,6 +5408,61 @@ export default function AdminPortalPage() {
                     </div>
                   </div>
 
+                  {/* Daily & Period Income Summary Strip */}
+                  {platformRevenue.dailyIncomeSummary && (
+                    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-slate-800/80 text-xs">
+                      <div className="p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/35">
+                        <div className="text-[10px] text-emerald-400 uppercase font-mono font-bold">
+                          Today&apos;s Income ({platformRevenue.dailyIncomeSummary.todayDate})
+                        </div>
+                        <div className="text-lg font-black text-emerald-300 font-mono mt-0.5">
+                          ${Number(platformRevenue.dailyIncomeSummary.todayIncomeUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {platformRevenue.dailyIncomeSummary.todayTxCount || 0} income tx(s) today
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+                        <div className="text-[10px] text-slate-400 uppercase font-mono font-bold">
+                          Yesterday ({platformRevenue.dailyIncomeSummary.yesterdayDate})
+                        </div>
+                        <div className="text-lg font-black text-white font-mono mt-0.5">
+                          ${Number(platformRevenue.dailyIncomeSummary.yesterdayIncomeUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {platformRevenue.dailyIncomeSummary.yesterdayTxCount || 0} income tx(s)
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+                        <div className="text-[10px] text-cyan-400 uppercase font-mono font-bold">Last 7 Days</div>
+                        <div className="text-lg font-black text-cyan-300 font-mono mt-0.5">
+                          ${Number(platformRevenue.dailyIncomeSummary.last7DaysIncomeUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {platformRevenue.dailyIncomeSummary.last7DaysTxCount || 0} income tx(s)
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+                        <div className="text-[10px] text-amber-400 uppercase font-mono font-bold">Last 30 Days</div>
+                        <div className="text-lg font-black text-amber-300 font-mono mt-0.5">
+                          ${Number(platformRevenue.dailyIncomeSummary.last30DaysIncomeUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {platformRevenue.dailyIncomeSummary.last30DaysTxCount || 0} income tx(s)
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 col-span-2 lg:col-span-1">
+                        <div className="text-[10px] text-indigo-400 uppercase font-mono font-bold">Month-to-Date</div>
+                        <div className="text-lg font-black text-indigo-300 font-mono mt-0.5">
+                          ${Number(platformRevenue.dailyIncomeSummary.monthToDateIncomeUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          {platformRevenue.dailyIncomeSummary.monthToDateTxCount || 0} tx(s) this month
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2 border-t border-slate-800/80 text-xs">
                     <div className="space-y-0.5">
                       <div className="font-extrabold text-white">Transfer Earned Commissions to My Admin Wallet</div>
@@ -5598,94 +5799,248 @@ export default function AdminPortalPage() {
                   </div>
                 </div>
 
-                {/* Recent Commission & Platform Fee Transactions */}
-                {Array.isArray(platformRevenue.recentFeeTransactions) && platformRevenue.recentFeeTransactions.length > 0 && (
-                  <div className="space-y-3 pt-3">
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
-                        <Coins className="w-3.5 h-3.5 text-amber-400" />
-                        Recent Commission &amp; Platform Fee Transactions
-                      </h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Permanent double-entry inflow records of every platform take rate and fee credited to the revenue vault.
-                      </p>
+                {/* Day-by-Day Daily Platform Income Breakdown */}
+                {Array.isArray(platformRevenue.dailyIncomeBreakdown) && platformRevenue.dailyIncomeBreakdown.length > 0 && (
+                  <div className="space-y-3 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>Daily Platform Income Breakdown (Day-by-Day)</span>
+                        </h4>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Daily aggregate earnings across all platform fee streams. Click any day to filter the Transaction-Wise Income Ledger below.
+                        </p>
+                      </div>
                     </div>
-                    <div className="overflow-x-auto rounded-2xl border border-slate-800">
+                    <div className="overflow-x-auto rounded-2xl border border-slate-800 max-h-80">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-950 text-slate-400 uppercase text-[10px]">
+                        <thead className="bg-slate-950 text-slate-400 uppercase text-[10px] sticky top-0 z-10">
                           <tr>
-                            <th className="py-2.5 px-3">Date &amp; Exact Time</th>
-                            <th className="py-2.5 px-3">Transaction Code</th>
-                            <th className="py-2.5 px-3">Module / Type</th>
-                            <th className="py-2.5 px-3">Client / Source</th>
-                            <th className="py-2.5 px-3">Fee Amount</th>
-                            <th className="py-2.5 px-3">Destination Vault</th>
-                            <th className="py-2.5 px-3">Status</th>
-                            <th className="py-2.5 px-3">Notes</th>
+                            <th className="py-2.5 px-3">Date (UTC)</th>
+                            <th className="py-2.5 px-3">Income TXs</th>
+                            <th className="py-2.5 px-3">Daily Income (USD eq.)</th>
+                            <th className="py-2.5 px-3">Source / Module Breakdown</th>
+                            <th className="py-2.5 px-3">Native Currencies</th>
+                            <th className="py-2.5 px-3 text-right">Drilldown</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-800 bg-slate-900/60">
-                          {feeTxPagination.pagedItems.map((tx: any) => {
-                            const dt = formatExactDateTime(tx.createdAt);
-                            return (
-                              <tr key={tx.id} className="hover:bg-slate-800/40 transition-colors">
-                                <td className="py-2.5 px-3 whitespace-nowrap" title={new Date(tx.createdAt).toISOString()}>
-                                  <div className="font-semibold text-slate-200">{dt.date}</div>
-                                  <div className="font-mono text-[10px] text-slate-400">{dt.time}</div>
-                                </td>
-                                <td className="py-2.5 px-3 font-mono font-bold text-slate-200">
-                                  <div>{tx.transactionCode}</div>
-                                  {tx.settlementReference && (
-                                    <div className="text-[10px] font-mono text-slate-500 truncate max-w-[130px]">
-                                      {tx.settlementReference}
-                                    </div>
+                          {platformRevenue.dailyIncomeBreakdown.map((day: any) => (
+                            <tr key={day.date} className="hover:bg-slate-800/40 transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-white whitespace-nowrap">
+                                <span>{day.date}</span>
+                                {day.isToday && (
+                                  <span className="ml-2 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[9px] font-black uppercase">
+                                    Today
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">
+                                {day.txCount} tx{day.txCount === 1 ? '' : 's'}
+                              </td>
+                              <td className="py-2.5 px-3 font-mono font-black text-emerald-400 whitespace-nowrap">
+                                +${Number(day.totalUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className="flex flex-wrap gap-1">
+                                  {Object.entries(day.byModule || {}).length === 0 ? (
+                                    <span className="text-[11px] text-slate-500">No fee transactions yet</span>
+                                  ) : (
+                                    Object.entries(day.byModule || {}).map(([mod, amt]: any) => (
+                                      <span
+                                        key={mod}
+                                        className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-700 text-[10px] font-mono text-slate-200"
+                                      >
+                                        {mod}: <strong className="text-emerald-300">${Number(amt).toFixed(2)}</strong>
+                                      </span>
+                                    ))
                                   )}
-                                </td>
-                                <td className="py-2.5 px-3 font-mono text-[10px] text-emerald-400 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 font-sans font-bold text-[10px]">
-                                    {tx.type}
-                                  </span>
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  <div className="text-slate-200 font-semibold">{tx.clientName || 'Client'}</div>
-                                  <div className="text-[10px] text-slate-400 font-mono">{tx.sourceClient || tx.userEmail}</div>
-                                </td>
-                                <td className="py-2.5 px-3 font-mono font-bold text-white whitespace-nowrap">
-                                  +{Number(tx.amount).toFixed(4)} {tx.currency}
-                                </td>
-                                <td className="py-2.5 px-3 whitespace-nowrap">
-                                  <div className="font-mono text-[11px] text-cyan-300 flex items-center gap-1">
-                                    <Landmark className="w-3 h-3 text-cyan-400" />
-                                    <span>{tx.feeAccount || `PLATFORM_FEE_REVENUE_${tx.currency}`}</span>
-                                  </div>
-                                </td>
-                                <td className="py-2.5 px-3 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-800">
-                                    {tx.status || 'COMPLETED'}
-                                  </span>
-                                </td>
-                                <td className="py-2.5 px-3 text-slate-400 max-w-xs truncate text-[11px]">
-                                  {tx.notes || '—'}
-                                </td>
-                              </tr>
-                            );
-                          })}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-[11px] text-cyan-300 whitespace-nowrap">
+                                {Object.entries(day.currencies || {}).length === 0
+                                  ? '—'
+                                  : Object.entries(day.currencies || {})
+                                      .map(([cur, amt]: any) => `${Number(amt).toFixed(2)} ${cur}`)
+                                      .join(' · ')}
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  disabled={day.txCount === 0}
+                                  onClick={() => {
+                                    feeDateFilter.setStartDate(day.date);
+                                    feeDateFilter.setEndDate(day.date);
+                                    setFeeModuleFilter('ALL');
+                                    const el = document.getElementById('tx-wise-platform-income-section');
+                                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-200 hover:text-white text-[10px] font-bold border border-slate-700 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                  Filter Day TXs →
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
                         </tbody>
                       </table>
-                      <div className="px-3 pb-3 bg-slate-900/60 border-t border-slate-800">
-                        <PaginationControls
-                          currentPage={feeTxPagination.page}
-                          totalItems={feeTransactionsList.length}
-                          pageSize={feeTxPagination.pageSize}
-                          onPageChange={feeTxPagination.setPage}
-                          onPageSizeChange={feeTxPagination.setPageSize}
-                          itemLabel="fee transactions"
-                          theme="dark"
+                    </div>
+                  </div>
+                )}
+
+                {/* Transaction-Wise Platform Income Breakdown */}
+                <div id="tx-wise-platform-income-section" className="space-y-3 pt-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-2">
+                        <Coins className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Transaction-Wise Platform Income Breakdown ({filteredFeeTransactions.length})</span>
+                      </h4>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Every individual fee, spread, and commission credited into Avora Bank revenue vaults — filterable by date, stream, or client.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-mono text-xs font-black">
+                        Filtered Income: ${filteredFeeTotalUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                      </span>
+                      <select
+                        value={feeModuleFilter}
+                        onChange={(e) => setFeeModuleFilter(e.target.value)}
+                        className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white font-bold outline-none cursor-pointer"
+                      >
+                        <option value="ALL">All Income Streams</option>
+                        <option value="WITHDRAWAL">Withdrawal Fees</option>
+                        <option value="SWAP">Swap &amp; FX Spreads</option>
+                        <option value="VENTURE">Venture Allocation Fees</option>
+                        <option value="VENTURE_PROFIT">Venture Profit-Share</option>
+                        <option value="STARTUP_EXIT">Startup Early Exit Fees</option>
+                        <option value="GMT">GMT Remittance Fees</option>
+                        <option value="OTC">OTC Platform Fees</option>
+                        <option value="P2P_ESCROW">P2P Marketplace Fees</option>
+                        <option value="P2P_PROMO">P2P Listing Promos</option>
+                        <option value="CARD">Card Issuance Fees</option>
+                        <option value="FD_PENALTY">FD Early Exit Penalties</option>
+                        <option value="FD_MATURITY">FD Maturity Deductions</option>
+                        <option value="RAZORPAY">Razorpay Margin</option>
+                      </select>
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={feeSearchQuery}
+                          onChange={(e) => setFeeSearchQuery(e.target.value)}
+                          placeholder="Search TX, ref, client..."
+                          className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-500 w-48"
                         />
                       </div>
                     </div>
                   </div>
-                )}
+
+                  {/* Date Range Filter & CSV/JSON/PDF Export Toolbar */}
+                  <ListingDateFilterAndExport
+                    startDate={feeDateFilter.startDate}
+                    endDate={feeDateFilter.endDate}
+                    onStartDateChange={feeDateFilter.setStartDate}
+                    onEndDateChange={feeDateFilter.setEndDate}
+                    activePreset={feeDateFilter.activePreset}
+                    onPresetSelect={feeDateFilter.setPreset}
+                    onClear={() => {
+                      feeDateFilter.clearFilter();
+                      setFeeModuleFilter('ALL');
+                      setFeeSearchQuery('');
+                    }}
+                    isFiltered={feeDateFilter.isFiltered || feeModuleFilter !== 'ALL' || Boolean(feeSearchQuery)}
+                    totalFilteredCount={filteredFeeTransactions.length}
+                    totalOriginalCount={feeTransactionsList.length}
+                    onExportCsv={handleExportFeeTxCsv}
+                    onExportJson={handleExportFeeTxJson}
+                    onPrintPdf={handlePrintFeeTxPdf}
+                    itemLabel="income transactions"
+                  />
+
+                  <div className="overflow-x-auto rounded-2xl border border-slate-800">
+                    {filteredFeeTransactions.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-slate-500">
+                        No platform income transactions found for the selected date range or filter.
+                      </div>
+                    ) : (
+                      <>
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-950 text-slate-400 uppercase text-[10px]">
+                            <tr>
+                              <th className="py-2.5 px-3">Date &amp; Exact Time</th>
+                              <th className="py-2.5 px-3">Transaction &amp; Ref</th>
+                              <th className="py-2.5 px-3">Income Stream</th>
+                              <th className="py-2.5 px-3">Client / Source</th>
+                              <th className="py-2.5 px-3">Native Fee Earned</th>
+                              <th className="py-2.5 px-3">USD Equiv.</th>
+                              <th className="py-2.5 px-3">Destination Vault</th>
+                              <th className="py-2.5 px-3">Notes</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800 bg-slate-900/60">
+                            {feeTxPagination.pagedItems.map((tx: any) => {
+                              const dt = formatExactDateTime(tx.createdAt);
+                              return (
+                                <tr key={tx.id} className="hover:bg-slate-800/40 transition-colors">
+                                  <td className="py-2.5 px-3 whitespace-nowrap" title={new Date(tx.createdAt).toISOString()}>
+                                    <div className="font-semibold text-slate-200">{dt.date}</div>
+                                    <div className="font-mono text-[10px] text-slate-400">{dt.time}</div>
+                                  </td>
+                                  <td className="py-2.5 px-3 font-mono font-bold text-slate-200">
+                                    <div>{tx.transactionCode}</div>
+                                    {tx.settlementReference && (
+                                      <div className="text-[10px] font-mono text-slate-500 truncate max-w-[140px]">
+                                        {tx.settlementReference}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-3 whitespace-nowrap">
+                                    <span className="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-800 font-sans font-bold text-[10px]">
+                                      {tx.moduleLabel || tx.type}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-3">
+                                    <div className="text-slate-200 font-semibold">{tx.clientName || 'Client'}</div>
+                                    <div className="text-[10px] text-slate-400 font-mono">{tx.sourceClient || tx.userEmail}</div>
+                                  </td>
+                                  <td className="py-2.5 px-3 font-mono font-bold text-white whitespace-nowrap">
+                                    +{Number(tx.amount).toFixed(4)} {tx.currency}
+                                  </td>
+                                  <td className="py-2.5 px-3 font-mono font-black text-emerald-400 whitespace-nowrap">
+                                    +${Number(tx.usdEquivalent || tx.amount || 0).toFixed(2)}
+                                  </td>
+                                  <td className="py-2.5 px-3 whitespace-nowrap">
+                                    <div className="font-mono text-[11px] text-cyan-300 flex items-center gap-1">
+                                      <Landmark className="w-3 h-3 text-cyan-400" />
+                                      <span>{tx.feeAccount || `PLATFORM_FEE_REVENUE_${tx.currency}`}</span>
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-3 text-slate-400 max-w-xs truncate text-[11px]" title={tx.notes || ''}>
+                                    {tx.notes || '—'}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                        <div className="px-3 pb-3 bg-slate-900/60 border-t border-slate-800">
+                          <PaginationControls
+                            currentPage={feeTxPagination.page}
+                            totalItems={filteredFeeTransactions.length}
+                            pageSize={feeTxPagination.pageSize}
+                            onPageChange={feeTxPagination.setPage}
+                            onPageSizeChange={feeTxPagination.setPageSize}
+                            itemLabel="income transactions"
+                            theme="dark"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -8155,11 +8510,13 @@ export default function AdminPortalPage() {
                           <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
                             w.status === 'SETTLED'
                               ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                              : w.status === 'APPROVED'
+                              ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
                               : w.status === 'REJECTED'
                               ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
                               : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                           }`}>
-                            {w.status}
+                            {w.status === 'APPROVED' ? '✓ APPROVED · IN LIVE TX' : w.status}
                           </span>
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
                             Withdrawn From: {sourceBalanceDisplay}
@@ -8310,7 +8667,7 @@ export default function AdminPortalPage() {
 
                       {/* Action Bar */}
                       {['REQUESTED', 'UNDER_REVIEW', 'APPROVED'].includes(w.status) && (
-                        <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-800">
+                        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
                           <button
                             type="button"
                             onClick={() => handleRejectWithdrawal(w.id, w.requestCode)}
@@ -8318,6 +8675,17 @@ export default function AdminPortalPage() {
                           >
                             Reject &amp; Refund Balance
                           </button>
+                          {['REQUESTED', 'UNDER_REVIEW'].includes(w.status) && (
+                            <button
+                              type="button"
+                              disabled={approvingWthId === w.id}
+                              onClick={() => handleApproveWithdrawal(w.id, w.requestCode)}
+                              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>{approvingWthId === w.id ? 'Approving...' : 'Approve → Live TX'}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {

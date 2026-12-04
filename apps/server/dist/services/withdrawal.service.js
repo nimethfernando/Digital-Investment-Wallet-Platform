@@ -335,31 +335,99 @@ class WithdrawalService {
         </div>
       `,
         }).catch(() => { });
-        notification_provider_1.notificationService.sendAdminAlert(`New Withdrawal Request [${requestCode}]`, `${user.firstName || 'Client'} (${user.email}) requested withdrawal of ${amountDec.toFixed(4)} ${currency} via ${payoutDesc} (Source: ${normalizedDetails.sourceBalanceLabel}).\nReview & settle in Admin → Withdrawals.`, { requestCode, userId, email: user.email, amount: amountDec.toFixed(4), currency, payoutMethod: params.payoutMethod }).catch(() => { });
-        adminActivityStream_service_1.adminActivityStreamService
-            .recordEvent({
-            referenceCode: requestCode,
-            userId,
-            userEmail: user.email,
-            userName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
-            category: 'WITHDRAWAL',
-            action: 'WITHDRAWAL',
-            asset: currency,
-            amount: amountDec.toFixed(4),
-            feeAmount: withdrawalFeeAmount.toFixed(4),
-            feeCurrency: currency,
-            status: 'PENDING',
-            paymentStatus: 'REQUESTED',
-            lifecycleStage: '1/3 Withdrawal Requested — Balance Locked in Pending Settlement',
-            balanceAfter: result.balanceAfter,
-            balanceDelta: `-${amountDec.toFixed(2)} ${currency} (Fee: ${withdrawalFeeAmount.toFixed(2)}, Net Payout: ${netSettlementAmount.toFixed(2)})`,
-            paymentMethod: params.payoutMethod,
-            edgeCaseFlag: 'PENDING',
-            summary: `Withdrawal requested (${requestCode}): ${amountDec.toFixed(2)} ${currency} via ${payoutDesc} • Fee (${feePct}%): ${withdrawalFeeAmount.toFixed(2)} ${currency} • Net: ${netSettlementAmount.toFixed(2)} ${currency}`,
-            metadata: { withdrawalId: result.withdrawal.id, feePct, netSettlementAmount: netSettlementAmount.toFixed(2), payoutMethod: params.payoutMethod },
+        notification_provider_1.notificationService.sendAdminAlert(`New Withdrawal Request [${requestCode}]`, `${user.firstName || 'Client'} (${user.email}) requested withdrawal of ${amountDec.toFixed(4)} ${currency} via ${payoutDesc} (Source: ${normalizedDetails.sourceBalanceLabel}).\nReview & approve in Admin → Alerts & Pending Queue or Settlements.`, { requestCode, userId, email: user.email, amount: amountDec.toFixed(4), currency, payoutMethod: params.payoutMethod }).catch(() => { });
+        // NOTE: Newly submitted withdrawal requests intentionally route first to Admin Alerts & Pending Queue
+        // and Settlements for compliance review. They enter Live Transactions (adminActivityStreamService)
+        // once Admin approves or settles/rejects the request.
+        return result;
+    }
+    /**
+     * Admin: Approve a pending withdrawal request for payout dispatch.
+     * Transitions status from REQUESTED / UNDER_REVIEW -> APPROVED and publishes
+     * the approved withdrawal into the Live Activity (Live Transactions) stream.
+     */
+    async adminApproveWithdrawal(withdrawalId, adminUserId, adminNotes) {
+        const wth = await prisma_1.prisma.withdrawalRequest.findUnique({
+            where: { id: withdrawalId },
+            include: { user: true },
+        });
+        if (!wth)
+            throw new Error('Withdrawal request not found');
+        if (wth.status !== client_1.WithdrawalStatus.REQUESTED &&
+            wth.status !== client_1.WithdrawalStatus.UNDER_REVIEW) {
+            throw this.validationError(`Withdrawal ${wth.requestCode} cannot be approved from status: ${wth.status}`);
+        }
+        const amountDec = new decimal_js_1.default(wth.amount.toString());
+        let parsedDetails = {};
+        try {
+            parsedDetails = wth.payoutDetails ? JSON.parse(wth.payoutDetails) : {};
+        }
+        catch {
+            parsedDetails = {};
+        }
+        const feeAmtStr = parsedDetails?.withdrawalFeeAmount
+            ? new decimal_js_1.default(String(parsedDetails.withdrawalFeeAmount)).toFixed(2)
+            : '0.00';
+        const netAmtStr = parsedDetails?.netSettlementAmount
+            ? new decimal_js_1.default(String(parsedDetails.netSettlementAmount)).toFixed(2)
+            : amountDec.minus(new decimal_js_1.default(feeAmtStr)).toFixed(2);
+        const feePct = Number(parsedDetails?.withdrawalFeePct || 0);
+        const payoutDesc = wth.payoutMethod === 'USDT_WALLET' && parsedDetails?.network
+            ? `USDT_WALLET (${parsedDetails.network})`
+            : wth.payoutMethod;
+        const updated = await prisma_1.prisma.withdrawalRequest.update({
+            where: { id: withdrawalId },
+            data: {
+                status: client_1.WithdrawalStatus.APPROVED,
+                reviewedBy: adminUserId,
+                adminNotes: adminNotes?.trim() ? adminNotes.trim() : wth.adminNotes,
+            },
+        });
+        // Notify client that their withdrawal has been approved and queued for dispatch
+        notification_provider_1.notificationService
+            .sendEmail({
+            to: wth.user.email,
+            subject: `Withdrawal Approved - ${wth.requestCode}`,
+            html: `
+          <div style="font-family: sans-serif; padding: 20px;">
+            <h3>Withdrawal Approved</h3>
+            <p>Your withdrawal request <strong>${wth.requestCode}</strong> for <strong>${wth.currency === 'USD' ? '$' : ''}${amountDec.toFixed(2)} ${wth.currency}</strong> via <strong>${payoutDesc}</strong> has been approved by our Operations Desk.</p>
+            <p>Net Payout Queued: <strong>${netAmtStr} ${wth.currency}</strong>${Number(feeAmtStr) > 0 ? ` (after ${feePct}% fee: ${feeAmtStr} ${wth.currency})` : ''}.</p>
+            <p>You will receive final payout reference / TX hash once settlement is dispatched.</p>
+          </div>
+        `,
         })
             .catch(() => { });
-        return result;
+        // Publish into Real-Time Live Activity (Live Transactions) upon Admin approval
+        adminActivityStream_service_1.adminActivityStreamService
+            .recordEvent({
+            referenceCode: wth.requestCode,
+            userId: wth.userId,
+            userEmail: wth.user?.email,
+            userName: `${wth.user?.firstName || ''} ${wth.user?.lastName || ''}`.trim() || wth.user?.email,
+            category: 'WITHDRAWAL',
+            action: 'WITHDRAWAL',
+            asset: wth.currency,
+            amount: amountDec.toFixed(4),
+            feeAmount: feeAmtStr,
+            feeCurrency: wth.currency,
+            status: 'PROCESSING',
+            paymentStatus: 'APPROVED',
+            lifecycleStage: '2/3 Approved by Admin — Queued for Payout Dispatch',
+            balanceDelta: `Approved -${amountDec.toFixed(2)} ${wth.currency} (Fee: ${feeAmtStr}, Net Payout: ${netAmtStr})`,
+            paymentMethod: wth.payoutMethod,
+            edgeCaseFlag: 'NONE',
+            summary: `Withdrawal approved by Admin (${wth.requestCode}): ${amountDec.toFixed(2)} ${wth.currency} via ${payoutDesc} • Fee (${feePct}%): ${feeAmtStr} ${wth.currency} • Net Payout: ${netAmtStr} ${wth.currency}`,
+            metadata: {
+                withdrawalId: wth.id,
+                adminUserId,
+                feePct,
+                netSettlementAmount: netAmtStr,
+                payoutMethod: wth.payoutMethod,
+            },
+        })
+            .catch(() => { });
+        return updated;
     }
     /**
      * Admin: Approve and settle withdrawal

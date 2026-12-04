@@ -311,7 +311,15 @@ export function getEdgeCaseBadgeStyle(flag: string): string {
   }
 }
 
-export default function AdminLiveActivityTab() {
+export interface AdminLiveActivityTabProps {
+  pendingWithdrawalsCount?: number;
+  onViewPendingWithdrawals?: () => void;
+}
+
+export default function AdminLiveActivityTab({
+  pendingWithdrawalsCount = 0,
+  onViewPendingWithdrawals,
+}: AdminLiveActivityTabProps = {}) {
   const [events, setEvents] = useState<AdminTxEvent[]>([]);
   const [summary, setSummary] = useState<LiveTxSummary>({
     totalAll: 0,
@@ -620,8 +628,20 @@ export default function AdminLiveActivityTab() {
             <span>Real-Time Platform Transaction Monitor</span>
           </h2>
           <p className="text-xs text-slate-400 max-w-3xl">
-            Instant end-to-end visibility across every Buy, Sell, Swap, Card/UPI/BEP-20 Deposit, Withdrawal, P2P, OTC, Fixed Deposit, and Startup Investment event — streamed directly from verified backend ledger state without page refresh.
+            Instant end-to-end visibility across every Buy, Sell, Swap, Deposit, Approved/Settled Withdrawal, P2P, OTC, Fixed Deposit, and Startup Investment event — streamed directly from verified backend ledger state without page refresh. Unreviewed withdrawal requests wait in Alerts &amp; Pending Queue until Admin approves them.
           </p>
+          {pendingWithdrawalsCount > 0 && onViewPendingWithdrawals && (
+            <button
+              type="button"
+              onClick={onViewPendingWithdrawals}
+              className="mt-1 inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[11px] font-bold transition-colors cursor-pointer"
+            >
+              <Clock className="w-3.5 h-3.5 text-amber-400" />
+              <span>
+                {pendingWithdrawalsCount} withdrawal request{pendingWithdrawalsCount === 1 ? '' : 's'} awaiting Admin review in Alerts &amp; Pending Queue →
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

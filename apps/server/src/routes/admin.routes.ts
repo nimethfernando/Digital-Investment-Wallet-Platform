@@ -131,6 +131,7 @@ router.post('/deposits/:id/reject', requireAdmin2FA, (req, res, next) => adminCo
 
 // Withdrawal settlement desk operations
 router.get('/withdrawals', (req, res, next) => adminController.getWithdrawals(req, res, next));
+router.post('/withdrawals/:id/approve', requireAdmin2FA, (req, res, next) => adminController.approveWithdrawal(req, res, next));
 router.post('/withdrawals/:id/settle', requireAdmin2FA, (req, res, next) => adminController.settleWithdrawal(req, res, next));
 router.post('/withdrawals/:id/reject', requireAdmin2FA, (req, res, next) => adminController.rejectWithdrawal(req, res, next));
 
