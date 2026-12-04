@@ -319,7 +319,7 @@ export const Header: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl transition-colors">
-      <div className="max-w-[1680px] w-full mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-3 min-w-0">
+      <div className="max-w-[1680px] w-full mx-auto px-3 sm:px-5 h-16 sm:h-20 flex items-center justify-between gap-2 min-[1620px]:gap-3 min-w-0">
         
         {/* AVORA BANK LOGO */}
         <Link
@@ -328,16 +328,16 @@ export const Header: React.FC = () => {
           className="flex-shrink-0 flex items-center group"
           title={user ? (isAdmin ? 'Admin Command Center' : 'Investor Dashboard') : 'Avora Bank'}
         >
-          <AvoraBankLogo size="sm" className="sm:hidden" />
-          <AvoraBankLogo size="md" className="hidden sm:inline-flex" />
+          <AvoraBankLogo size="sm" className="min-[1620px]:hidden" />
+          <AvoraBankLogo size="md" className="hidden min-[1620px]:inline-flex" />
         </Link>
 
         {/* Desktop Categorized Navigation */}
-        <nav ref={navRef} className="hidden xl:flex items-center gap-0.5 min-[1480px]:gap-1.5 shrink-0">
+        <nav ref={navRef} className="hidden xl:flex items-center gap-0.5 min-[1620px]:gap-1.5 min-w-0 shrink">
           <Link
             href={homeHref}
             onClick={closeMenus}
-            className={`px-2.5 min-[1480px]:px-3.5 py-2 rounded-xl text-[13px] min-[1480px]:text-sm font-bold transition-all whitespace-nowrap shrink-0 ${
+            className={`px-2 min-[1440px]:px-2.5 min-[1620px]:px-3.5 py-1.5 min-[1620px]:py-2 rounded-xl text-xs min-[1440px]:text-[13px] min-[1620px]:text-sm font-bold transition-all whitespace-nowrap shrink-0 ${
               isHomeActive
                 ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60'
                 : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-900'
@@ -355,7 +355,7 @@ export const Header: React.FC = () => {
                 <Link
                   key={group.id}
                   href={group.href}
-                  className={`px-2.5 min-[1480px]:px-3.5 py-2 rounded-xl text-[13px] min-[1480px]:text-sm font-bold transition-all whitespace-nowrap shrink-0 ${
+                  className={`px-2 min-[1440px]:px-2.5 min-[1620px]:px-3.5 py-1.5 min-[1620px]:py-2 rounded-xl text-xs min-[1440px]:text-[13px] min-[1620px]:text-sm font-bold transition-all whitespace-nowrap shrink-0 ${
                     active
                       ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-900'
@@ -376,7 +376,7 @@ export const Header: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setOpenDropdown(isOpen ? null : group.id)}
-                  className={`flex items-center gap-1 min-[1480px]:gap-1.5 px-2.5 min-[1480px]:px-3.5 py-2 rounded-xl text-[13px] min-[1480px]:text-sm font-bold transition-all whitespace-nowrap shrink-0 ${
+                  className={`flex items-center gap-1 min-[1620px]:gap-1.5 px-2 min-[1440px]:px-2.5 min-[1620px]:px-3.5 py-1.5 min-[1620px]:py-2 rounded-xl text-xs min-[1440px]:text-[13px] min-[1620px]:text-sm font-bold transition-all whitespace-nowrap shrink-0 ${
                     active || isOpen
                       ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-900'
@@ -441,11 +441,11 @@ export const Header: React.FC = () => {
         </nav>
 
         {/* Right Controls (Client Portal Shortcut, Language, Theme, Auth) */}
-        <div className="flex items-center gap-1.5 min-[1480px]:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-[1620px]:gap-2 shrink-0">
           {user && (
             <Link
               href="/dashboard"
-              className={`hidden md:inline-flex items-center gap-1.5 px-2.5 min-[1480px]:px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+              className={`hidden md:inline-flex items-center gap-1.5 px-2 min-[1640px]:px-3 py-1.5 min-[1620px]:py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
                 pathname.startsWith('/dashboard')
                   ? 'bg-slate-900 text-white dark:bg-emerald-600 dark:text-white shadow-sm'
                   : 'bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
@@ -453,8 +453,8 @@ export const Header: React.FC = () => {
               title="Open Client Portal"
             >
               <LayoutDashboard className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-300" />
-              <span className="hidden min-[1480px]:inline">Client Portal</span>
-              <span className="min-[1480px]:hidden">Portal</span>
+              <span className="hidden min-[1640px]:inline">Client Portal</span>
+              <span className="min-[1640px]:hidden">Portal</span>
             </Link>
           )}
 
@@ -465,12 +465,12 @@ export const Header: React.FC = () => {
                 setLangMenuOpen(!langMenuOpen);
                 setUserMenuOpen(false);
               }}
-              className="flex items-center gap-1 min-[1480px]:gap-1.5 px-2 min-[1480px]:px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="flex items-center gap-1 px-2 min-[1680px]:px-2.5 py-1.5 min-[1620px]:py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               aria-label="Select Language"
             >
-              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <span>{(availableLanguages[language] || availableLanguages.en || languageNames.en)?.flag}</span>
-              <span className="hidden min-[1480px]:inline">{(availableLanguages[language] || availableLanguages.en || languageNames.en)?.label}</span>
+              <span className="hidden min-[1680px]:inline">{(availableLanguages[language] || availableLanguages.en || languageNames.en)?.label}</span>
               <ChevronDown className="w-3 h-3 text-slate-400" />
             </button>
 
@@ -530,7 +530,7 @@ export const Header: React.FC = () => {
                   setUserMenuOpen(!userMenuOpen);
                   setLangMenuOpen(false);
                 }}
-                className="flex items-center gap-1.5 min-[1480px]:gap-2 px-2.5 min-[1480px]:px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/80 transition-all"
+                className="flex items-center gap-1.5 min-[1620px]:gap-2 px-2 min-[1620px]:px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/80 transition-all cursor-pointer"
               >
                 <div className="relative w-6 h-6 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-black shrink-0">
                   {user.firstName ? user.firstName[0].toUpperCase() : 'A'}
@@ -541,10 +541,10 @@ export const Header: React.FC = () => {
                     title={user.isAvailable === false ? 'Offline across P2P & OTC' : 'Online across P2P & OTC'}
                   />
                 </div>
-                <span className="hidden sm:inline font-semibold truncate max-w-[90px] min-[1480px]:max-w-[115px]">
+                <span className="hidden md:inline font-semibold truncate max-w-[74px] min-[1440px]:max-w-[92px] min-[1620px]:max-w-[115px]">
                   {user.firstName || user.email.split('@')[0]}
                 </span>
-                <ChevronDown className="w-3 h-3 text-emerald-500" />
+                <ChevronDown className="w-3 h-3 text-emerald-500 shrink-0" />
               </button>
 
               {userMenuOpen && (

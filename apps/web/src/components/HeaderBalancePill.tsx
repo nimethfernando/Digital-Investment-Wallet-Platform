@@ -74,12 +74,12 @@ export const HeaderBalancePill: React.FC = () => {
           setOpen(next);
           if (next) refreshBalances(true);
         }}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-all cursor-pointer"
+        className="flex items-center gap-1.5 px-2 min-[1620px]:px-2.5 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-all cursor-pointer shrink-0"
         title="Live Available Balance — click to view all currency wallets"
       >
         <Wallet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
         <div className="flex flex-col items-start leading-none">
-          <span className="text-[9px] uppercase tracking-wider font-extrabold text-emerald-600/80 dark:text-emerald-400/80 hidden min-[1380px]:block">
+          <span className="text-[9px] uppercase tracking-wider font-extrabold text-emerald-600/80 dark:text-emerald-400/80 hidden min-[1560px]:block">
             Available
           </span>
           <span className="font-mono font-black text-xs text-slate-900 dark:text-white whitespace-nowrap">
