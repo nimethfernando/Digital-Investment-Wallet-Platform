@@ -1208,14 +1208,16 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
-              {/* Metric Grid (StartEngine Benchmark + Lock-In & Early-Exit Policy) */}
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center text-xs pt-1">
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 block font-semibold">Valuation</span>
-                  <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                    ${(c.valuation / 1000000).toFixed(1)}M
-                  </span>
-                </div>
+              {/* Metric Grid (Only filled metrics displayed) */}
+              <div className={`grid grid-cols-2 ${Number(c.valuation) > 0 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2 text-center text-xs pt-1`}>
+                {Number(c.valuation) > 0 && (
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
+                    <span className="text-[10px] text-slate-400 block font-semibold">Valuation</span>
+                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                      ${(c.valuation / 1000000).toFixed(1)}M
+                    </span>
+                  </div>
+                )}
 
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
                   <span className="text-[10px] text-slate-400 block font-semibold">Min Ticket</span>
@@ -1237,11 +1239,11 @@ export default function InvestmentsMarketplacePage() {
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800">
                   <span className="text-[10px] text-slate-400 block font-semibold">Early Exit</span>
                   <span className={`font-mono font-bold text-[11px] ${c.earlyExitPermitted ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                    {c.earlyExitPermitted ? `${c.earlyExitFeePct ?? 15}% Fee` : 'Locked'}
+                    {c.earlyExitPermitted ? `${c.earlyExitFeePct ?? 5}% Fee` : 'Locked'}
                   </span>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 col-span-3 sm:col-span-1">
+                <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 col-span-2 sm:col-span-1">
                   <span className="text-[10px] text-slate-400 block font-semibold">Instrument</span>
                   <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
                     {c.instrument}
@@ -1493,13 +1495,15 @@ export default function InvestmentsMarketplacePage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center pt-1">
-                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Post-Money Valuation</span>
-                    <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
-                      ${Number(selectedCampaign.valuation || 0).toLocaleString()}
-                    </span>
-                  </div>
+                <div className={`grid grid-cols-2 ${Number(selectedCampaign.valuation) > 0 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} gap-2.5 text-center pt-1`}>
+                  {Number(selectedCampaign.valuation) > 0 && (
+                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Post-Money Valuation</span>
+                      <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
+                        ${Number(selectedCampaign.valuation).toLocaleString()}
+                      </span>
+                    </div>
+                  )}
                   <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                     <span className="text-[10px] text-slate-400 block">Minimum Ticket</span>
                     <span className="text-sm font-black font-mono text-slate-900 dark:text-white">
@@ -1527,98 +1531,106 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
-              {/* 2. Company Details, Business Model & Founders */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Startup Profile, Business Model &amp; Founding Leadership</span>
-                  </h4>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('STARTUP_PROVIDED').cls}`}>
-                    Startup-Provided Information
-                  </span>
-                </div>
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1.5">Business Summary &amp; Overview</span>
-                    <FormattedMarkdownContent content={selectedCampaign.pitchOverview} />
+              {/* 2. Company Details, Business Model & Founders (only filled fields rendered) */}
+              {(selectedCampaign.pitchOverview?.trim() ||
+                selectedCampaign.problemSolution?.trim() ||
+                selectedCampaign.businessModel?.trim() ||
+                selectedCampaign.marketOpportunity?.trim() ||
+                (Array.isArray(selectedCampaign.founders) && selectedCampaign.founders.length > 0)) && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>Startup Profile, Business Model &amp; Founding Leadership</span>
+                    </h4>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getProvenanceMeta('STARTUP_PROVIDED').cls}`}>
+                      Startup-Provided Information
+                    </span>
                   </div>
-
-                  {(selectedCampaign.problemSolution || selectedCampaign.businessModel || selectedCampaign.marketOpportunity) && (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-                      {selectedCampaign.problemSolution && (
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400 block mb-1">
-                            Problem &amp; Solution
-                          </span>
-                          <div className="text-[11px]">
-                            <FormattedMarkdownContent content={selectedCampaign.problemSolution} />
-                          </div>
-                        </div>
-                      )}
-                      {selectedCampaign.businessModel && (
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-indigo-600 dark:text-indigo-400 block mb-1">
-                            Business Model &amp; Revenue
-                          </span>
-                          <div className="text-[11px]">
-                            <FormattedMarkdownContent content={selectedCampaign.businessModel} />
-                          </div>
-                        </div>
-                      )}
-                      {selectedCampaign.marketOpportunity && (
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 block mb-1">
-                            Market Opportunity
-                          </span>
-                          <div className="text-[11px]">
-                            <FormattedMarkdownContent content={selectedCampaign.marketOpportunity} />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {Array.isArray(selectedCampaign.founders) && selectedCampaign.founders.length > 0 && (
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                      <span className="text-[10px] font-bold uppercase text-slate-400 block">
-                        Founders &amp; Executive Team
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {selectedCampaign.founders.map((f, idx) => {
-                          const fProv = getProvenanceMeta(f.verificationBadge || 'AVORA_VERIFIED');
-                          return (
-                            <div
-                              key={idx}
-                              className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-slate-900 dark:text-white text-xs">{f.name}</span>
-                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${fProv.cls}`}>
-                                  {fProv.shortLabel}
-                                </span>
-                              </div>
-                              <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">{f.role}</div>
-                              {f.bio && <p className="text-[11px] text-slate-500 leading-snug">{f.bio}</p>}
-                              {f.linkedinUrl && (
-                                <a
-                                  href={f.linkedinUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline pt-0.5"
-                                >
-                                  <ExternalLink className="w-2.5 h-2.5" />
-                                  <span>Founder LinkedIn</span>
-                                </a>
-                              )}
-                            </div>
-                          );
-                        })}
+                  <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
+                    {selectedCampaign.pitchOverview?.trim() && (
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-slate-400 block mb-1.5">Business Summary &amp; Overview</span>
+                        <FormattedMarkdownContent content={selectedCampaign.pitchOverview} />
                       </div>
-                    </div>
-                  )}
+                    )}
+
+                    {(selectedCampaign.problemSolution?.trim() || selectedCampaign.businessModel?.trim() || selectedCampaign.marketOpportunity?.trim()) && (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                        {selectedCampaign.problemSolution?.trim() && (
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400 block mb-1">
+                              Problem &amp; Solution
+                            </span>
+                            <div className="text-[11px]">
+                              <FormattedMarkdownContent content={selectedCampaign.problemSolution} />
+                            </div>
+                          </div>
+                        )}
+                        {selectedCampaign.businessModel?.trim() && (
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-indigo-600 dark:text-indigo-400 block mb-1">
+                              Business Model &amp; Revenue
+                            </span>
+                            <div className="text-[11px]">
+                              <FormattedMarkdownContent content={selectedCampaign.businessModel} />
+                            </div>
+                          </div>
+                        )}
+                        {selectedCampaign.marketOpportunity?.trim() && (
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400 block mb-1">
+                              Market Opportunity
+                            </span>
+                            <div className="text-[11px]">
+                              <FormattedMarkdownContent content={selectedCampaign.marketOpportunity} />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {Array.isArray(selectedCampaign.founders) && selectedCampaign.founders.length > 0 && (
+                      <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                          Founders &amp; Executive Team
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {selectedCampaign.founders.map((f, idx) => {
+                            const fProv = getProvenanceMeta(f.verificationBadge || 'STARTUP_PROVIDED');
+                            return (
+                              <div
+                                key={idx}
+                                className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-slate-900 dark:text-white text-xs">{f.name}</span>
+                                  <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${fProv.cls}`}>
+                                    {fProv.shortLabel}
+                                  </span>
+                                </div>
+                                {f.role && <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">{f.role}</div>}
+                                {f.bio && <p className="text-[11px] text-slate-500 leading-snug">{f.bio}</p>}
+                                {isRealProvidedUrl(f.linkedinUrl) && (
+                                  <a
+                                    href={f.linkedinUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline pt-0.5"
+                                  >
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                    <span>Founder LinkedIn</span>
+                                  </a>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* 3. Investment Terms, Commitment & Lock-In Period, Early-Exit Conditions & Return Structure */}
               <div className="space-y-3">
@@ -1652,39 +1664,41 @@ export default function InvestmentsMarketplacePage() {
                     <span className="text-[10px] text-slate-400 block">Early-Exit Policy</span>
                     <span className={`font-black font-mono ${selectedCampaign.earlyExitPermitted ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
                       {selectedCampaign.earlyExitPermitted
-                        ? `Permitted (${selectedCampaign.earlyExitFeePct ?? 15}% Fee)`
+                        ? `Permitted (${selectedCampaign.earlyExitFeePct ?? 5}% Fee)`
                         : 'Not Permitted'}
                     </span>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Round Open Date</span>
-                    <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
-                      {selectedCampaign.startDate ? new Date(selectedCampaign.startDate).toLocaleDateString() : 'Active'}
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Round Availability</span>
-                    <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
-                      {selectedCampaign.deadline && new Date(selectedCampaign.deadline).getUTCFullYear() < 2090
-                        ? new Date(selectedCampaign.deadline).toLocaleDateString()
-                        : 'Open Until Closed'}
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
-                    <span className="text-[10px] text-slate-400 block">Exit / Maturity Date</span>
-                    <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
-                      {selectedCampaign.maturityDate
-                        ? new Date(selectedCampaign.maturityDate).toLocaleDateString()
-                        : `${selectedCampaign.lockInMonths ?? 12}m from entry`}
-                    </span>
-                  </div>
+                  {selectedCampaign.startDate && (
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Round Open Date</span>
+                      <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
+                        {new Date(selectedCampaign.startDate).toLocaleDateString()}
+                      </span>
+                    </div>
+                  )}
+                  {selectedCampaign.deadline && new Date(selectedCampaign.deadline).getUTCFullYear() < 2090 && (
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Closing Date</span>
+                      <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
+                        {new Date(selectedCampaign.deadline).toLocaleDateString()}
+                      </span>
+                    </div>
+                  )}
+                  {selectedCampaign.maturityDate && (
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Exit / Maturity Date</span>
+                      <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
+                        {new Date(selectedCampaign.maturityDate).toLocaleDateString()}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                {/* Transparent Fee, Exit Conditions & Distribution Structure */}
+                {/* Transparent Fee Schedule & Any Provided Exit/Distribution Conditions */}
                 <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-500/30 space-y-3">
                   <div className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                     <Percent className="w-3.5 h-3.5" />
-                    <span>Fee Schedule, Lock-In Enforcement &amp; Exit Distribution Structure</span>
+                    <span>Fee Schedule &amp; Lock-In Enforcement</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
                     <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-amber-200/70 dark:border-amber-900">
@@ -1705,37 +1719,40 @@ export default function InvestmentsMarketplacePage() {
                       <span className="text-slate-500 block">Early Withdrawal Rule</span>
                       <strong className={selectedCampaign.earlyExitPermitted ? 'text-amber-700 dark:text-amber-300' : 'text-rose-600 dark:text-rose-400'}>
                         {selectedCampaign.earlyExitPermitted
-                          ? `Permitted (${selectedCampaign.earlyExitFeePct ?? 15}% Early-Exit Fee)`
+                          ? `Permitted (${selectedCampaign.earlyExitFeePct ?? 5}% Early-Exit Fee)`
                           : `Strictly Locked (${selectedCampaign.lockInMonths ?? 12} Months)`}
                       </strong>
                       <span className="block text-[10px] text-slate-500">Enforced automatically by backend ledger</span>
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] pt-1">
-                    <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
-                      <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Exit Conditions</strong>
-                      <span className="text-slate-700 dark:text-slate-300">
-                        {selectedCampaign.exitConditions ||
-                          `Exit liquidity occurs at round maturity (${selectedCampaign.lockInMonths ?? 12} months) or upon a qualified M&A / institutional buyout.`}
-                      </span>
+                  {(selectedCampaign.exitConditions || selectedCampaign.earlyExitConditions || selectedCampaign.distributionStructure) && (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] pt-1">
+                      {selectedCampaign.exitConditions && (
+                        <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                          <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Exit Conditions</strong>
+                          <span className="text-slate-700 dark:text-slate-300">{selectedCampaign.exitConditions}</span>
+                        </div>
+                      )}
+                      {selectedCampaign.earlyExitConditions && (
+                        <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                          <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Early Withdrawal Conditions</strong>
+                          <span className="text-slate-700 dark:text-slate-300">{selectedCampaign.earlyExitConditions}</span>
+                        </div>
+                      )}
+                      {selectedCampaign.distributionStructure && (
+                        <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                          <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Distribution / Return Structure</strong>
+                          <span className="text-slate-700 dark:text-slate-300">{selectedCampaign.distributionStructure}</span>
+                        </div>
+                      )}
                     </div>
-                    <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
-                      <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Early Withdrawal Conditions</strong>
-                      <span className="text-slate-700 dark:text-slate-300">
-                        {selectedCampaign.earlyExitConditions ||
-                          (selectedCampaign.earlyExitPermitted
-                            ? `Early exit prior to maturity incurs an automatic ${selectedCampaign.earlyExitFeePct ?? 15}% liquidity adjustment fee deducted by the backend.`
-                            : `Locked for ${selectedCampaign.lockInMonths ?? 12} months. Accidental or premature redemption is blocked at the API level.`)}
-                      </span>
+                  )}
+                  {selectedCampaign.termsAndNotes && (
+                    <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 text-[11px]">
+                      <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Additional Deal Terms &amp; Notes</strong>
+                      <span className="text-slate-700 dark:text-slate-300 whitespace-pre-line">{selectedCampaign.termsAndNotes}</span>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
-                      <strong className="block text-[10px] uppercase text-slate-400 mb-0.5">Distribution / Return Structure</strong>
-                      <span className="text-slate-700 dark:text-slate-300">
-                        {selectedCampaign.distributionStructure ||
-                          'Pro-rata USD wallet distribution upon dividend declaration or exit settlement.'}
-                      </span>
-                    </div>
-                  </div>
+                  )}
                 </div>
               </div>
 
@@ -1896,48 +1913,60 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               )}
 
-              {/* 6. Use of Funds & Financial Highlights */}
-              {(selectedCampaign.useOfFunds || selectedCampaign.financialHighlights) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  {selectedCampaign.useOfFunds && Object.keys(selectedCampaign.useOfFunds).length > 0 && (
-                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
-                      <h4 className="font-bold text-slate-900 dark:text-white text-[11px] uppercase tracking-wider">
-                        Use of Proceeds (Current Round)
-                      </h4>
-                      <div className="space-y-1">
-                        {Object.entries(selectedCampaign.useOfFunds).map(([k, v]) => (
-                          <div key={k} className="flex justify-between gap-2 text-[11px]">
-                            <span className="text-slate-500 capitalize">{k.replace(/_/g, ' ')}</span>
-                            <span className="font-mono font-bold text-slate-900 dark:text-white">{String(v)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedCampaign.financialHighlights && (
-                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
-                      <h4 className="font-bold text-slate-900 dark:text-white text-[11px] uppercase tracking-wider">
-                        Financial Highlights
-                      </h4>
-                      {typeof selectedCampaign.financialHighlights === 'string' ? (
-                        <p className="text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-line">
-                          {selectedCampaign.financialHighlights}
-                        </p>
-                      ) : (
+              {/* 6. Use of Funds & Financial Highlights (only when non-empty data provided) */}
+              {(() => {
+                const hasUseOfFunds =
+                  selectedCampaign.useOfFunds &&
+                  typeof selectedCampaign.useOfFunds === 'object' &&
+                  Object.keys(selectedCampaign.useOfFunds).length > 0;
+                const fh = selectedCampaign.financialHighlights;
+                const hasFinancialHighlights =
+                  typeof fh === 'string'
+                    ? fh.trim().length > 0
+                    : Boolean(fh && typeof fh === 'object' && Object.keys(fh).length > 0);
+                if (!hasUseOfFunds && !hasFinancialHighlights) return null;
+                return (
+                  <div className={`grid grid-cols-1 ${hasUseOfFunds && hasFinancialHighlights ? 'sm:grid-cols-2' : ''} gap-3 text-xs`}>
+                    {hasUseOfFunds && (
+                      <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                        <h4 className="font-bold text-slate-900 dark:text-white text-[11px] uppercase tracking-wider">
+                          Use of Proceeds (Current Round)
+                        </h4>
                         <div className="space-y-1">
-                          {Object.entries(selectedCampaign.financialHighlights).map(([k, v]) => (
+                          {Object.entries(selectedCampaign.useOfFunds!).map(([k, v]) => (
                             <div key={k} className="flex justify-between gap-2 text-[11px]">
                               <span className="text-slate-500 capitalize">{k.replace(/_/g, ' ')}</span>
                               <span className="font-mono font-bold text-slate-900 dark:text-white">{String(v)}</span>
                             </div>
                           ))}
                         </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+                      </div>
+                    )}
+
+                    {hasFinancialHighlights && (
+                      <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                        <h4 className="font-bold text-slate-900 dark:text-white text-[11px] uppercase tracking-wider">
+                          Financial Highlights
+                        </h4>
+                        {typeof fh === 'string' ? (
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-line">
+                            {fh}
+                          </p>
+                        ) : (
+                          <div className="space-y-1">
+                            {Object.entries(fh as Record<string, any>).map(([k, v]) => (
+                              <div key={k} className="flex justify-between gap-2 text-[11px]">
+                                <span className="text-slate-500 capitalize">{k.replace(/_/g, ' ')}</span>
+                                <span className="font-mono font-bold text-slate-900 dark:text-white">{String(v)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 7. Supporting Documents Data Room (Only founder-provided documents) */}
               {(() => {

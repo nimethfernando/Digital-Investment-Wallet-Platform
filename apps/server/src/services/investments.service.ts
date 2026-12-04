@@ -809,23 +809,16 @@ export class InvestmentsService {
     const earlyExitConditions =
       c.earlyExitConditions && String(c.earlyExitConditions).trim()
         ? String(c.earlyExitConditions).trim()
-        : earlyExitPermitted
-        ? `Permitted subject to a ${earlyExitFeePct.toFixed(2)}% early-exit liquidity adjustment fee deducted automatically from principal prior to maturity.`
-        : `Strict Lock-In: Early withdrawal is not permitted prior to the completion of the ${lockInMonths}-month lock-in period.`;
+        : null;
 
-    const instrument = String(c.instrument || 'EQUITY').toUpperCase();
     const exitConditions =
       c.exitConditions && String(c.exitConditions).trim()
         ? String(c.exitConditions).trim()
-        : instrument === 'REVENUE_SHARE'
-        ? `Principal plus accrued revenue-share distributions settle at the conclusion of the ${lockInMonths}-month lock-in period or upon full contractual payout cap achievement.`
-        : `Exit liquidity occurs upon a qualified liquidity event (Series B/C institutional buyout, strategic M&A acquisition, secondary nominee window, or scheduled ${lockInMonths}-month maturity redemption review).`;
+        : null;
     const distributionStructure =
       c.distributionStructure && String(c.distributionStructure).trim()
         ? String(c.distributionStructure).trim()
-        : instrument === 'REVENUE_SHARE'
-        ? 'Periodic pro-rata revenue-share distributions credited directly to investor USD wallets, subject to the platform profit-share fee solely on net realized profit above principal.'
-        : `Pro-rata capital return + net realized gain distribution upon exit/buyout settlement. Platform profit-share fee (${Number(c.profitShareFeePct ?? 5)}%) applies strictly to net realized profit above original invested principal.`;
+        : null;
     const termsVersion = String(c.termsVersion || 'AVR-VENTURE-TERMS-v2026.4');
 
     const {
