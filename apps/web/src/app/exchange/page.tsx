@@ -315,6 +315,9 @@ export default function ExchangeDeskPage() {
   const [quoteLoading, setQuoteLoading] = useState<boolean>(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [walletBalances, setWalletBalances] = useState<Record<string, number>>({});
+  const [pendingWalletBalances, setPendingWalletBalances] = useState<Record<string, number>>({});
+  const prevTradeStatusesRef = useRef<Record<string, string>>({});
+  const prevUserIdRef = useRef<string | null>(null);
   const { balancesMap: globalBalancesMap, refreshBalances } = useWalletBalance();
 
   useEffect(() => {
@@ -336,11 +339,16 @@ export default function ExchangeDeskPage() {
       const rawBals = res.data?.data?.balances || res.data?.wallet?.balances || res.data?.balances || [];
       if (Array.isArray(rawBals)) {
         const mapped: Record<string, number> = {};
+        const pendingMapped: Record<string, number> = {};
         for (const b of rawBals) {
           const cur = String(b.currency || '').toUpperCase();
-          if (cur) mapped[cur] = parseFloat(String(b.availableBalance ?? b.available ?? '0')) || 0;
+          if (cur) {
+            mapped[cur] = parseFloat(String(b.availableBalance ?? b.available ?? '0')) || 0;
+            pendingMapped[cur] = parseFloat(String(b.pendingSettlement ?? b.pending ?? '0')) || 0;
+          }
         }
         setWalletBalances(mapped);
+        setPendingWalletBalances(pendingMapped);
       }
       refreshBalances(true).catch(() => {});
     } catch {
@@ -620,7 +628,27 @@ export default function ExchangeDeskPage() {
     try {
       const res = await api.get('/otc/my-trades');
       if (res.data?.success && Array.isArray(res.data.data)) {
-        setMyTrades(res.data.data);
+        const nextTrades = res.data.data;
+        let shouldRefreshBalance = false;
+        const prevMap = prevTradeStatusesRef.current;
+        const nextMap: Record<string, string> = {};
+        for (const tr of nextTrades) {
+          nextMap[tr.id] = tr.status;
+          const prevStatus = prevMap[tr.id];
+          if (
+            prevStatus &&
+            prevStatus !== tr.status &&
+            (tr.status === 'COMPLETED' || tr.status === 'CANCELLED')
+          ) {
+            shouldRefreshBalance = true;
+          }
+        }
+        prevTradeStatusesRef.current = nextMap;
+        setMyTrades(nextTrades);
+        if (shouldRefreshBalance) {
+          fetchWalletBalances();
+          notifyBalanceUpdated();
+        }
       }
     } catch {
       // ignore unauthenticated errors
@@ -729,6 +757,22 @@ export default function ExchangeDeskPage() {
   }, []);
 
   useEffect(() => {
+    const nextUid = user?.id || null;
+    if (prevUserIdRef.current !== null && prevUserIdRef.current !== nextUid) {
+      // Account switched (e.g. another tab logged into a different user in the same browser):
+      // immediately clear stale trade/quote modal state so UI never mixes two accounts.
+      setChatModalOpen(false);
+      setActiveTrade(null);
+      setActiveQuote(null);
+      setMessages([]);
+      setWalletBalances({});
+      setPendingWalletBalances({});
+      prevTradeStatusesRef.current = {};
+      deepLinkTradeHandledRef.current = null;
+      deepLinkInquiryHandledRef.current = null;
+    }
+    prevUserIdRef.current = nextUid;
+
     if (!user) {
       setMyTrades([]);
       setMyDesk(null);
@@ -738,12 +782,13 @@ export default function ExchangeDeskPage() {
     fetchMyTrades();
     fetchMyDesk();
     fetchMyInquiries();
+    fetchWalletBalances();
     const interval = setInterval(() => {
       fetchMyTrades();
       fetchMyInquiries();
     }, 6000);
     return () => clearInterval(interval);
-  }, [user]);
+  }, [user?.id]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -858,12 +903,22 @@ export default function ExchangeDeskPage() {
   useEffect(() => {
     if (!user || !chatModalOpen || !activeTrade?.id) return;
     let cancelled = false;
+    let lastKnownStatus = activeTrade.status;
     const refreshActiveChat = async () => {
       try {
         const res = await api.get(`/otc/trades/${activeTrade.id}`);
         if (!cancelled && res.data?.success && res.data?.data) {
-          setActiveTrade(res.data.data);
-          setMessages(res.data.data.messages || []);
+          const fresh = res.data.data;
+          setActiveTrade(fresh);
+          setMessages(fresh.messages || []);
+          if (fresh.status !== lastKnownStatus) {
+            lastKnownStatus = fresh.status;
+            if (fresh.status === 'COMPLETED' || fresh.status === 'CANCELLED') {
+              fetchWalletBalances();
+              notifyBalanceUpdated();
+              fetchMyTrades();
+            }
+          }
         }
       } catch {
         // Ignore transient network hiccups
@@ -874,7 +929,7 @@ export default function ExchangeDeskPage() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [user, chatModalOpen, activeTrade?.id]);
+  }, [user?.id, chatModalOpen, activeTrade?.id]);
 
   // Auto-scroll message log when new messages arrive
   useEffect(() => {
@@ -1280,9 +1335,10 @@ export default function ExchangeDeskPage() {
   const handleMarkPaid = async () => {
     if (!activeTrade) return;
     const fiatDisplay = `${parseFloat(activeTrade.fiatAmount).toFixed(2)} ${activeTrade.fiatCurrency}`;
+    const payeeLabel = activeTrade.tradeType === 'SELL_USDT' ? 'the USDT seller' : 'the OTC desk operator';
     if (
       !confirm(
-        `Confirm that you have completed payment of ${fiatDisplay} to the OTC desk operator (via physical counter cash or bank wire)?`
+        `Confirm that you have completed payment of ${fiatDisplay} to ${payeeLabel} (via physical counter cash, UPI, or bank transfer)?`
       )
     ) {
       return;
@@ -1298,7 +1354,7 @@ export default function ExchangeDeskPage() {
           {
             id: `sys-${Date.now()}`,
             senderName: 'Avora Security Escrow',
-            message: `[PAYMENT COMPLETED]: Buyer marked payment of ${fiatDisplay} as completed. Desk operator, please confirm receipt and complete trade / release escrow.`,
+            message: `[PAYMENT COMPLETED]: Buyer marked payment of ${fiatDisplay} as completed. ${activeTrade.tradeType === 'SELL_USDT' ? 'Seller' : 'Desk operator'}, please confirm receipt and complete trade / release escrow.`,
             createdAt: new Date().toISOString(),
           },
         ]);
@@ -2907,11 +2963,14 @@ export default function ExchangeDeskPage() {
                       </label>
                       <select
                         value={chatTradeType}
-                        onChange={(e) => setChatTradeType(e.target.value as any)}
+                        onChange={(e) => {
+                          setChatTradeType(e.target.value as any);
+                          setActiveQuote(null);
+                        }}
                         className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
                       >
-                        <option value="BUY_USDT">Buy USDT with Fiat</option>
-                        <option value="SELL_USDT">Sell USDT for Fiat</option>
+                        <option value="BUY_USDT">Buy USDT with {chatFiatCurrency} (Desk sends you USDT)</option>
+                        <option value="SELL_USDT">Sell USDT for {chatFiatCurrency} (You send Desk USDT)</option>
                       </select>
                     </div>
 
@@ -2941,14 +3000,36 @@ export default function ExchangeDeskPage() {
                         Crypto Amount (USDT)
                       </label>
                       {user && (
-                        <div className="flex items-center gap-1.5 text-xs">
+                        <div className="flex items-center gap-2 text-xs flex-wrap justify-end">
                           <span className="text-slate-500 dark:text-slate-400">
                             Available:{' '}
                             <strong className={(walletBalances['USDT'] ?? 0) >= (parseFloat(chatCryptoAmount || '0') || 0) ? 'text-emerald-600 dark:text-emerald-400 font-mono' : 'text-rose-500 font-mono'}>
                               {(walletBalances['USDT'] ?? 0).toFixed(2)} USDT
                             </strong>
                           </span>
+                          {(pendingWalletBalances['USDT'] ?? 0) > 0 && (
+                            <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 font-mono font-bold">
+                              In Escrow: {(pendingWalletBalances['USDT'] ?? 0).toFixed(2)} USDT
+                            </span>
+                          )}
                         </div>
+                      )}
+                    </div>
+
+                    {/* Clear Settlement Flow Indicator so users always verify direction before locking escrow */}
+                    <div className={`mb-2 p-2.5 rounded-xl border text-[11px] leading-snug ${
+                      chatTradeType === 'SELL_USDT'
+                        ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800/60 text-sky-800 dark:text-sky-200'
+                        : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                    }`}>
+                      {chatTradeType === 'SELL_USDT' ? (
+                        <span>
+                          <strong>Direction (Selling USDT):</strong> Your <strong>{chatCryptoAmount || '0'} USDT</strong> is locked in escrow → <strong>{activeDeskForQuote.deskName}</strong> pays you <strong>{chatFiatCurrency}</strong> → Once you confirm &amp; release escrow, <strong>{activeDeskForQuote.deskName}</strong> receives the USDT.
+                        </span>
+                      ) : (
+                        <span>
+                          <strong>Direction (Buying USDT):</strong> <strong>{activeDeskForQuote.deskName}&apos;s {chatCryptoAmount || '0'} USDT</strong> is locked in escrow → You pay <strong>{chatFiatCurrency}</strong> to <strong>{activeDeskForQuote.deskName}</strong> → Once the desk confirms &amp; releases escrow, <strong>your wallet</strong> receives the USDT.
+                        </span>
                       )}
                     </div>
                     <div className="relative">
@@ -3146,8 +3227,8 @@ export default function ExchangeDeskPage() {
                             <CheckCircle2 className="w-4 h-4 text-sky-500 shrink-0" />
                             <span>
                               {isSellerOnActiveTrade
-                                ? 'Buyer has marked fiat payment completed. Please verify receipt in your bank/cash register and click "Confirm Payment Received & Complete Trade" below.'
-                                : 'You have marked payment as sent. Waiting for desk operator to verify receipt and release your USDT escrow.'}
+                                ? 'Buyer has marked fiat payment completed. Please verify receipt in your bank/UPI/cash register and click "Confirm Payment Received & Complete Trade" below to release the escrowed USDT.'
+                                : `You have marked payment as sent. Waiting for the ${activeTrade.tradeType === 'SELL_USDT' ? 'USDT seller' : 'desk operator'} to verify receipt and release the escrowed USDT to your wallet.`}
                             </span>
                           </div>
                         ) : (
@@ -3155,8 +3236,8 @@ export default function ExchangeDeskPage() {
                             <Clock className="w-4 h-4 text-amber-500 shrink-0" />
                             <span>
                               {isBuyerOnActiveTrade
-                                ? `Pay ${parseFloat(activeTrade.fiatAmount).toFixed(2)} ${activeTrade.fiatCurrency} to the desk counter or bank wire, then click "Transaction Completed (I Have Paid)".`
-                                : `Awaiting buyer payment of ${parseFloat(activeTrade.fiatAmount).toFixed(2)} ${activeTrade.fiatCurrency}. Do not release escrow until fiat is received.`}
+                                ? `Pay ${parseFloat(activeTrade.fiatAmount).toFixed(2)} ${activeTrade.fiatCurrency} to the ${activeTrade.tradeType === 'SELL_USDT' ? 'USDT seller' : 'desk counter / bank wire'}, then click "Transaction Completed (I Have Paid)".`
+                                : `Awaiting buyer payment of ${parseFloat(activeTrade.fiatAmount).toFixed(2)} ${activeTrade.fiatCurrency}. Your USDT is safely locked in escrow — do not release escrow until fiat is received.`}
                             </span>
                           </div>
                         )}
@@ -3178,7 +3259,9 @@ export default function ExchangeDeskPage() {
                           {isBuyerOnActiveTrade && activeTrade.status === 'PAID' && (
                             <div className="px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-500/15 border border-sky-500/30 text-sky-600 dark:text-sky-400 flex items-center gap-1.5 shadow-sm">
                               <CheckCircle2 className="w-4 h-4 text-sky-500" />
-                              <span>Payment Sent — Waiting for Operator to Complete Trade</span>
+                              <span>
+                                Payment Sent — Waiting for {activeTrade.tradeType === 'SELL_USDT' ? 'Seller' : 'Operator'} to Release USDT Escrow
+                              </span>
                             </div>
                           )}
 

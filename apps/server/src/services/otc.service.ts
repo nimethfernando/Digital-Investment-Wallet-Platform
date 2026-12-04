@@ -1373,6 +1373,22 @@ export class OtcService {
           },
         });
 
+        // Record Seller's escrow lock in Transaction History so the balance deduction into Pending Escrow is immediately transparent
+        await tx.transaction.create({
+          data: {
+            transactionCode: `OTCL-${tradeCode}`,
+            userId: sellerUserId,
+            type: TransactionType.OTC_TRADE,
+            amount: cryptoAmountDec.toFixed(8),
+            currency: 'USDT',
+            status: TransactionStatus.PENDING,
+            balanceBefore: usdtAvail.toFixed(8),
+            balanceAfter: nextAvail.toFixed(8),
+            settlementReference: tradeCode,
+            notes: `OTC trade ${tradeCode} (${quote.tradeType.replace('_', ' ')}) escrow locked: -${cryptoAmountDec.toFixed(2)} USDT moved from Available to Pending Settlement until release`,
+          },
+        });
+
         const opPctLabel = cryptoAmountDec.greaterThan(0)
           ? new Decimal(quote.operatorFee.toString()).div(cryptoAmountDec).times(100).toFixed(2)
           : '1.50';
@@ -1588,7 +1604,32 @@ export class OtcService {
           ? operatorFeeDec.div(cryptoAmountDec).times(100).toFixed(2)
           : '1.50';
 
-        // Record immutable transaction history entries for buyer & operator
+        // Record immutable transaction history entries for seller, buyer & operator
+        const sellerAvailSnapshot = new Decimal(sellerRow.availableBalance?.toString() || '0');
+        const updatedSellerLockTx = await tx.transaction.updateMany({
+          where: { transactionCode: `OTCL-${trade.tradeCode}`, userId: sellerUserId },
+          data: {
+            status: TransactionStatus.COMPLETED,
+            notes: `OTC trade ${trade.tradeCode} completed — ${cryptoAmountDec.toFixed(2)} USDT released from escrow to buyer (${buyerNetCrypto.toFixed(2)} net + ${operatorFeeDec.toFixed(2)} broker + ${platformFeeDec.toFixed(2)} platform)`,
+          },
+        });
+        if (updatedSellerLockTx.count === 0) {
+          await tx.transaction.create({
+            data: {
+              transactionCode: `OTCS-${trade.tradeCode}-${Date.now().toString().slice(-4)}`,
+              userId: sellerUserId,
+              type: TransactionType.OTC_TRADE,
+              amount: cryptoAmountDec.toFixed(8),
+              currency: 'USDT',
+              status: TransactionStatus.COMPLETED,
+              balanceBefore: sellerAvailSnapshot.toFixed(8),
+              balanceAfter: sellerAvailSnapshot.toFixed(8),
+              settlementReference: trade.tradeCode,
+              notes: `OTC trade ${trade.tradeCode} completed — ${cryptoAmountDec.toFixed(2)} USDT released from escrow to buyer (${buyerNetCrypto.toFixed(2)} net + ${operatorFeeDec.toFixed(2)} broker + ${platformFeeDec.toFixed(2)} platform)`,
+            },
+          });
+        }
+
         await tx.transaction.create({
           data: {
             transactionCode: `OTCB-${trade.tradeCode}-${Date.now().toString().slice(-4)}`,
@@ -1600,7 +1641,7 @@ export class OtcService {
             balanceBefore: buyerAvailBefore.toFixed(8),
             balanceAfter: buyerAvailAfter.toFixed(8),
             settlementReference: trade.tradeCode,
-            notes: `OTC trade ${trade.tradeCode} settled (${buyerNetCrypto.toFixed(2)} USDT net after ${totalPctStr}% fee: ${operatorFeeDec.toFixed(2)} operator + ${platformFeeDec.toFixed(2)} platform)`,
+            notes: `OTC trade ${trade.tradeCode} settled (${buyerNetCrypto.toFixed(2)} USDT net credited after ${totalPctStr}% fee: ${operatorFeeDec.toFixed(2)} operator + ${platformFeeDec.toFixed(2)} platform)`,
           },
         });
 
@@ -1704,6 +1745,10 @@ export class OtcService {
     const opPctNote = cryptoAmountDec.greaterThan(0)
       ? operatorFeeDec.div(cryptoAmountDec).times(100).toFixed(2)
       : '1.50';
+    const isSellUsdtTrade = trade.tradeType === 'SELL_USDT';
+    const operatorTotalCredited = isSellUsdtTrade
+      ? buyerNetCrypto.plus(operatorFeeDec)
+      : operatorFeeDec;
     await Promise.all([
       prisma.userNotification
         .create({
@@ -1712,10 +1757,14 @@ export class OtcService {
             category: 'OTC',
             type: 'OTC_COMMISSION_CREDITED',
             severity: 'SUCCESS',
-            title: `OTC Commission Credited: +${operatorFeeDec.toFixed(2)} USDT [${trade.tradeCode}]`,
-            message: `You earned ${operatorFeeDec.toFixed(2)} USDT (${opPctNote}% broker commission) on settled trade ${trade.tradeCode}. Avora Bank fee: ${platformFeeDec.toFixed(2)} USDT.`,
+            title: isSellUsdtTrade
+              ? `OTC Trade Credited: +${operatorTotalCredited.toFixed(2)} USDT [${trade.tradeCode}]`
+              : `OTC Commission Credited: +${operatorFeeDec.toFixed(2)} USDT [${trade.tradeCode}]`,
+            message: isSellUsdtTrade
+              ? `Trade ${trade.tradeCode} completed! ${buyerNetCrypto.toFixed(2)} USDT net + ${operatorFeeDec.toFixed(2)} USDT (${opPctNote}% broker commission) = +${operatorTotalCredited.toFixed(2)} USDT credited to your USDT wallet.`
+              : `You earned ${operatorFeeDec.toFixed(2)} USDT (${opPctNote}% broker commission) on settled trade ${trade.tradeCode}. Avora Bank fee: ${platformFeeDec.toFixed(2)} USDT.`,
             referenceCode: trade.tradeCode,
-            amount: operatorFeeDec.toFixed(2),
+            amount: operatorTotalCredited.toFixed(2),
             currency: 'USDT',
             status: 'COMPLETED',
             actionUrl: `/exchange?tradeId=${trade.id}`,
@@ -1731,10 +1780,14 @@ export class OtcService {
                 category: 'OTC',
                 type: 'OTC_TRADE_COMPLETED',
                 severity: 'SUCCESS',
-                title: `OTC Trade Settled [${trade.tradeCode}]`,
-                message: `Trade ${trade.tradeCode} completed (${buyerNetCrypto.toFixed(2)} USDT net settled; ${operatorFeeDec.toFixed(2)} USDT broker + ${platformFeeDec.toFixed(2)} USDT bank commission).`,
+                title: isSellUsdtTrade
+                  ? `OTC Sell Settled [${trade.tradeCode}]`
+                  : `OTC Trade Credited: +${buyerNetCrypto.toFixed(2)} USDT [${trade.tradeCode}]`,
+                message: isSellUsdtTrade
+                  ? `Trade ${trade.tradeCode} completed! Your escrowed ${cryptoAmountDec.toFixed(2)} USDT was released to the OTC desk (${buyerNetCrypto.toFixed(2)} net + ${operatorFeeDec.toFixed(2)} broker + ${platformFeeDec.toFixed(2)} bank fee).`
+                  : `Trade ${trade.tradeCode} completed! +${buyerNetCrypto.toFixed(2)} USDT has been credited to your available USDT wallet (after ${operatorFeeDec.toFixed(2)} broker + ${platformFeeDec.toFixed(2)} bank fee).`,
                 referenceCode: trade.tradeCode,
-                amount: buyerNetCrypto.toFixed(2),
+                amount: (isSellUsdtTrade ? cryptoAmountDec : buyerNetCrypto).toFixed(2),
                 currency: 'USDT',
                 status: 'COMPLETED',
                 actionUrl: `/exchange?tradeId=${trade.id}`,
@@ -1802,9 +1855,13 @@ export class OtcService {
     }
 
     const fiatAmountStr = new Decimal(trade.fiatAmount.toString()).toFixed(2);
-    const buyerName = trade.customer?.firstName
-      ? `${trade.customer.firstName} ${trade.customer.lastName || ''}`.trim()
+    const buyerParty = trade.tradeType === 'SELL_USDT' ? trade.operator : trade.customer;
+    const buyerName = buyerParty?.firstName
+      ? `${buyerParty.firstName} ${buyerParty.lastName || ''}`.trim()
+      : trade.tradeType === 'SELL_USDT'
+      ? trade.desk?.deskName || 'OTC Desk Operator'
       : 'Buyer';
+    const sellerRoleLabel = trade.tradeType === 'SELL_USDT' ? 'Seller' : 'Desk operator';
 
     const updated = await prisma.$transaction(async (tx) => {
       const next = await tx.otcTrade.update({
@@ -1820,8 +1877,8 @@ export class OtcService {
       });
 
       const auditMsg = note?.trim()
-        ? `[PAYMENT COMPLETED]: Payment of ${fiatAmountStr} ${trade.fiatCurrency} marked as sent/handed over. Note: "${note.trim()}". Operator, please verify receipt and complete trade / release escrow.`
-        : `[PAYMENT COMPLETED]: ${buyerName} has marked the payment of ${fiatAmountStr} ${trade.fiatCurrency} as completed. Desk operator, please confirm receipt and complete trade / release escrow.`;
+        ? `[PAYMENT COMPLETED]: ${buyerName} marked payment of ${fiatAmountStr} ${trade.fiatCurrency} as sent/handed over. Note: "${note.trim()}". ${sellerRoleLabel}, please verify receipt and complete trade / release escrow.`
+        : `[PAYMENT COMPLETED]: ${buyerName} has marked the payment of ${fiatAmountStr} ${trade.fiatCurrency} as completed. ${sellerRoleLabel}, please confirm receipt and complete trade / release escrow.`;
 
       await tx.otcMessage.create({
         data: {
@@ -1958,6 +2015,24 @@ export class OtcService {
         });
 
         if (refundAmt.greaterThan(0)) {
+          await tx.transaction.updateMany({
+            where: { transactionCode: `OTCL-${trade.tradeCode}`, userId: sellerUserId },
+            data: { status: TransactionStatus.REVERSED },
+          });
+          await tx.transaction.create({
+            data: {
+              transactionCode: `OTCX-${trade.tradeCode}-${Date.now().toString().slice(-4)}`,
+              userId: sellerUserId,
+              type: TransactionType.REVERSAL,
+              amount: refundAmt.toFixed(8),
+              currency: 'USDT',
+              status: TransactionStatus.COMPLETED,
+              balanceBefore: sellerAvail.toFixed(8),
+              balanceAfter: sellerAvail.plus(refundAmt).toFixed(8),
+              settlementReference: trade.tradeCode,
+              notes: `OTC trade ${trade.tradeCode} cancelled — +${refundAmt.toFixed(2)} USDT unlocked back to available balance`,
+            },
+          });
           await ledgerService.recordJournal(tx, {
             idempotencyKey: `OTC-CANCEL-${trade.tradeCode}`,
             referenceType: JournalReferenceType.REVERSAL,
