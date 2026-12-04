@@ -16,7 +16,8 @@ export function GlobalModalScrollLock() {
   const pathname = usePathname();
   const prevPathnameRef = useRef<string | null>(null);
 
-  // Reset scroll to the top whenever navigating to a different page (unless targeting an explicit #hash anchor)
+  // Reset scroll to the top whenever navigating to a different page, clicking any internal link,
+  // or following a notification deep-link (overrides Next.js sticky-header scroll skip)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (prevPathnameRef.current !== null && prevPathnameRef.current !== pathname) {
@@ -26,6 +27,47 @@ export function GlobalModalScrollLock() {
     }
     prevPathnameRef.current = pathname;
   }, [pathname]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const handleInternalLinkClick = (ev: MouseEvent) => {
+      if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) {
+        return;
+      }
+      const target = ev.target instanceof Element ? ev.target : null;
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      if (anchor.target && anchor.target !== '_self') return;
+      if (anchor.hasAttribute('download')) return;
+
+      const rawHref = anchor.getAttribute('href') || '';
+      if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('mailto:') || rawHref.startsWith('tel:')) {
+        return;
+      }
+
+      try {
+        const dest = new URL(anchor.href, window.location.href);
+        if (dest.origin !== window.location.origin) return;
+        if (dest.hash) return;
+        // Schedule scroll-to-top for any same-origin navigation (including ?tab= switches & Footer links)
+        window.setTimeout(() => scrollPageToTop('auto'), 0);
+      } catch {
+        // Ignore malformed hrefs
+      }
+    };
+
+    const handleNotifNavigate = () => {
+      scrollPageToTop('auto');
+    };
+
+    document.addEventListener('click', handleInternalLinkClick, true);
+    window.addEventListener('avora-notification-navigate', handleNotifNavigate);
+    return () => {
+      document.removeEventListener('click', handleInternalLinkClick, true);
+      window.removeEventListener('avora-notification-navigate', handleNotifNavigate);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
