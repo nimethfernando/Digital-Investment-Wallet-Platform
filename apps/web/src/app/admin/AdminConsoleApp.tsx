@@ -212,6 +212,7 @@ export default function AdminPortalPage() {
     withdrawal_trc20_enabled: 'false',
     p2p_fee_percent: '0.0',
     p2p_security_deposit_usd: '50',
+    p2p_min_transfer_usd: '10',
     p2p_daily_limit_usd: '5000',
     enable_virtual_cards: 'false',
     virtual_card_issuance_fee: '10.00',
@@ -4188,7 +4189,7 @@ export default function AdminPortalPage() {
                       <span className="text-[11px] font-black uppercase font-mono text-indigo-400 block">
                         OTC &amp; P2P Security Bonds &amp; Transfer Limits
                       </span>
-                      <div className="grid grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                         <div className="space-y-1">
                           <label className="text-[10px] font-bold text-slate-400 uppercase font-mono">
                             OTC Deposit ($)
@@ -4214,6 +4215,19 @@ export default function AdminPortalPage() {
                           />
                         </div>
                         <div className="space-y-1">
+                          <label className="text-[10px] font-bold text-amber-400 uppercase font-mono">
+                            Min Transfer ($)
+                          </label>
+                          <input
+                            type="number"
+                            step="1"
+                            min="1"
+                            value={platformConfig.p2p_min_transfer_usd || '10'}
+                            onChange={(e) => setPlatformConfig({ ...platformConfig, p2p_min_transfer_usd: e.target.value })}
+                            className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-amber-500/40 text-white text-xs font-mono outline-none focus:border-amber-500"
+                          />
+                        </div>
+                        <div className="space-y-1">
                           <label className="text-[10px] font-bold text-slate-400 uppercase font-mono">
                             P2P 24h Limit ($)
                           </label>
@@ -4226,6 +4240,9 @@ export default function AdminPortalPage() {
                           />
                         </div>
                       </div>
+                      <p className="text-[10px] text-slate-500">
+                        Min Transfer ($ USD equiv) controls the minimum Avora Account / QR transfer amount across all currencies (Default: $10).
+                      </p>
                     </div>
                   </div>
                 </div>

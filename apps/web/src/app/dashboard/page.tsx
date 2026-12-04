@@ -390,14 +390,22 @@ function DashboardContent() {
   const [activeTab, setActiveTab] = useState<'overview' | 'notifications' | 'packages' | 'card' | 'transactions' | 'withdrawals' | 'p2p' | 'transfers' | 'support' | 'security' | 'swap' | 'bank_details' | 'earnings'>('overview');
   const [earningsSubTab, setEarningsSubTab] = useState<'ALL' | 'FD' | 'P2P_OTC' | 'VENTURE'>('ALL');
   const [virtualCardsEnabled, setVirtualCardsEnabled] = useState(false);
+  const [p2pMinTransferUsd, setP2pMinTransferUsd] = useState<number>(10);
+  const [p2pDailyLimitUsd, setP2pDailyLimitUsd] = useState<number>(5000);
 
   useEffect(() => {
     api
       .get('/cms/settings')
       .then((res) => {
-        if (res.data?.settings?.enable_virtual_cards === 'true') {
+        const s = res.data?.settings;
+        if (!s) return;
+        if (s.enable_virtual_cards === 'true') {
           setVirtualCardsEnabled(true);
         }
+        const minT = parseFloat(String(s.p2p_min_transfer_usd ?? ''));
+        if (Number.isFinite(minT) && minT > 0) setP2pMinTransferUsd(minT);
+        const dailyL = parseFloat(String(s.p2p_daily_limit_usd ?? ''));
+        if (Number.isFinite(dailyL) && dailyL > 0) setP2pDailyLimitUsd(dailyL);
       })
       .catch(() => {});
   }, []);
@@ -5622,8 +5630,8 @@ function DashboardContent() {
                     <input
                       type="number"
                       step={['BTC', 'ETH'].includes(p2pCurrency) ? '0.000001' : '0.01'}
-                      min={['BTC', 'ETH'].includes(p2pCurrency) ? '0.000001' : '1'}
-                      placeholder={['BTC', 'ETH'].includes(p2pCurrency) ? 'e.g. 0.01' : 'e.g. 500.00'}
+                      min={['BTC', 'ETH'].includes(p2pCurrency) ? '0.000001' : ['USD', 'USDT', 'USDC'].includes(p2pCurrency) ? String(p2pMinTransferUsd) : '0.01'}
+                      placeholder={['BTC', 'ETH'].includes(p2pCurrency) ? 'e.g. 0.01' : `Min: ${p2pMinTransferUsd} USD equiv`}
                       value={p2pAmount}
                       onChange={(e) => setP2PAmount(e.target.value)}
                       required
@@ -5631,7 +5639,7 @@ function DashboardContent() {
                     />
                   </div>
                   <span className="text-[10px] text-slate-400">
-                    Available {p2pCurrency}: {parseFloat(wallet?.balances?.find((b) => b.currency === p2pCurrency)?.availableBalance || '0').toFixed(['BTC', 'ETH'].includes(p2pCurrency) ? 6 : 2)} • Daily limit: $5,000 USD equiv/24h
+                    Available {p2pCurrency}: {parseFloat(wallet?.balances?.find((b) => b.currency === p2pCurrency)?.availableBalance || '0').toFixed(['BTC', 'ETH'].includes(p2pCurrency) ? 6 : 2)} • Min transfer: ${p2pMinTransferUsd.toLocaleString()} USD equiv • Daily limit: ${p2pDailyLimitUsd.toLocaleString()} USD equiv/24h
                   </span>
                 </div>
 

@@ -1222,11 +1222,13 @@ class P2PService {
         if (sender.p2pBlocked) {
             throw new Error(`Your P2P trading access is restricted${sender.p2pBlockedReason ? `: ${sender.p2pBlockedReason}` : '. Contact compliance support.'}`);
         }
-        // 4. Enforce Daily Velocity Limit (Default: $5,000 USD equivalent / 24 hours)
-        const [dailyLimitSetting, liveRates] = await Promise.all([
-            prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'p2p_daily_limit_usd' } }),
+        // 4. Enforce Minimum Transfer Limit (Admin-configurable, Default: $10 USD equiv) & Daily Velocity Limit ($5,000 USD equiv / 24h)
+        const [minTransferSetting, dailyLimitSetting, liveRates] = await Promise.all([
+            prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'p2p_min_transfer_usd' } }).catch(() => null),
+            prisma_1.prisma.cmsSetting.findUnique({ where: { key: 'p2p_daily_limit_usd' } }).catch(() => null),
             rate_service_1.rateService.getLiveRates().catch(() => ({ rates: { USD: 1, USDT: 1, USDC: 1 } })),
         ]);
+        const minTransferUsd = new decimal_js_1.default(minTransferSetting?.value || '10');
         const maxDailyLimit = new decimal_js_1.default(dailyLimitSetting?.value || '5000');
         const toUsdDec = (amt, cur) => {
             const upper = (cur || 'USD').toUpperCase();
@@ -1235,6 +1237,12 @@ class P2PService {
             const rate = liveRates.rates[upper];
             return rate && rate > 0 ? amt.dividedBy(new decimal_js_1.default(rate)) : amt;
         };
+        const amountUsdDec = toUsdDec(amountDec, currency);
+        if (minTransferUsd.greaterThan(0) && amountUsdDec.plus('0.0001').lessThan(minTransferUsd)) {
+            const err = new Error(`Minimum transfer limit is $${minTransferUsd.toFixed(2)} USD equivalent. Please enter at least $${minTransferUsd.toFixed(2)} USD.`);
+            err.statusCode = 400;
+            throw err;
+        }
         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
         const recentTransfers = await prisma_1.prisma.transaction.findMany({
             where: {
@@ -1246,7 +1254,6 @@ class P2PService {
             select: { amount: true, currency: true },
         });
         const dailyTransferred = recentTransfers.reduce((sum, tx) => sum.plus(toUsdDec(new decimal_js_1.default(tx.amount.toString()), tx.currency)), new decimal_js_1.default(0));
-        const amountUsdDec = toUsdDec(amountDec, currency);
         if (dailyTransferred.plus(amountUsdDec).greaterThan(maxDailyLimit)) {
             const remainingLimit = decimal_js_1.default.max(0, maxDailyLimit.minus(dailyTransferred));
             throw new Error(`Daily P2P transfer velocity limit ($${maxDailyLimit.toFixed(2)} USD) exceeded. You have transferred $${dailyTransferred.toFixed(2)} USD equivalent in the last 24 hours. Remaining limit: $${remainingLimit.toFixed(2)} USD.`);

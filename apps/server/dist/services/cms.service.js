@@ -40,6 +40,7 @@ exports.PUBLIC_PLATFORM_CONFIG_DEFAULTS = {
     otc_platform_fee_percent: '0.5',
     otc_security_deposit_usd: '1000',
     p2p_security_deposit_usd: '50',
+    p2p_min_transfer_usd: '10',
     p2p_daily_limit_usd: '5000',
     p2p_fee_percent: '0.0',
     enable_virtual_cards: 'false',

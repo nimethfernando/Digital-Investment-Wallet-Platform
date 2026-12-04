@@ -1434,11 +1434,13 @@ export class P2PService {
       );
     }
 
-    // 4. Enforce Daily Velocity Limit (Default: $5,000 USD equivalent / 24 hours)
-    const [dailyLimitSetting, liveRates] = await Promise.all([
-      prisma.cmsSetting.findUnique({ where: { key: 'p2p_daily_limit_usd' } }),
+    // 4. Enforce Minimum Transfer Limit (Admin-configurable, Default: $10 USD equiv) & Daily Velocity Limit ($5,000 USD equiv / 24h)
+    const [minTransferSetting, dailyLimitSetting, liveRates] = await Promise.all([
+      prisma.cmsSetting.findUnique({ where: { key: 'p2p_min_transfer_usd' } }).catch(() => null),
+      prisma.cmsSetting.findUnique({ where: { key: 'p2p_daily_limit_usd' } }).catch(() => null),
       rateService.getLiveRates().catch(() => ({ rates: { USD: 1, USDT: 1, USDC: 1 } as Record<string, number> })),
     ]);
+    const minTransferUsd = new Decimal(minTransferSetting?.value || '10');
     const maxDailyLimit = new Decimal(dailyLimitSetting?.value || '5000');
     const toUsdDec = (amt: Decimal, cur: string) => {
       const upper = (cur || 'USD').toUpperCase();
@@ -1446,6 +1448,16 @@ export class P2PService {
       const rate = liveRates.rates[upper];
       return rate && rate > 0 ? amt.dividedBy(new Decimal(rate)) : amt;
     };
+
+    const amountUsdDec = toUsdDec(amountDec, currency);
+
+    if (minTransferUsd.greaterThan(0) && amountUsdDec.plus('0.0001').lessThan(minTransferUsd)) {
+      const err = new Error(
+        `Minimum transfer limit is $${minTransferUsd.toFixed(2)} USD equivalent. Please enter at least $${minTransferUsd.toFixed(2)} USD.`
+      );
+      (err as any).statusCode = 400;
+      throw err;
+    }
 
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const recentTransfers = await prisma.transaction.findMany({
@@ -1462,7 +1474,6 @@ export class P2PService {
       (sum, tx) => sum.plus(toUsdDec(new Decimal(tx.amount.toString()), tx.currency)),
       new Decimal(0)
     );
-    const amountUsdDec = toUsdDec(amountDec, currency);
 
     if (dailyTransferred.plus(amountUsdDec).greaterThan(maxDailyLimit)) {
       const remainingLimit = Decimal.max(0, maxDailyLimit.minus(dailyTransferred));

@@ -74,11 +74,54 @@ export function QrTransferModal({
   const [sendLoading, setSendLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [minTransferUsd, setMinTransferUsd] = useState<number>(10);
+  const [liveRatesMap, setLiveRatesMap] = useState<Record<string, number>>({ USD: 1, USDT: 1, USDC: 1 });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let mounted = true;
+    api
+      .get('/cms/settings')
+      .then((res) => {
+        if (!mounted) return;
+        const raw = res.data?.settings?.p2p_min_transfer_usd;
+        const parsed = parseFloat(String(raw ?? ''));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          setMinTransferUsd(parsed);
+        }
+      })
+      .catch(() => {});
+    api
+      .get('/otc/rates')
+      .then((res) => {
+        if (!mounted) return;
+        const rates = res.data?.rates || res.data?.data?.rates;
+        if (rates && typeof rates === 'object') {
+          setLiveRatesMap((prev) => ({ ...prev, ...rates, USD: 1, USDT: 1, USDC: 1 }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [isOpen]);
 
   const getMinSendLimit = (curr: string): number => {
-    if (curr === 'BTC') return 0.0001;
-    if (curr === 'ETH') return 0.001;
-    return 1.0;
+    const upper = (curr || 'USD').toUpperCase();
+    const baseUsd = Number.isFinite(minTransferUsd) && minTransferUsd > 0 ? minTransferUsd : 10;
+    if (upper === 'USD' || upper === 'USDT' || upper === 'USDC') {
+      return Number(baseUsd.toFixed(2));
+    }
+    const rate = liveRatesMap[upper];
+    if (rate && rate > 0) {
+      const converted = baseUsd * rate;
+      if (upper === 'BTC') return Number(Math.max(0.0001, converted).toFixed(6));
+      if (upper === 'ETH') return Number(Math.max(0.001, converted).toFixed(5));
+      return Number(converted.toFixed(2));
+    }
+    if (upper === 'BTC') return 0.0001;
+    if (upper === 'ETH') return 0.003;
+    return Number(baseUsd.toFixed(2));
   };
 
   const handleSendAmountChange = (rawVal: string) => {
