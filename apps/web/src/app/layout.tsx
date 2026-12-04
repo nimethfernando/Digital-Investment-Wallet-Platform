@@ -8,6 +8,7 @@ import { FeatureControlProvider } from '../context/FeatureControlContext';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { PublicAccessGuard } from '../components/PublicAccessGuard';
+import { GlobalModalScrollLock } from '../components/GlobalModalScrollLock';
 
 export const metadata: Metadata = {
   title: 'Avora Bank | Digital Wealth, Private Wallet & Institutional OTC Desk',
@@ -45,6 +46,7 @@ export default function RootLayout({
             <AuthProvider>
               <WalletBalanceProvider>
                 <FeatureControlProvider>
+                  <GlobalModalScrollLock />
                   <Header />
                   <main className="flex-1">
                     <PublicAccessGuard>

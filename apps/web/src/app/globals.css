@@ -36,6 +36,21 @@ html {
   width: 100%;
 }
 
+/* Lock background page scrolling whenever any full-screen modal / popup overlay is open */
+html.modal-scroll-locked,
+body.modal-scroll-locked,
+html:has(.fixed.inset-0:not(:empty):not(.pointer-events-none):not(.hidden)),
+body:has(.fixed.inset-0:not(:empty):not(.pointer-events-none):not(.hidden)) {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+/* Prevent scroll chaining from any modal overlay or modal card into the background page */
+.fixed.inset-0:not(:empty),
+.fixed.inset-0:not(:empty) > * {
+  overscroll-behavior: contain;
+}
+
 body {
   background-color: var(--background);
   color: var(--foreground);
