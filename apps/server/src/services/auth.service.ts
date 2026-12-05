@@ -995,8 +995,8 @@ export class AuthService {
   }
 
   /**
-   * Toggle user's single global availability status (Online / Offline) across P2P, OTC, and all services.
-   * Users stay Online by default unless manually marked Offline; transactions & messages still arrive when Offline.
+   * Toggle user's P2P Marketplace Online / Offline status (independent from physical OTC Counter Open/Closed status).
+   * Toggling P2P availability NEVER opens or closes an operator's OTC Counter.
    */
   public async updateAvailability(userId: string, isAvailable: boolean) {
     const nextAvailable = Boolean(isAvailable);
@@ -1013,13 +1013,6 @@ export class AuthService {
         availabilityUpdatedAt: true,
       },
     });
-
-    await prisma.otcDesk
-      .updateMany({
-        where: { userId, status: 'ACTIVE' },
-        data: { isOnline: nextAvailable },
-      })
-      .catch(() => {});
 
     return {
       isAvailable: updated.isAvailable,

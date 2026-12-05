@@ -203,6 +203,21 @@ class OtcController {
         }
     }
     /**
+     * GET /api/v1/otc/operator-dashboard
+     * Dedicated OTC Operator Dashboard (strictly isolated from P2P)
+     */
+    async getOperatorDashboard(req, res, next) {
+        try {
+            const userId = req.user?.id || req.user?.userId;
+            const requestOrigin = req.headers.origin || undefined;
+            const data = await otc_service_1.otcService.getOtcOperatorDashboard(userId, requestOrigin);
+            res.json({ success: true, data });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
      * PATCH /api/v1/otc/my-desk
      * Update operator desk status and rate margins
      */

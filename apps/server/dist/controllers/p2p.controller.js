@@ -140,6 +140,22 @@ class P2PController {
         }
     }
     /**
+     * Dedicated P2P Operator Dashboard (strictly isolated from OTC Counter)
+     */
+    async getOperatorDashboard(req, res, next) {
+        try {
+            const userId = req.user?.id || req.user?.userId;
+            if (!userId) {
+                return res.status(401).json({ success: false, message: 'Authentication required.' });
+            }
+            const data = await p2p_service_1.p2pService.getP2POperatorDashboard(userId);
+            res.json({ success: true, data });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
      * Update a P2P Offer (Rate, Payment Methods, Limits, Status)
      */
     async updateOffer(req, res, next) {

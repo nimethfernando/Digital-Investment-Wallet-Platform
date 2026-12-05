@@ -42,6 +42,7 @@ router.get('/rates', requireOtcModuleRead, (req, res, next) => otcController.get
 router.post('/apply', requireOtcCreateRequest, (req, res, next) => otcController.applyOtcDesk(req, res, next));
 router.post('/deposit/refund', requireOtcSettlement, (req, res, next) => otcController.refundOtcDeposit(req, res, next));
 router.get('/my-desk', requireOtcModuleRead, (req, res, next) => otcController.getMyDesk(req, res, next));
+router.get('/operator-dashboard', requireOtcModuleRead, (req, res, next) => otcController.getOperatorDashboard(req, res, next));
 router.patch('/my-desk', requireOtcCreateRequest, (req, res, next) => otcController.updateMyDesk(req, res, next));
 
 // Quote & Trade Lifecycle

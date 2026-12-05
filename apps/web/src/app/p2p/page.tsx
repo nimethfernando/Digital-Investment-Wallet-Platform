@@ -8,6 +8,7 @@ import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBala
 import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage, resolveMediaUrl } from '../../lib/api';
 import { OutsideSystemDisclaimer } from '../../components/OutsideSystemDisclaimer';
+import OperatorDualDashboard from '../../components/OperatorDualDashboard';
 import {
   Users,
   FileText,
@@ -4671,7 +4672,10 @@ function P2PPageContent() {
       {/* TAB 3: BECOME A P2P MEMBER / MERCHANT PROGRAM (RedotPay / Binance) */}
       {/* -------------------------------------------------------------------- */}
       {bottomNav === 'profile' && activeNav === 'member' && (
-        <div className="space-y-8 max-w-4xl mx-auto">
+        <div className="space-y-8 max-w-5xl mx-auto">
+          {/* Section B — Dedicated Independent P2P Operator Dashboard */}
+          {user && <OperatorDualDashboard mode="P2P_ONLY" />}
+
           {/* Quick P2P Earnings & Profit Summary Banner */}
           <div className="p-5 rounded-3xl bg-slate-900 border border-slate-800 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">

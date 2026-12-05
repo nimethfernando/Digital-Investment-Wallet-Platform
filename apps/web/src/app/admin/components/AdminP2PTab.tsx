@@ -40,6 +40,7 @@ import { api, extractErrorMessage, resolveMediaUrl } from '../../../lib/api';
 import PaginationControls, { usePagination } from '../../../components/PaginationControls';
 import CredibilityBadge from '../../../components/CredibilityBadge';
 import AdminCredibilityModal from '../../../components/admin/AdminCredibilityModal';
+import AdminPlatformRiskLimitsCard from '../../../components/admin/AdminPlatformRiskLimitsCard';
 import ListingDateFilterAndExport from '../../../components/ListingDateFilterAndExport';
 import { useDateRangeFilter } from '../../../lib/useDateRangeFilter';
 import { exportToCsv, exportToJson, printReportTable } from '../../../lib/exportUtils';
@@ -1172,6 +1173,13 @@ export default function AdminP2PTab({
           </button>
         )}
       </div>
+
+      {/* Independent Platform-Wide P2P Risk Limits (strictly isolated from OTC) */}
+      <AdminPlatformRiskLimitsCard
+        channel="P2P"
+        admin2FaCode={admin2FaCode}
+        onFeedback={onFeedback}
+      />
 
       {p2pSubTab === 'orders' ? (
         <>

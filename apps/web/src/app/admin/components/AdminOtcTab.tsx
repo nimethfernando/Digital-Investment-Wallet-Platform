@@ -30,6 +30,7 @@ import { api } from '../../../lib/api';
 import PaginationControls, { usePagination } from '../../../components/PaginationControls';
 import CredibilityBadge from '../../../components/CredibilityBadge';
 import AdminCredibilityModal from '../../../components/admin/AdminCredibilityModal';
+import AdminPlatformRiskLimitsCard from '../../../components/admin/AdminPlatformRiskLimitsCard';
 import ListingDateFilterAndExport from '../../../components/ListingDateFilterAndExport';
 import { useDateRangeFilter } from '../../../lib/useDateRangeFilter';
 import { exportToCsv, exportToJson, printReportTable } from '../../../lib/exportUtils';
@@ -756,6 +757,13 @@ export default function AdminOtcTab({
           </button>
         </div>
       )}
+
+      {/* Independent Platform-Wide OTC Risk Limits (strictly isolated from P2P) */}
+      <AdminPlatformRiskLimitsCard
+        channel="OTC"
+        admin2FaCode={admin2FaCode}
+        onFeedback={onFeedback}
+      />
 
       {/* Sub-navigation & Status Filter */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

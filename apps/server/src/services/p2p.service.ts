@@ -146,6 +146,23 @@ export const DEFAULT_P2P_CORRIDORS: P2PCorridorConfig[] = [
 export const P2P_CORRIDORS_CONFIG_KEY = 'p2p_corridors_config';
 export const P2P_CORRIDORS_INDIA_ONLY_MIGRATION_KEY = 'p2p_corridors_india_only_v1';
 export const P2P_PRIORITY_DESK_CONFIG_KEY = 'p2p_priority_desk_config';
+export const P2P_PLATFORM_RISK_LIMITS_KEY = 'p2p_platform_risk_limits';
+
+export interface P2PPlatformRiskLimits {
+  enabled: boolean;
+  minOrderUsdt: number;
+  maxOrderUsdt: number;
+  maxActiveOffersPerMerchant: number;
+  maxDailyVolumePerMerchantUsdt: number;
+}
+
+export const DEFAULT_P2P_PLATFORM_RISK_LIMITS: P2PPlatformRiskLimits = {
+  enabled: true,
+  minOrderUsdt: 10,
+  maxOrderUsdt: 50000,
+  maxActiveOffersPerMerchant: 20,
+  maxDailyVolumePerMerchantUsdt: 200000,
+};
 
 export interface P2PPriorityDeskConfig {
   fiatCurrency: string;
@@ -2485,6 +2502,8 @@ export class P2PService {
       availableAmount?: number | string;
       minLimit?: number | string;
       maxLimit?: number | string;
+      minUsdtLimit?: number | string;
+      maxUsdtLimit?: number | string;
       paymentMethods?: string[];
       paymentTerms?: string;
       paymentDetails?: string;
@@ -2520,12 +2539,20 @@ export class P2PService {
       updateData.price = priceDec.toFixed(8);
     }
 
+    const effectivePriceDec = updateData.price
+      ? new Decimal(updateData.price)
+      : new Decimal(offer.price.toString());
+
     const nextMinLimit =
-      data.minLimit !== undefined && data.minLimit !== null && String(data.minLimit).trim() !== ''
+      data.minUsdtLimit !== undefined && data.minUsdtLimit !== null && String(data.minUsdtLimit).trim() !== ''
+        ? new Decimal(data.minUsdtLimit.toString()).times(effectivePriceDec)
+        : data.minLimit !== undefined && data.minLimit !== null && String(data.minLimit).trim() !== ''
         ? new Decimal(data.minLimit.toString())
         : new Decimal(offer.minLimit.toString());
     const nextMaxLimit =
-      data.maxLimit !== undefined && data.maxLimit !== null && String(data.maxLimit).trim() !== ''
+      data.maxUsdtLimit !== undefined && data.maxUsdtLimit !== null && String(data.maxUsdtLimit).trim() !== ''
+        ? new Decimal(data.maxUsdtLimit.toString()).times(effectivePriceDec)
+        : data.maxLimit !== undefined && data.maxLimit !== null && String(data.maxLimit).trim() !== ''
         ? new Decimal(data.maxLimit.toString())
         : new Decimal(offer.maxLimit.toString());
 
@@ -2535,8 +2562,8 @@ export class P2PService {
     if (nextMaxLimit.lessThan(nextMinLimit)) {
       throw new Error('Maximum order limit cannot be lower than minimum order limit.');
     }
-    if (data.minLimit !== undefined) updateData.minLimit = nextMinLimit.toFixed(8);
-    if (data.maxLimit !== undefined) updateData.maxLimit = nextMaxLimit.toFixed(8);
+    if (data.minLimit !== undefined || data.minUsdtLimit !== undefined) updateData.minLimit = nextMinLimit.toFixed(8);
+    if (data.maxLimit !== undefined || data.maxUsdtLimit !== undefined) updateData.maxLimit = nextMaxLimit.toFixed(8);
 
     if (data.availableAmount !== undefined && data.availableAmount !== null && String(data.availableAmount).trim() !== '') {
       const availDec = new Decimal(data.availableAmount.toString());
@@ -2834,6 +2861,8 @@ export class P2PService {
     totalAmount: number | string;
     minLimit?: number | string;
     maxLimit?: number | string;
+    minUsdtLimit?: number | string;
+    maxUsdtLimit?: number | string;
     paymentMethods: string[];
     paymentTerms?: string;
     paymentDetails?: string;
@@ -2903,15 +2932,32 @@ export class P2PService {
     }
 
     const minLimitNum =
-      input.minLimit !== undefined && input.minLimit !== null && String(input.minLimit).trim() !== ''
+      input.minUsdtLimit !== undefined && input.minUsdtLimit !== null && String(input.minUsdtLimit).trim() !== ''
+        ? new Decimal(input.minUsdtLimit.toString()).times(priceNum)
+        : input.minLimit !== undefined && input.minLimit !== null && String(input.minLimit).trim() !== ''
         ? new Decimal(input.minLimit.toString())
         : new Decimal(1);
     const maxLimitNum =
-      input.maxLimit !== undefined && input.maxLimit !== null && String(input.maxLimit).trim() !== ''
+      input.maxUsdtLimit !== undefined && input.maxUsdtLimit !== null && String(input.maxUsdtLimit).trim() !== ''
+        ? new Decimal(input.maxUsdtLimit.toString()).times(priceNum)
+        : input.maxLimit !== undefined && input.maxLimit !== null && String(input.maxLimit).trim() !== ''
         ? new Decimal(input.maxLimit.toString())
         : amountNum.times(priceNum);
     if (maxLimitNum.lessThan(minLimitNum)) {
       throw new Error('Maximum order limit cannot be lower than minimum order limit.');
+    }
+
+    // Independent P2P platform risk guardrail (strictly isolated from OTC limits)
+    const p2pPlatformRisk = await this.getP2PPlatformRiskLimits();
+    if (p2pPlatformRisk.enabled && !isInstitutionalDeskEmail(user.email)) {
+      const openCount = await prisma.p2POffer.count({
+        where: { userId, status: { in: [P2POfferStatus.OPEN, P2POfferStatus.PAUSED] } },
+      });
+      if (openCount >= p2pPlatformRisk.maxActiveOffersPerMerchant) {
+        throw new Error(
+          `P2P offer limit reached (${p2pPlatformRisk.maxActiveOffersPerMerchant} active/paused P2P offers max). Close or update an existing P2P offer.`
+        );
+      }
     }
 
     // P2P Corridor Hierarchy Validation: Country -> Supported Currencies -> Allowed Payment Methods
@@ -3123,6 +3169,25 @@ export class P2PService {
     // Authoritative server-side fiat computation (never trust client-supplied fiatAmount overrides)
     const fiatAmountDec = new Decimal(cryptoAmountDec.times(priceDec).toFixed(2));
 
+    // Enforce independent Platform-Wide P2P Risk Limits (never mixed with OTC limits)
+    const p2pPlatformRisk = await this.getP2PPlatformRiskLimits();
+    if (p2pPlatformRisk.enabled && offer.cryptoCurrency.toUpperCase() === 'USDT') {
+      if (cryptoAmountDec.plus('0.0001').lessThan(p2pPlatformRisk.minOrderUsdt)) {
+        throw makeP2PValidationError(
+          `P2P order (${cryptoAmountDec.toFixed(2)} USDT) is below the platform P2P minimum (${p2pPlatformRisk.minOrderUsdt} USDT).`,
+          400,
+          'P2P_PLATFORM_BELOW_MIN'
+        );
+      }
+      if (cryptoAmountDec.minus('0.0001').greaterThan(p2pPlatformRisk.maxOrderUsdt)) {
+        throw makeP2PValidationError(
+          `P2P order (${cryptoAmountDec.toFixed(2)} USDT) exceeds the platform P2P single-order maximum (${p2pPlatformRisk.maxOrderUsdt.toLocaleString()} USDT).`,
+          400,
+          'P2P_PLATFORM_ABOVE_MAX'
+        );
+      }
+    }
+
     const isPriorityDeskOffer =
       (offer.user.email === 'treasury@avorabank.com' || isInstitutionalDeskEmail(offer.user.email)) &&
       Boolean(activeCorridorForOrder.priorityDeskEnabled);
@@ -3251,10 +3316,10 @@ export class P2PService {
     const cryptoCur = (offer.cryptoCurrency || 'USDT').toUpperCase();
     const fiatCur = (offer.fiatCurrency || 'USD').toUpperCase();
 
-    // Format Order ID: OTC + YYYYMMDD + 14 random digits
+    // Format unique P2P Order ID: P2P + YYYYMMDD + 14 random digits (strictly separated from OTC IDs)
     const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
     const randomDigits = Math.floor(10000000000000 + Math.random() * 90000000000000).toString();
-    const orderCode = `OTC${dateStr}${randomDigits}`;
+    const orderCode = `P2P${dateStr}${randomDigits}`;
 
     // 1. Ensure seller wallet outside the interactive transaction & load P2P marketplace fee config
     const [sellerWallet, p2pFeeSetting] = await Promise.all([
@@ -6243,6 +6308,286 @@ export class P2PService {
         p2pOnboardingStatus: updatedUser.p2pOnboardingStatus,
         p2pDepositLocked: Number(updatedUser.p2pDepositLocked || 0),
       },
+    };
+  }
+
+  // ============================================================================
+  // INDEPENDENT P2P PLATFORM RISK LIMITS & P2P OPERATOR DASHBOARD (SECTION 4B & 5.7)
+  // ============================================================================
+
+  async getP2PPlatformRiskLimits(): Promise<P2PPlatformRiskLimits> {
+    try {
+      const setting = await prisma.cmsSetting.findUnique({
+        where: { key: P2P_PLATFORM_RISK_LIMITS_KEY },
+      });
+      if (setting?.value) {
+        const parsed = JSON.parse(setting.value);
+        return {
+          enabled: parsed.enabled !== undefined ? Boolean(parsed.enabled) : DEFAULT_P2P_PLATFORM_RISK_LIMITS.enabled,
+          minOrderUsdt: Number(parsed.minOrderUsdt) > 0 ? Number(parsed.minOrderUsdt) : DEFAULT_P2P_PLATFORM_RISK_LIMITS.minOrderUsdt,
+          maxOrderUsdt: Number(parsed.maxOrderUsdt) > 0 ? Number(parsed.maxOrderUsdt) : DEFAULT_P2P_PLATFORM_RISK_LIMITS.maxOrderUsdt,
+          maxActiveOffersPerMerchant:
+            Number(parsed.maxActiveOffersPerMerchant) > 0
+              ? Math.floor(Number(parsed.maxActiveOffersPerMerchant))
+              : DEFAULT_P2P_PLATFORM_RISK_LIMITS.maxActiveOffersPerMerchant,
+          maxDailyVolumePerMerchantUsdt:
+            Number(parsed.maxDailyVolumePerMerchantUsdt) > 0
+              ? Number(parsed.maxDailyVolumePerMerchantUsdt)
+              : DEFAULT_P2P_PLATFORM_RISK_LIMITS.maxDailyVolumePerMerchantUsdt,
+        };
+      }
+    } catch {
+      // fallback to defaults
+    }
+    return { ...DEFAULT_P2P_PLATFORM_RISK_LIMITS };
+  }
+
+  async saveP2PPlatformRiskLimits(
+    adminUserId: string,
+    input: Partial<P2PPlatformRiskLimits>
+  ): Promise<P2PPlatformRiskLimits> {
+    const current = await this.getP2PPlatformRiskLimits();
+    const minOrderUsdt = Number(input.minOrderUsdt ?? current.minOrderUsdt);
+    const maxOrderUsdt = Number(input.maxOrderUsdt ?? current.maxOrderUsdt);
+    const maxActiveOffersPerMerchant = Math.floor(Number(input.maxActiveOffersPerMerchant ?? current.maxActiveOffersPerMerchant));
+    const maxDailyVolumePerMerchantUsdt = Number(input.maxDailyVolumePerMerchantUsdt ?? current.maxDailyVolumePerMerchantUsdt);
+
+    if (!Number.isFinite(minOrderUsdt) || minOrderUsdt <= 0) {
+      throw new Error('P2P platform minimum order USDT must be greater than 0.');
+    }
+    if (!Number.isFinite(maxOrderUsdt) || maxOrderUsdt < minOrderUsdt) {
+      throw new Error('P2P platform maximum order USDT must be >= minimum.');
+    }
+    if (!Number.isFinite(maxActiveOffersPerMerchant) || maxActiveOffersPerMerchant < 1) {
+      throw new Error('Max active P2P offers per merchant must be at least 1.');
+    }
+    if (!Number.isFinite(maxDailyVolumePerMerchantUsdt) || maxDailyVolumePerMerchantUsdt < maxOrderUsdt) {
+      throw new Error('P2P platform max daily merchant volume must be >= max single order limit.');
+    }
+
+    const next: P2PPlatformRiskLimits = {
+      enabled: input.enabled !== undefined ? Boolean(input.enabled) : current.enabled,
+      minOrderUsdt: Number(minOrderUsdt.toFixed(2)),
+      maxOrderUsdt: Number(maxOrderUsdt.toFixed(2)),
+      maxActiveOffersPerMerchant,
+      maxDailyVolumePerMerchantUsdt: Number(maxDailyVolumePerMerchantUsdt.toFixed(2)),
+    };
+
+    await prisma.cmsSetting.upsert({
+      where: { key: P2P_PLATFORM_RISK_LIMITS_KEY },
+      update: {
+        value: JSON.stringify(next),
+        group: 'P2P_RISK',
+        description: 'Platform-wide P2P Marketplace Risk Limits (strictly isolated from OTC Counter limits)',
+      },
+      create: {
+        key: P2P_PLATFORM_RISK_LIMITS_KEY,
+        value: JSON.stringify(next),
+        group: 'P2P_RISK',
+        description: 'Platform-wide P2P Marketplace Risk Limits (strictly isolated from OTC Counter limits)',
+      },
+    });
+
+    await prisma.adminAuditLog
+      .create({
+        data: {
+          userId: adminUserId,
+          action: 'UPDATE_P2P_PLATFORM_RISK_LIMITS',
+          entity: 'CmsSetting',
+          entityId: P2P_PLATFORM_RISK_LIMITS_KEY,
+          details: `Updated independent P2P platform risk limits: ${JSON.stringify(next)}`,
+        },
+      })
+      .catch(() => {});
+
+    return next;
+  }
+
+  /**
+   * Section 4B — Dedicated P2P Operator Dashboard (strictly isolated from OTC Counter)
+   */
+  async getP2POperatorDashboard(userId: string) {
+    await this.ensureP2PReady();
+
+    const startOfTodayUtc = new Date();
+    startOfTodayUtc.setUTCHours(0, 0, 0, 0);
+
+    const [user, wallet, myOffers, myOrders, p2pLedgerTxs, platformRiskLimits] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          displayName: true,
+          country: true,
+          isAvailable: true,
+          availabilityUpdatedAt: true,
+          isP2pMerchant: true,
+          p2pOnboardingStatus: true,
+          p2pDepositLocked: true,
+        },
+      }),
+      ledgerService.ensureWallet(userId),
+      this.getMyOffers(userId, { includeDisabled: true }),
+      prisma.p2POrder.findMany({
+        where: { OR: [{ buyerId: userId }, { sellerId: userId }] },
+        include: {
+          offer: { select: { id: true, offerCode: true, side: true, fiatCurrency: true, cryptoCurrency: true, price: true } },
+          buyer: { select: { id: true, firstName: true, lastName: true, displayName: true, email: true } },
+          seller: { select: { id: true, firstName: true, lastName: true, displayName: true, email: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+      }),
+      prisma.transaction.findMany({
+        where: {
+          userId,
+          type: {
+            in: [
+              TransactionType.P2P_TRANSFER_OUT,
+              TransactionType.P2P_TRANSFER_IN,
+              TransactionType.P2P_DEPOSIT_LOCK,
+              TransactionType.P2P_DEPOSIT_REFUND,
+            ],
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+      }),
+      this.getP2PPlatformRiskLimits(),
+    ]);
+
+    const usdtBal = await prisma.walletBalance.findUnique({
+      where: { walletId_currency: { walletId: wallet.id, currency: 'USDT' } },
+    });
+
+    const openOffers = myOffers.filter((o) => o.status === 'OPEN');
+    const openSellOffers = openOffers.filter((o) => o.side === 'SELL');
+    const openBuyOffers = openOffers.filter((o) => o.side === 'BUY');
+
+    const sumAvail = (list: typeof openOffers) =>
+      list.reduce((acc, o) => acc.plus(new Decimal(o.availableAmount || '0')), new Decimal(0));
+
+    const activeSellInventoryUsdt = sumAvail(openSellOffers);
+    const activeBuyCapacityUsdt = sumAvail(openBuyOffers);
+
+    const paymentMethods = Array.from(
+      new Set(openOffers.flatMap((o) => (Array.isArray(o.paymentMethods) ? o.paymentMethods : [])))
+    );
+
+    const primaryFiat =
+      openOffers.find((o) => o.fiatCurrency === 'INR')?.fiatCurrency ||
+      openOffers[0]?.fiatCurrency ||
+      myOffers[0]?.fiatCurrency ||
+      'INR';
+
+    const buyOfferPrimary = openBuyOffers.find((o) => o.fiatCurrency === primaryFiat) || openBuyOffers[0] || null;
+    const sellOfferPrimary = openSellOffers.find((o) => o.fiatCurrency === primaryFiat) || openSellOffers[0] || null;
+
+    const offersWithUsdtLimits = myOffers.map((o) => {
+      const p = Number(o.price) || 1;
+      const minF = Number(o.minLimit) || 0;
+      const maxF = Number(o.maxLimit) || 0;
+      const avail = Number(o.availableAmount) || 0;
+      const minUsdt = p > 0 ? Number((minF / p).toFixed(2)) : 0;
+      const rawMaxUsdt = p > 0 ? Number((maxF / p).toFixed(2)) : avail;
+      const effectiveMaxUsdt = Math.min(rawMaxUsdt, avail);
+      return {
+        ...o,
+        minUsdt: minUsdt.toFixed(2),
+        maxUsdt: rawMaxUsdt.toFixed(2),
+        effectiveMaxUsdt: effectiveMaxUsdt.toFixed(2),
+      };
+    });
+
+    const openWithLimits = offersWithUsdtLimits.filter((o) => o.status === 'OPEN');
+    const minUsdtSummary =
+      openWithLimits.length > 0 ? Math.min(...openWithLimits.map((o) => Number(o.minUsdt))).toFixed(2) : null;
+    const maxUsdtSummary =
+      openWithLimits.length > 0 ? Math.max(...openWithLimits.map((o) => Number(o.effectiveMaxUsdt))).toFixed(2) : null;
+
+    const formatOrderRow = (ord: any) => {
+      const isSeller = ord.sellerId === userId;
+      const counterparty = isSeller ? ord.buyer : ord.seller;
+      return {
+        id: ord.id,
+        transactionId: ord.orderCode,
+        role: isSeller ? 'SELLER' : 'BUYER',
+        side: isSeller ? 'SELL_USDT' : 'BUY_USDT',
+        cryptoAmount: new Decimal(ord.cryptoAmount.toString()).toFixed(2),
+        cryptoCurrency: ord.cryptoCurrency,
+        fiatAmount: new Decimal(ord.fiatAmount.toString()).toFixed(2),
+        fiatCurrency: ord.fiatCurrency,
+        price: new Decimal(ord.price.toString()).toFixed(2),
+        paymentMethod: ord.paymentMethod,
+        counterpartyName:
+          `${counterparty?.firstName || ''} ${counterparty?.lastName || ''}`.trim() ||
+          counterparty?.email ||
+          'Trader',
+        status: ord.status,
+        createdAt: ord.createdAt,
+        completedAt: ord.completedAt || null,
+      };
+    };
+
+    const formattedOrders = myOrders.map(formatOrderRow);
+    const pendingStatuses = new Set([
+      'PENDING',
+      'ACCEPTED',
+      'PENDING_PAYMENT',
+      'PAYMENT_SENT',
+      'SELLER_CONFIRMING',
+      'DISPUTED',
+      'FROZEN',
+    ]);
+    const pendingOrders = formattedOrders.filter((o) => pendingStatuses.has(o.status));
+    const completedOrders = formattedOrders.filter((o) => o.status === 'COMPLETED');
+
+    const dailyP2pVol = myOrders
+      .filter((o) => o.status !== 'CANCELLED' && o.status !== 'EXPIRED' && new Date(o.createdAt) >= startOfTodayUtc)
+      .reduce((acc, o) => acc.plus(new Decimal(o.cryptoAmount.toString())), new Decimal(0));
+
+    return {
+      p2pOnlineStatus: user?.isAvailable !== false ? 'ONLINE' : 'OFFLINE',
+      availabilityUpdatedAt: user?.availabilityUpdatedAt || null,
+      isP2pMerchant: Boolean(user?.isP2pMerchant),
+      p2pOnboardingStatus: user?.p2pOnboardingStatus || 'NOT_STARTED',
+      p2pDepositLocked: Number(user?.p2pDepositLocked || 0),
+      inventory: {
+        walletAvailableUsdt: new Decimal(usdtBal?.availableBalance?.toString() || '0').toFixed(2),
+        walletEscrowLockedUsdt: new Decimal(usdtBal?.lockedPrincipal?.toString() || '0').toFixed(2),
+        activeSellOfferInventoryUsdt: activeSellInventoryUsdt.toFixed(2),
+        activeBuyOfferCapacityUsdt: activeBuyCapacityUsdt.toFixed(2),
+      },
+      pricing: {
+        fiatCurrency: primaryFiat,
+        p2pBuyingPrice: buyOfferPrimary ? buyOfferPrimary.price : null,
+        p2pSellingPrice: sellOfferPrimary ? sellOfferPrimary.price : null,
+      },
+      limitsSummary: {
+        minUsdt: minUsdtSummary,
+        maxUsdt: maxUsdtSummary,
+      },
+      paymentMethods,
+      dailyVolumeUsdt: dailyP2pVol.toFixed(2),
+      activeOffers: offersWithUsdtLimits,
+      pendingOrders,
+      completedOrders,
+      p2pHistory: formattedOrders,
+      p2pLedgerTransactions: p2pLedgerTxs.map((tx) => ({
+        id: tx.id,
+        transactionCode: tx.transactionCode,
+        type: tx.type,
+        amount: new Decimal(tx.amount.toString()).toFixed(2),
+        currency: tx.currency,
+        status: tx.status,
+        reference: tx.settlementReference,
+        notes: tx.notes,
+        createdAt: tx.createdAt,
+      })),
+      platformRiskLimits,
     };
   }
 }

@@ -42,6 +42,7 @@ import {
 import { SearchableCountrySelect } from '../../components/SearchableCountrySelect';
 import PaginationControls, { usePagination } from '../../components/PaginationControls';
 import OtcCounterTerminalModal, { OtcCounterOrder } from '../../components/OtcCounterTerminalModal';
+import OperatorDualDashboard from '../../components/OperatorDualDashboard';
 
 const OTC_SETTLEMENT_PRESETS = [
   'Physical Cash',
@@ -79,6 +80,12 @@ interface OtcDeskItem {
   customRates?: Record<string, CustomCurrencyRateEntry>;
   fiatLiquidity?: Record<string, number>;
   liquidityNote?: string | null;
+  otcLimits?: {
+    minTransactionUsdt?: number | null;
+    maxTransactionUsdt?: number | null;
+    dailyUsdtLimit?: number | null;
+    incomingUsdtCapacity?: number | null;
+  };
   securityDeposit: number | string;
   depositStatus: string;
   isOnline: boolean;
@@ -308,6 +315,12 @@ export default function ExchangeDeskPage() {
   const [manageCustomRates, setManageCustomRates] = useState<Record<string, { buyRate: string; sellRate: string }>>({});
   const [manageFiatLiquidity, setManageFiatLiquidity] = useState<Record<string, string>>({});
   const [manageLiquidityNote, setManageLiquidityNote] = useState<string>('');
+  const [manageCity, setManageCity] = useState<string>('');
+  const [manageAddress, setManageAddress] = useState<string>('');
+  const [manageMinTxUsdt, setManageMinTxUsdt] = useState<string>('');
+  const [manageMaxTxUsdt, setManageMaxTxUsdt] = useState<string>('');
+  const [manageIncomingCapUsdt, setManageIncomingCapUsdt] = useState<string>('');
+  const [manageDailyLimitUsdt, setManageDailyLimitUsdt] = useState<string>('');
   const [manageSaving, setManageSaving] = useState<boolean>(false);
   const [manageError, setManageError] = useState<string | null>(null);
   const [manageSuccess, setManageSuccess] = useState<string | null>(null);
@@ -789,7 +802,26 @@ export default function ExchangeDeskPage() {
     setManageCustomRates(rateDraft);
     setManageFiatLiquidity(liqDraft);
     setManageLiquidityNote(deskToManage.liquidityNote || '');
+    setManageCity(deskToManage.city || '');
+    setManageAddress(deskToManage.locationAddress || '');
+    setManageMinTxUsdt(deskToManage.otcLimits?.minTransactionUsdt ? String(deskToManage.otcLimits.minTransactionUsdt) : '');
+    setManageMaxTxUsdt(deskToManage.otcLimits?.maxTransactionUsdt ? String(deskToManage.otcLimits.maxTransactionUsdt) : '');
+    setManageIncomingCapUsdt(deskToManage.otcLimits?.incomingUsdtCapacity ? String(deskToManage.otcLimits.incomingUsdtCapacity) : '');
+    setManageDailyLimitUsdt(deskToManage.otcLimits?.dailyUsdtLimit ? String(deskToManage.otcLimits.dailyUsdtLimit) : '');
     setManageDeskModalOpen(true);
+  };
+
+  // Independent OTC Counter Open/Closed toggle (NEVER alters P2P Online/Offline status)
+  const handleToggleOtcCounterOpen = async (nextOpen: boolean) => {
+    try {
+      const res = await api.patch('/otc/my-desk', { isOnline: nextOpen });
+      if (res.data?.success && res.data?.data) {
+        setMyDesk(res.data.data);
+        fetchDesks();
+      }
+    } catch {
+      // ignore transient errors
+    }
   };
 
   const handleSaveMyDeskRates = async (e: React.FormEvent) => {
@@ -824,6 +856,8 @@ export default function ExchangeDeskPage() {
 
       const res = await api.patch('/otc/my-desk', {
         isOnline: manageOnline,
+        city: manageCity.trim() || undefined,
+        locationAddress: manageAddress.trim() || undefined,
         buyRateMarginPct: parseFloat(manageBuyMargin) || 0,
         sellRateMarginPct: parseFloat(manageSellMargin) || 0,
         supportedCurrencies: parsedCurrencies.length > 0 ? parsedCurrencies : ['USDT', 'USD'],
@@ -831,6 +865,12 @@ export default function ExchangeDeskPage() {
         customRates: sanitizedRates,
         fiatLiquidity: sanitizedFiatLiquidity,
         liquidityNote: manageLiquidityNote.trim(),
+        otcLimits: {
+          minTransactionUsdt: manageMinTxUsdt.trim() ? parseFloat(manageMinTxUsdt) : null,
+          maxTransactionUsdt: manageMaxTxUsdt.trim() ? parseFloat(manageMaxTxUsdt) : null,
+          incomingUsdtCapacity: manageIncomingCapUsdt.trim() ? parseFloat(manageIncomingCapUsdt) : null,
+          dailyUsdtLimit: manageDailyLimitUsdt.trim() ? parseFloat(manageDailyLimitUsdt) : null,
+        },
       });
 
       if (res.data?.success) {
@@ -1580,23 +1620,14 @@ export default function ExchangeDeskPage() {
           </Link>
 
           {user && (
-            <button
-              type="button"
-              onClick={() => updateAvailability(user.isAvailable === false)}
-              className={`px-4 py-3 rounded-2xl font-bold text-xs border shadow-sm flex items-center gap-2 transition-all cursor-pointer ${
-                user.isAvailable === false
-                  ? 'bg-slate-900 text-slate-300 border-slate-700 hover:border-emerald-500'
-                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
-              }`}
-              title="Single Online / Offline status across P2P, OTC Desks & all services"
+            <Link
+              href="/dashboard?tab=operator"
+              className="px-4 py-3 rounded-2xl font-bold text-xs border border-indigo-500/35 bg-indigo-500/15 text-indigo-700 dark:text-indigo-200 hover:bg-indigo-600 hover:text-white shadow-sm flex items-center gap-2 transition-all"
+              title="Open Dual Operator Hub with independent OTC Dashboard and P2P Dashboard"
             >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  user.isAvailable === false ? 'bg-slate-400' : 'bg-emerald-500 animate-pulse'
-                }`}
-              />
-              <span>{user.isAvailable === false ? 'Status: Offline (Click to Go Online)' : 'Status: Online (Mark Offline)'}</span>
-            </button>
+              <Sliders className="w-4 h-4" />
+              <span>Operator Hub (OTC &amp; P2P Dashboards)</span>
+            </Link>
           )}
         </div>
 
@@ -1853,20 +1884,20 @@ export default function ExchangeDeskPage() {
               </button>
               <button
                 type="button"
-                onClick={() => updateAvailability(!myDesk.isOnline)}
+                onClick={() => handleToggleOtcCounterOpen(!myDesk.isOnline)}
                 className={`px-4 py-2.5 rounded-2xl font-bold text-xs border shadow-md flex items-center gap-2 cursor-pointer transition-all ${
                   myDesk.isOnline
                     ? 'bg-slate-900 hover:bg-slate-800 text-emerald-300 border-emerald-500/40'
                     : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500'
                 }`}
-                title="Switch your OTC Desk & P2P status between Online and Offline"
+                title="Open or Close your physical OTC Counter (independent of P2P Online/Offline status)"
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
                     myDesk.isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-slate-300'
                   }`}
                 />
-                <span>{myDesk.isOnline ? 'Desk: Online (Mark Offline)' : 'Desk: Offline (Go Online)'}</span>
+                <span>{myDesk.isOnline ? 'Counter: OPEN (Close)' : 'Counter: CLOSED (Open)'}</span>
               </button>
               <button
                 type="button"
@@ -1888,6 +1919,22 @@ export default function ExchangeDeskPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Section A — Dedicated OTC Operator Dashboard (City-Based Counter Analytics, Limits, Incoming USDT & CSV Report) */}
+      {user && myDesk && myDesk.status === 'ACTIVE' && (
+        <OperatorDualDashboard
+          mode="OTC_ONLY"
+          onOpenCounterTerminal={() => {
+            setActiveCounterOrder(null);
+            setCounterModalOpen(true);
+          }}
+          onOpenManageOtcDesk={() => openManageDeskModal(myDesk)}
+          onOpenCounterOrder={(ord) => {
+            setActiveCounterOrder(ord);
+            setCounterModalOpen(true);
+          }}
+        />
       )}
 
       {/* Guest Preview Notice */}
@@ -2031,15 +2078,15 @@ export default function ExchangeDeskPage() {
                         {myDesk && desk.id === myDesk.id && (
                           <button
                             type="button"
-                            onClick={() => updateAvailability(!desk.isOnline)}
+                            onClick={() => handleToggleOtcCounterOpen(!desk.isOnline)}
                             className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer border transition-colors ${
                               desk.isOnline
                                 ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-slate-800 hover:text-slate-200'
                                 : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-emerald-600 hover:text-white'
                             }`}
-                            title="Toggle your desk Online / Offline across OTC & P2P"
+                            title="Open or Close your OTC Counter (independent of P2P status)"
                           >
-                            {desk.isOnline ? 'Go Offline' : 'Go Online'}
+                            {desk.isOnline ? 'Close Counter' : 'Open Counter'}
                           </button>
                         )}
                         <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
@@ -2197,6 +2244,12 @@ export default function ExchangeDeskPage() {
                         {desk.liquidityNote && (
                           <div className="text-[10px] text-slate-500 dark:text-slate-400">
                             {desk.liquidityNote}
+                          </div>
+                        )}
+                        {(desk.otcLimits?.minTransactionUsdt || desk.otcLimits?.maxTransactionUsdt) && (
+                          <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 pt-0.5 border-t border-sky-200/60 dark:border-sky-800/50">
+                            OTC Tx Range: {desk.otcLimits?.minTransactionUsdt ? `${Number(desk.otcLimits.minTransactionUsdt).toLocaleString()}` : '10'} –{' '}
+                            {desk.otcLimits?.maxTransactionUsdt ? `${Number(desk.otcLimits.maxTransactionUsdt).toLocaleString()}` : 'Unlimited'} USDT
                           </div>
                         )}
                       </div>
@@ -3829,6 +3882,100 @@ export default function ExchangeDeskPage() {
                       onChange={(e) => setManageLiquidityNote(e.target.value)}
                       className="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
                     />
+                  </div>
+                </div>
+
+                {/* Independent OTC Counter City, Location & Per-Tx / Daily Limits (NEVER mixed with P2P limits) */}
+                <div className="p-4 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 space-y-3">
+                  <div>
+                    <div className="text-xs font-black text-emerald-900 dark:text-emerald-200">
+                      OTC Operating City, Location &amp; Independent Transaction Limits
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Customize your OTC Counter city, address, per-transaction min/max USDT, incoming USDT capacity, and daily volume cap. Updating these never modifies your P2P limits.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                        Operating City
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Jaipur, Colombo, Dubai"
+                        value={manageCity}
+                        onChange={(e) => setManageCity(e.target.value)}
+                        className="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                        Physical Counter / Service Address
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Office / Counter address"
+                        value={manageAddress}
+                        onChange={(e) => setManageAddress(e.target.value)}
+                        className="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                        OTC Min Per Transaction (USDT)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        placeholder="e.g. 50"
+                        value={manageMinTxUsdt}
+                        onChange={(e) => setManageMinTxUsdt(e.target.value)}
+                        className="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                        OTC Max Per Transaction (USDT)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        placeholder="e.g. 25000 (blank = unlimited)"
+                        value={manageMaxTxUsdt}
+                        onChange={(e) => setManageMaxTxUsdt(e.target.value)}
+                        className="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                        Incoming USDT Capacity (USDT)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        placeholder="e.g. 50000"
+                        value={manageIncomingCapUsdt}
+                        onChange={(e) => setManageIncomingCapUsdt(e.target.value)}
+                        className="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                        Daily OTC Volume Limit (USDT)
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        placeholder="e.g. 100000"
+                        value={manageDailyLimitUsdt}
+                        onChange={(e) => setManageDailyLimitUsdt(e.target.value)}
+                        className="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs text-slate-900 dark:text-white"
+                      />
+                    </div>
                   </div>
                 </div>
 

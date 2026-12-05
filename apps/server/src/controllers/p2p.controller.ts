@@ -144,6 +144,22 @@ export class P2PController {
   }
 
   /**
+   * Dedicated P2P Operator Dashboard (strictly isolated from OTC Counter)
+   */
+  async getOperatorDashboard(req: Request, res: Response, next: NextFunction) {
+    try {
+      const userId = (req as any).user?.id || (req as any).user?.userId;
+      if (!userId) {
+        return res.status(401).json({ success: false, message: 'Authentication required.' });
+      }
+      const data = await p2pService.getP2POperatorDashboard(userId);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
    * Update a P2P Offer (Rate, Payment Methods, Limits, Status)
    */
   async updateOffer(req: Request, res: Response, next: NextFunction) {

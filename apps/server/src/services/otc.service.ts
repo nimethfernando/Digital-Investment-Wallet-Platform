@@ -151,6 +151,33 @@ export interface ApplyOtcDeskParams {
 
 export type FiatLiquidityMap = Record<string, number>;
 
+export interface OtcCounterLimits {
+  minTransactionUsdt?: number | null;
+  maxTransactionUsdt?: number | null;
+  dailyUsdtLimit?: number | null;
+  incomingUsdtCapacity?: number | null;
+}
+
+export interface OtcPlatformRiskLimits {
+  enabled: boolean;
+  minPerTxUsdt: number;
+  maxPerTxUsdt: number;
+  maxDailyVolumePerDeskUsdt: number;
+  allowWalkInOnChainBep20: boolean;
+  requireDeskOnlineForCounterOrders: boolean;
+}
+
+export const OTC_PLATFORM_RISK_LIMITS_KEY = 'otc_platform_risk_limits';
+
+export const DEFAULT_OTC_PLATFORM_RISK_LIMITS: OtcPlatformRiskLimits = {
+  enabled: true,
+  minPerTxUsdt: 10,
+  maxPerTxUsdt: 250000,
+  maxDailyVolumePerDeskUsdt: 1000000,
+  allowWalkInOnChainBep20: true,
+  requireDeskOnlineForCounterOrders: false,
+};
+
 export type OtcCounterDirection = 'DESK_BUYS_USDT' | 'DESK_SELLS_USDT';
 export type OtcCounterSettlementMode =
   | 'AVORA_ESCROW'
@@ -168,6 +195,7 @@ interface DeskMetaPayload {
   customRates?: CustomCurrencyRatesMap;
   fiatLiquidity?: FiatLiquidityMap;
   liquidityNote?: string;
+  otcLimits?: OtcCounterLimits;
 }
 
 const DEFAULT_DESK_LOCATION_FALLBACKS: Record<
@@ -453,6 +481,7 @@ export class OtcService {
     const customRates = this.sanitizeCustomRates(parsed.customRates);
     const fiatLiquidity = this.sanitizeFiatLiquidity(parsed.fiatLiquidity);
     const liquidityNote = (parsed.liquidityNote || '').trim() || null;
+    const otcLimits = this.sanitizeOtcLimits(parsed.otcLimits);
 
     return {
       landmark,
@@ -464,8 +493,28 @@ export class OtcService {
       customRates,
       fiatLiquidity,
       liquidityNote,
+      otcLimits,
       rawMeta: parsed,
     };
+  }
+
+  private sanitizeOtcLimits(raw: any): OtcCounterLimits {
+    const clean: OtcCounterLimits = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+    const parseOptPos = (v: any): number | null => {
+      if (v === null || v === undefined || v === '') return null;
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Number(n.toFixed(2)) : null;
+    };
+    const minTx = parseOptPos(raw.minTransactionUsdt);
+    const maxTx = parseOptPos(raw.maxTransactionUsdt);
+    const daily = parseOptPos(raw.dailyUsdtLimit);
+    const incomingCap = parseOptPos(raw.incomingUsdtCapacity);
+    if (minTx !== null) clean.minTransactionUsdt = minTx;
+    if (maxTx !== null) clean.maxTransactionUsdt = maxTx;
+    if (daily !== null) clean.dailyUsdtLimit = daily;
+    if (incomingCap !== null) clean.incomingUsdtCapacity = incomingCap;
+    return clean;
   }
 
   private sanitizeFiatLiquidity(raw: any): FiatLiquidityMap {
@@ -520,6 +569,10 @@ export class OtcService {
       input.fiatLiquidity !== undefined
         ? this.sanitizeFiatLiquidity(input.fiatLiquidity)
         : this.sanitizeFiatLiquidity(existing.fiatLiquidity);
+    const nextOtcLimits =
+      input.otcLimits !== undefined
+        ? this.sanitizeOtcLimits(input.otcLimits)
+        : this.sanitizeOtcLimits(existing.otcLimits);
     const merged: DeskMetaPayload = {
       ...existing,
       ...(input.landmark !== undefined ? { landmark: input.landmark.trim() || undefined } : {}),
@@ -533,6 +586,7 @@ export class OtcService {
       ...(input.liquidityNote !== undefined ? { liquidityNote: input.liquidityNote.trim() || undefined } : {}),
       customRates: nextCustomRates,
       fiatLiquidity: nextFiatLiquidity,
+      otcLimits: nextOtcLimits,
     };
     return JSON.stringify(merged);
   }
@@ -603,12 +657,15 @@ export class OtcService {
       customRates: meta.customRates,
       fiatLiquidity: meta.fiatLiquidity,
       liquidityNote: meta.liquidityNote,
+      otcLimits: meta.otcLimits,
       supportedCurrencies: this.parseStringList(d.supportedCurrencies, ['USD', 'USDT']),
       settlementMethods: this.parseStringList(d.settlementMethods, ['Bank Transfer']),
       securityDeposit: new Decimal(d.securityDeposit.toString()).toFixed(2),
       depositStatus: d.depositStatus,
       status: d.status,
-      isOnline: d.status === 'ACTIVE' && Boolean(d.isOnline) && d.user?.isAvailable !== false,
+      // Independent OTC Counter Open/Closed status — NEVER coupled to P2P user.isAvailable
+      isOnline: d.status === 'ACTIVE' && Boolean(d.isOnline),
+      counterStatus: d.status === 'ACTIVE' && Boolean(d.isOnline) ? 'OPEN' : 'CLOSED',
       operatorIsAvailable: d.user?.isAvailable !== false,
       operatorAvailabilityUpdatedAt: d.user?.availabilityUpdatedAt || null,
       isHouseDesk: isHouse,
@@ -2450,6 +2507,9 @@ export class OtcService {
     userId: string,
     data: {
       isOnline?: boolean;
+      city?: string;
+      country?: string;
+      countryCode?: string;
       buyRateMarginPct?: number;
       sellRateMarginPct?: number;
       locationAddress?: string;
@@ -2462,6 +2522,7 @@ export class OtcService {
       customRates?: CustomCurrencyRatesMap;
       fiatLiquidity?: FiatLiquidityMap;
       liquidityNote?: string;
+      otcLimits?: OtcCounterLimits;
     }
   ) {
     const desk = await prisma.otcDesk.findUnique({ where: { userId } });
@@ -2479,16 +2540,18 @@ export class OtcService {
     }
 
     const updateData: any = {};
+    // Strictly independent OTC Counter Open/Closed status — NEVER alters P2P user.isAvailable
     if (data.isOnline !== undefined) {
-      updateData.isOnline = desk.status === 'ACTIVE' ? data.isOnline : false;
-      if (desk.status === 'ACTIVE') {
-        await prisma.user
-          .update({
-            where: { id: userId },
-            data: { isAvailable: Boolean(data.isOnline), availabilityUpdatedAt: new Date() },
-          })
-          .catch(() => {});
-      }
+      updateData.isOnline = desk.status === 'ACTIVE' ? Boolean(data.isOnline) : false;
+    }
+    if (data.city !== undefined && String(data.city).trim().length >= 2) {
+      updateData.city = String(data.city).trim().slice(0, 60);
+    }
+    if (data.country !== undefined && String(data.country).trim().length >= 2) {
+      updateData.country = String(data.country).trim().slice(0, 60);
+    }
+    if (data.countryCode !== undefined && String(data.countryCode).trim().length >= 2) {
+      updateData.countryCode = String(data.countryCode).trim().toUpperCase().slice(0, 10);
     }
     if (data.buyRateMarginPct !== undefined && Number.isFinite(Number(data.buyRateMarginPct))) {
       updateData.buyRateMarginPct = new Decimal(data.buyRateMarginPct).toFixed(4);
@@ -2503,6 +2566,16 @@ export class OtcService {
       }
       updateData.locationAddress = cleanAddr.slice(0, 255);
     }
+    if (data.otcLimits) {
+      const sanitized = this.sanitizeOtcLimits(data.otcLimits);
+      if (
+        sanitized.minTransactionUsdt &&
+        sanitized.maxTransactionUsdt &&
+        sanitized.maxTransactionUsdt < sanitized.minTransactionUsdt
+      ) {
+        throw new Error('OTC maximum transaction limit cannot be lower than the minimum transaction limit.');
+      }
+    }
     if (
       data.landmark !== undefined ||
       data.googleMapsUrl !== undefined ||
@@ -2510,7 +2583,8 @@ export class OtcService {
       data.longitude !== undefined ||
       data.customRates !== undefined ||
       data.fiatLiquidity !== undefined ||
-      data.liquidityNote !== undefined
+      data.liquidityNote !== undefined ||
+      data.otcLimits !== undefined
     ) {
       if (data.googleMapsUrl && !/^https?:\/\//i.test(data.googleMapsUrl.trim())) {
         throw new Error('Google Maps link must be a valid https:// URL.');
@@ -2524,6 +2598,7 @@ export class OtcService {
           customRates: data.customRates,
           fiatLiquidity: data.fiatLiquidity,
           liquidityNote: data.liquidityNote,
+          otcLimits: data.otcLimits,
         },
         desk
       );
@@ -4249,8 +4324,66 @@ export class OtcService {
       }
     }
 
-    // Resolve rate (operator custom override > desk custom currency rate > live benchmark +/- desk margin)
+    // Resolve rate & independent OTC Counter Limits (NEVER coupled to P2P limits or P2P inventory)
     const meta = this.parseDeskLocationMeta(desk);
+    const [platformOtcRisk, dailyVolDec] = await Promise.all([
+      this.getOtcPlatformRiskLimits(),
+      this.getOtcDailyVolumeUsdt(desk.id),
+    ]);
+
+    if (platformOtcRisk.enabled) {
+      if (platformOtcRisk.requireDeskOnlineForCounterOrders && !desk.isOnline) {
+        throw new Error('Your OTC Counter is currently CLOSED. Open your OTC Counter before issuing new Counter Orders.');
+      }
+      if (settlementMode === 'ONCHAIN_BEP20_IN' && !platformOtcRisk.allowWalkInOnChainBep20) {
+        throw new Error('On-chain walk-in BEP-20 counter deposits are temporarily disabled by platform compliance.');
+      }
+      if (cryptoAmtDec.lessThan(platformOtcRisk.minPerTxUsdt)) {
+        throw new Error(
+          `OTC Counter amount (${cryptoAmtDec.toFixed(2)} USDT) is below the platform OTC minimum (${platformOtcRisk.minPerTxUsdt} USDT).`
+        );
+      }
+      if (cryptoAmtDec.greaterThan(platformOtcRisk.maxPerTxUsdt)) {
+        throw new Error(
+          `OTC Counter amount (${cryptoAmtDec.toFixed(2)} USDT) exceeds the platform OTC single-transaction limit (${platformOtcRisk.maxPerTxUsdt.toLocaleString()} USDT).`
+        );
+      }
+      if (dailyVolDec.plus(cryptoAmtDec).greaterThan(platformOtcRisk.maxDailyVolumePerDeskUsdt)) {
+        const rem = Decimal.max(0, new Decimal(platformOtcRisk.maxDailyVolumePerDeskUsdt).minus(dailyVolDec));
+        throw new Error(
+          `Platform daily OTC volume cap (${platformOtcRisk.maxDailyVolumePerDeskUsdt.toLocaleString()} USDT) reached. Remaining today: ${rem.toFixed(2)} USDT.`
+        );
+      }
+    }
+
+    // Operator's own independent OTC Counter Limits (completely separate from P2P limits!)
+    const deskLimits = meta.otcLimits || {};
+    if (deskLimits.minTransactionUsdt && cryptoAmtDec.lessThan(deskLimits.minTransactionUsdt)) {
+      throw new Error(
+        `Amount (${cryptoAmtDec.toFixed(2)} USDT) is below your OTC Counter minimum limit (${deskLimits.minTransactionUsdt.toLocaleString()} USDT). Update your OTC Counter limits in Desk Settings if needed.`
+      );
+    }
+    if (deskLimits.maxTransactionUsdt && cryptoAmtDec.greaterThan(deskLimits.maxTransactionUsdt)) {
+      throw new Error(
+        `Amount (${cryptoAmtDec.toFixed(2)} USDT) exceeds your OTC Counter maximum per-transaction limit (${deskLimits.maxTransactionUsdt.toLocaleString()} USDT). Update your OTC Counter limits in Desk Settings if needed.`
+      );
+    }
+    if (
+      direction === 'DESK_BUYS_USDT' &&
+      deskLimits.incomingUsdtCapacity &&
+      cryptoAmtDec.greaterThan(deskLimits.incomingUsdtCapacity)
+    ) {
+      throw new Error(
+        `Incoming USDT (${cryptoAmtDec.toFixed(2)} USDT) exceeds your OTC Counter's configured Incoming USDT Capacity (${deskLimits.incomingUsdtCapacity.toLocaleString()} USDT). Update your OTC capacity in Desk Settings.`
+      );
+    }
+    if (deskLimits.dailyUsdtLimit && dailyVolDec.plus(cryptoAmtDec).greaterThan(deskLimits.dailyUsdtLimit)) {
+      const rem = Decimal.max(0, new Decimal(deskLimits.dailyUsdtLimit).minus(dailyVolDec));
+      throw new Error(
+        `Order exceeds your OTC Counter daily USDT limit (${deskLimits.dailyUsdtLimit.toLocaleString()} USDT). Used today: ${dailyVolDec.toFixed(2)} USDT, Remaining: ${rem.toFixed(2)} USDT.`
+      );
+    }
+
     let effectiveRate: Decimal;
     const overrideNum = Number(params.customRate);
     if (params.customRate !== undefined && params.customRate !== '' && Number.isFinite(overrideNum) && overrideNum > 0) {
@@ -4984,6 +5117,394 @@ export class OtcService {
           : Promise.resolve(),
       ]);
     }
+  }
+
+  // ============================================================================
+  // INDEPENDENT OTC PLATFORM RISK LIMITS & OTC OPERATOR DASHBOARD (SECTION 4A & 5.7)
+  // ============================================================================
+
+  async getOtcPlatformRiskLimits(): Promise<OtcPlatformRiskLimits> {
+    try {
+      const setting = await prisma.cmsSetting.findUnique({
+        where: { key: OTC_PLATFORM_RISK_LIMITS_KEY },
+      });
+      if (setting?.value) {
+        const parsed = JSON.parse(setting.value);
+        return {
+          enabled: parsed.enabled !== undefined ? Boolean(parsed.enabled) : DEFAULT_OTC_PLATFORM_RISK_LIMITS.enabled,
+          minPerTxUsdt: Number(parsed.minPerTxUsdt) > 0 ? Number(parsed.minPerTxUsdt) : DEFAULT_OTC_PLATFORM_RISK_LIMITS.minPerTxUsdt,
+          maxPerTxUsdt: Number(parsed.maxPerTxUsdt) > 0 ? Number(parsed.maxPerTxUsdt) : DEFAULT_OTC_PLATFORM_RISK_LIMITS.maxPerTxUsdt,
+          maxDailyVolumePerDeskUsdt:
+            Number(parsed.maxDailyVolumePerDeskUsdt) > 0
+              ? Number(parsed.maxDailyVolumePerDeskUsdt)
+              : DEFAULT_OTC_PLATFORM_RISK_LIMITS.maxDailyVolumePerDeskUsdt,
+          allowWalkInOnChainBep20:
+            parsed.allowWalkInOnChainBep20 !== undefined
+              ? Boolean(parsed.allowWalkInOnChainBep20)
+              : DEFAULT_OTC_PLATFORM_RISK_LIMITS.allowWalkInOnChainBep20,
+          requireDeskOnlineForCounterOrders:
+            parsed.requireDeskOnlineForCounterOrders !== undefined
+              ? Boolean(parsed.requireDeskOnlineForCounterOrders)
+              : DEFAULT_OTC_PLATFORM_RISK_LIMITS.requireDeskOnlineForCounterOrders,
+        };
+      }
+    } catch {
+      // fallback to defaults
+    }
+    return { ...DEFAULT_OTC_PLATFORM_RISK_LIMITS };
+  }
+
+  async saveOtcPlatformRiskLimits(
+    adminUserId: string,
+    input: Partial<OtcPlatformRiskLimits>
+  ): Promise<OtcPlatformRiskLimits> {
+    const current = await this.getOtcPlatformRiskLimits();
+    const minPerTxUsdt = Number(input.minPerTxUsdt ?? current.minPerTxUsdt);
+    const maxPerTxUsdt = Number(input.maxPerTxUsdt ?? current.maxPerTxUsdt);
+    const maxDailyVolumePerDeskUsdt = Number(input.maxDailyVolumePerDeskUsdt ?? current.maxDailyVolumePerDeskUsdt);
+
+    if (!Number.isFinite(minPerTxUsdt) || minPerTxUsdt <= 0) {
+      throw new Error('OTC platform minimum per-transaction USDT must be greater than 0.');
+    }
+    if (!Number.isFinite(maxPerTxUsdt) || maxPerTxUsdt < minPerTxUsdt) {
+      throw new Error('OTC platform maximum per-transaction USDT must be >= minimum.');
+    }
+    if (!Number.isFinite(maxDailyVolumePerDeskUsdt) || maxDailyVolumePerDeskUsdt < maxPerTxUsdt) {
+      throw new Error('OTC platform max daily desk volume must be >= max per-transaction limit.');
+    }
+
+    const next: OtcPlatformRiskLimits = {
+      enabled: input.enabled !== undefined ? Boolean(input.enabled) : current.enabled,
+      minPerTxUsdt: Number(minPerTxUsdt.toFixed(2)),
+      maxPerTxUsdt: Number(maxPerTxUsdt.toFixed(2)),
+      maxDailyVolumePerDeskUsdt: Number(maxDailyVolumePerDeskUsdt.toFixed(2)),
+      allowWalkInOnChainBep20:
+        input.allowWalkInOnChainBep20 !== undefined
+          ? Boolean(input.allowWalkInOnChainBep20)
+          : current.allowWalkInOnChainBep20,
+      requireDeskOnlineForCounterOrders:
+        input.requireDeskOnlineForCounterOrders !== undefined
+          ? Boolean(input.requireDeskOnlineForCounterOrders)
+          : current.requireDeskOnlineForCounterOrders,
+    };
+
+    await prisma.cmsSetting.upsert({
+      where: { key: OTC_PLATFORM_RISK_LIMITS_KEY },
+      update: {
+        value: JSON.stringify(next),
+        group: 'OTC_RISK',
+        description: 'Platform-wide OTC Counter Risk Limits (strictly isolated from P2P limits)',
+      },
+      create: {
+        key: OTC_PLATFORM_RISK_LIMITS_KEY,
+        value: JSON.stringify(next),
+        group: 'OTC_RISK',
+        description: 'Platform-wide OTC Counter Risk Limits (strictly isolated from P2P limits)',
+      },
+    });
+
+    await prisma.adminAuditLog
+      .create({
+        data: {
+          userId: adminUserId,
+          action: 'UPDATE_OTC_PLATFORM_RISK_LIMITS',
+          entity: 'CmsSetting',
+          entityId: OTC_PLATFORM_RISK_LIMITS_KEY,
+          details: `Updated independent OTC platform risk limits: ${JSON.stringify(next)}`,
+        },
+      })
+      .catch(() => {});
+
+    return next;
+  }
+
+  async getOtcDailyVolumeUsdt(deskId: string): Promise<Decimal> {
+    await this.ensureOtcSchema();
+    const startOfTodayUtc = new Date();
+    startOfTodayUtc.setUTCHours(0, 0, 0, 0);
+
+    const [counterRows, trades] = await Promise.all([
+      prisma.$queryRaw<Array<{ cryptoAmount: any; linkedTradeId: string | null }>>`
+        SELECT cryptoAmount, linkedTradeId
+        FROM diw_otc_counter_orders
+        WHERE deskId = ${deskId}
+          AND status NOT IN ('CANCELLED', 'EXPIRED')
+          AND createdAt >= ${startOfTodayUtc}
+      `,
+      prisma.otcTrade.findMany({
+        where: {
+          deskId,
+          status: { not: 'CANCELLED' },
+          createdAt: { gte: startOfTodayUtc },
+        },
+        select: { id: true, cryptoAmount: true },
+      }),
+    ]);
+
+    const linkedTradeIds = new Set(counterRows.map((r) => r.linkedTradeId).filter(Boolean));
+    let total = new Decimal(0);
+    for (const r of counterRows) {
+      total = total.plus(new Decimal(r.cryptoAmount?.toString() || '0'));
+    }
+    for (const t of trades) {
+      if (!linkedTradeIds.has(t.id)) {
+        total = total.plus(new Decimal(t.cryptoAmount?.toString() || '0'));
+      }
+    }
+    return total;
+  }
+
+  /**
+   * Section 4A — Dedicated OTC Operator Dashboard (strictly isolated from P2P)
+   */
+  async getOtcOperatorDashboard(userId: string, requestOrigin?: string) {
+    await this.ensureOtcSchema();
+
+    const [desk, liveRates, platformRiskLimits, wallet] = await Promise.all([
+      this.getMyDesk(userId),
+      rateService.getLiveRates().catch(() => ({ rates: {} as Record<string, number> })),
+      this.getOtcPlatformRiskLimits(),
+      ledgerService.ensureWallet(userId),
+    ]);
+
+    const usdtBalRow = await prisma.walletBalance.findUnique({
+      where: { walletId_currency: { walletId: wallet.id, currency: 'USDT' } },
+    });
+    const walletSnapshot = {
+      availableUsdt: new Decimal(usdtBalRow?.availableBalance?.toString() || '0').toFixed(2),
+      pendingOtcEscrowUsdt: new Decimal(usdtBalRow?.pendingSettlement?.toString() || '0').toFixed(2),
+    };
+
+    if (!desk) {
+      return {
+        hasDesk: false,
+        counterStatus: 'NOT_REGISTERED',
+        desk: null,
+        pricing: null,
+        fiatLiquidity: {},
+        liquidityNote: null,
+        otcLimits: {},
+        dailyStats: {
+          dailyVolumeUsdt: '0.00',
+          dailyVolumeFiat: '0.00',
+          dailyOrderCount: 0,
+          remainingDailyUsdtLimit: null,
+        },
+        incomingUsdtTransactions: [],
+        counterOrders: [],
+        otcHistory: [],
+        platformRiskLimits,
+        walletSnapshot,
+      };
+    }
+
+    const startOfTodayUtc = new Date();
+    startOfTodayUtc.setUTCHours(0, 0, 0, 0);
+
+    const [counterRows, deskTrades, otcLedgerTxs] = await Promise.all([
+      prisma.$queryRaw<any[]>`
+        SELECT * FROM diw_otc_counter_orders
+        WHERE deskId = ${desk.id}
+        ORDER BY createdAt DESC
+        LIMIT 60
+      `,
+      prisma.otcTrade.findMany({
+        where: { deskId: desk.id },
+        include: {
+          customer: { select: { id: true, firstName: true, lastName: true, displayName: true, email: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+      }),
+      prisma.transaction.findMany({
+        where: {
+          userId,
+          type: { in: [TransactionType.OTC_TRADE, TransactionType.OTC_DEPOSIT_LOCK, TransactionType.OTC_DEPOSIT_REFUND] },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 60,
+      }),
+    ]);
+
+    const hydratedOrders = (
+      await Promise.all(counterRows.map((r) => this.hydrateCounterOrder(r, requestOrigin)))
+    ).filter(Boolean) as any[];
+
+    const linkedTradeIds = new Set(hydratedOrders.map((o) => o.linkedTradeId).filter(Boolean));
+
+    // Compute exact 24h UTC daily volume
+    let dailyUsdt = new Decimal(0);
+    let dailyFiat = new Decimal(0);
+    let dailyCount = 0;
+
+    for (const o of hydratedOrders) {
+      if (o.status !== 'CANCELLED' && o.status !== 'EXPIRED' && new Date(o.createdAt) >= startOfTodayUtc) {
+        dailyUsdt = dailyUsdt.plus(new Decimal(o.cryptoAmount || '0'));
+        dailyFiat = dailyFiat.plus(new Decimal(o.fiatAmount || '0'));
+        dailyCount++;
+      }
+    }
+    for (const t of deskTrades) {
+      if (!linkedTradeIds.has(t.id) && t.status !== 'CANCELLED' && new Date(t.createdAt) >= startOfTodayUtc) {
+        dailyUsdt = dailyUsdt.plus(new Decimal(t.cryptoAmount.toString()));
+        dailyFiat = dailyFiat.plus(new Decimal(t.fiatAmount.toString()));
+        dailyCount++;
+      }
+    }
+
+    // Build effective OTC Buying & Selling Price snapshot per supported fiat currency
+    const ratesMap = liveRates?.rates || {};
+    const fiatCurrencies = (desk.supportedCurrencies || ['INR', 'USD']).filter((c: string) => c !== 'USDT');
+    const primaryFiat = fiatCurrencies.includes('INR') ? 'INR' : fiatCurrencies[0] || 'USD';
+    const pricingByCurrency: Record<
+      string,
+      {
+        fiatCurrency: string;
+        otcBuyingPrice: string; // Price Desk PAYS when buying USDT from customer (SELL_USDT)
+        otcSellingPrice: string; // Price Desk CHARGES when selling USDT to customer (BUY_USDT)
+        benchmarkRate: string;
+        isCustom: boolean;
+      }
+    > = {};
+
+    for (const cur of fiatCurrencies) {
+      const mkt = Number(ratesMap[cur] || (cur === 'INR' ? 93.5 : 1));
+      const cr = desk.customRates?.[cur];
+      const sellRate = cr?.buyRate ? Number(cr.buyRate) : mkt * (1 + Number(desk.buyRateMarginPct || 0) / 100);
+      const buyRate = cr?.sellRate ? Number(cr.sellRate) : mkt * (1 - Number(desk.sellRateMarginPct || 0) / 100);
+      pricingByCurrency[cur] = {
+        fiatCurrency: cur,
+        otcBuyingPrice: buyRate.toFixed(4),
+        otcSellingPrice: sellRate.toFixed(4),
+        benchmarkRate: mkt.toFixed(4),
+        isCustom: Boolean(cr?.buyRate || cr?.sellRate),
+      };
+    }
+
+    // Incoming USDT Transactions (Counter Buys USDT + Escrow SELL_USDT)
+    const incomingUsdtTransactions = [
+      ...hydratedOrders
+        .filter((o) => o.direction === 'DESK_BUYS_USDT')
+        .map((o) => ({
+          id: o.id,
+          transactionId: o.orderCode,
+          source: o.settlementMode === 'ONCHAIN_BEP20_IN' ? 'ONCHAIN_BEP20' : 'AVORA_ESCROW',
+          customerName: o.customerName,
+          usdtAmount: o.cryptoAmount,
+          fiatAmount: o.fiatAmount,
+          fiatCurrency: o.fiatCurrency,
+          fiatPaymentMethod: o.fiatPaymentMethod,
+          fiatPaid: Boolean(o.fiatPaidAt),
+          txHash: o.blockchainTxHash,
+          explorerUrl: o.blockchainExplorerUrl,
+          confirmations: o.blockchainConfirmations,
+          blockchainStatus: o.blockchainStatus,
+          status: o.status,
+          createdAt: o.createdAt,
+        })),
+      ...deskTrades
+        .filter((t) => t.tradeType === 'SELL_USDT' && !linkedTradeIds.has(t.id))
+        .map((t) => ({
+          id: t.id,
+          transactionId: t.tradeCode,
+          source: 'AVORA_ESCROW',
+          customerName:
+            `${t.customer?.firstName || ''} ${t.customer?.lastName || ''}`.trim() ||
+            t.customer?.email ||
+            'Avora Client',
+          usdtAmount: new Decimal(t.cryptoAmount.toString()).toFixed(2),
+          fiatAmount: new Decimal(t.fiatAmount.toString()).toFixed(2),
+          fiatCurrency: t.fiatCurrency,
+          fiatPaymentMethod: 'OTC Escrow',
+          fiatPaid: t.status === 'PAID' || t.status === 'COMPLETED',
+          txHash: null,
+          explorerUrl: null,
+          confirmations: 0,
+          blockchainStatus: null,
+          status: t.status,
+          createdAt: t.createdAt,
+        })),
+    ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    // Strictly isolated OTC History & Reports (unique OTC IDs only — zero P2P records)
+    const otcHistory = [
+      ...hydratedOrders.map((o) => ({
+        id: o.id,
+        transactionId: o.orderCode,
+        channel: 'OTC_COUNTER',
+        direction: o.direction,
+        settlementMode: o.settlementMode,
+        customerName: o.customerName,
+        cryptoAmount: o.cryptoAmount,
+        fiatAmount: o.fiatAmount,
+        fiatCurrency: o.fiatCurrency,
+        rate: o.quotedRate,
+        paymentMethod: o.fiatPaymentMethod,
+        txHash: o.blockchainTxHash,
+        status: o.status,
+        createdAt: o.createdAt,
+      })),
+      ...deskTrades
+        .filter((t) => !linkedTradeIds.has(t.id))
+        .map((t) => ({
+          id: t.id,
+          transactionId: t.tradeCode,
+          channel: 'OTC_ESCROW',
+          direction: t.tradeType === 'SELL_USDT' ? 'DESK_BUYS_USDT' : 'DESK_SELLS_USDT',
+          settlementMode: 'AVORA_ESCROW',
+          customerName:
+            `${t.customer?.firstName || ''} ${t.customer?.lastName || ''}`.trim() ||
+            t.customer?.email ||
+            'Avora Client',
+          cryptoAmount: new Decimal(t.cryptoAmount.toString()).toFixed(2),
+          fiatAmount: new Decimal(t.fiatAmount.toString()).toFixed(2),
+          fiatCurrency: t.fiatCurrency,
+          rate: new Decimal(t.quotedRate.toString()).toFixed(4),
+          paymentMethod: 'OTC Escrow',
+          txHash: null,
+          status: t.status,
+          createdAt: t.createdAt,
+        })),
+    ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const otcLimits = desk.otcLimits || {};
+    const remainingDaily = otcLimits.dailyUsdtLimit
+      ? Decimal.max(0, new Decimal(otcLimits.dailyUsdtLimit).minus(dailyUsdt)).toFixed(2)
+      : null;
+
+    return {
+      hasDesk: true,
+      counterStatus: desk.status === 'ACTIVE' && desk.isOnline ? 'OPEN' : 'CLOSED',
+      desk,
+      primaryFiat,
+      pricing: pricingByCurrency[primaryFiat] || null,
+      pricingByCurrency,
+      fiatLiquidity: desk.fiatLiquidity || {},
+      liquidityNote: desk.liquidityNote || null,
+      otcLimits,
+      dailyStats: {
+        dailyVolumeUsdt: dailyUsdt.toFixed(2),
+        dailyVolumeFiat: dailyFiat.toFixed(2),
+        dailyOrderCount: dailyCount,
+        remainingDailyUsdtLimit: remainingDaily,
+      },
+      incomingUsdtTransactions,
+      counterOrders: hydratedOrders,
+      otcHistory,
+      otcLedgerTransactions: otcLedgerTxs.map((tx) => ({
+        id: tx.id,
+        transactionCode: tx.transactionCode,
+        type: tx.type,
+        amount: new Decimal(tx.amount.toString()).toFixed(2),
+        currency: tx.currency,
+        status: tx.status,
+        reference: tx.settlementReference,
+        notes: tx.notes,
+        createdAt: tx.createdAt,
+      })),
+      platformRiskLimits,
+      walletSnapshot,
+    };
   }
 }
 

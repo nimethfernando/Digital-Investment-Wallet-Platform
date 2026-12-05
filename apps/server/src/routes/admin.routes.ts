@@ -298,6 +298,12 @@ router.get('/otc/trades', (req, res, next) => adminController.getOtcTrades(req, 
 router.post('/otc/trades/:id/resolve', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.resolveOtcTrade(req, res, next));
 router.get('/otc/inquiries', (req, res, next) => adminController.getOtcInquiries(req, res, next));
 
+// Independent Platform-Wide OTC vs P2P Risk Limits (never mixed)
+router.get('/risk-limits/otc', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.getOtcPlatformRiskLimits(req, res, next));
+router.post('/risk-limits/otc', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.updateOtcPlatformRiskLimits(req, res, next));
+router.get('/risk-limits/p2p', requireRole([Role.ADMIN, Role.STAFF]), (req, res, next) => adminController.getP2PPlatformRiskLimits(req, res, next));
+router.post('/risk-limits/p2p', requireRole([Role.ADMIN]), requireAdmin2FA, (req, res, next) => adminController.updateP2PPlatformRiskLimits(req, res, next));
+
 // Institutional Audit Logs & Unified Transaction Lookup
 router.get('/transactions/lookup', (req, res, next) => adminController.lookupTransaction(req, res, next));
 router.get('/audit-logs', requireRole([Role.ADMIN]), (req, res, next) => adminController.getAdminAuditLogs(req, res, next));

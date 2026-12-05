@@ -187,6 +187,11 @@ router.patch('/otc/desks/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN]), a
 router.get('/otc/trades', (req, res, next) => admin_controller_1.adminController.getOtcTrades(req, res, next));
 router.post('/otc/trades/:id/resolve', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.resolveOtcTrade(req, res, next));
 router.get('/otc/inquiries', (req, res, next) => admin_controller_1.adminController.getOtcInquiries(req, res, next));
+// Independent Platform-Wide OTC vs P2P Risk Limits (never mixed)
+router.get('/risk-limits/otc', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.getOtcPlatformRiskLimits(req, res, next));
+router.post('/risk-limits/otc', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.updateOtcPlatformRiskLimits(req, res, next));
+router.get('/risk-limits/p2p', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.getP2PPlatformRiskLimits(req, res, next));
+router.post('/risk-limits/p2p', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.updateP2PPlatformRiskLimits(req, res, next));
 // Institutional Audit Logs & Unified Transaction Lookup
 router.get('/transactions/lookup', (req, res, next) => admin_controller_1.adminController.lookupTransaction(req, res, next));
 router.get('/audit-logs', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => admin_controller_1.adminController.getAdminAuditLogs(req, res, next));

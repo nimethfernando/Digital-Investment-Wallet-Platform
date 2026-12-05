@@ -578,7 +578,7 @@ export const Header: React.FC = () => {
                   <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                        Service Availability
+                        P2P Marketplace Status
                       </span>
                       <button
                         type="button"
@@ -598,7 +598,7 @@ export const Header: React.FC = () => {
                       </button>
                     </div>
                     <p className="text-[10px] text-slate-400 leading-tight">
-                      Syncs across P2P, OTC Desk &amp; all services. Transactions &amp; messages still arrive while Offline.
+                      Controls P2P offer availability only (separate from your OTC Counter Open/Closed status).
                     </p>
                   </div>
 

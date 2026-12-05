@@ -11187,6 +11187,66 @@ export class AdminController {
       res.status(500).json({ success: false, message: err?.message || 'Failed to send test email.' });
     }
   }
+
+  /**
+   * GET /api/v1/ops-console/risk-limits/otc
+   * Independent platform-wide OTC Counter risk limits (strictly separate from P2P)
+   */
+  async getOtcPlatformRiskLimits(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await otcService.getOtcPlatformRiskLimits();
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * POST /api/v1/ops-console/risk-limits/otc
+   */
+  async updateOtcPlatformRiskLimits(req: Request, res: Response, next: NextFunction) {
+    try {
+      const adminUserId = (req as any).user?.id || (req as any).user?.userId;
+      const data = await otcService.saveOtcPlatformRiskLimits(adminUserId, req.body || {});
+      res.json({
+        success: true,
+        message: 'Independent OTC platform risk limits updated (P2P limits untouched).',
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * GET /api/v1/ops-console/risk-limits/p2p
+   * Independent platform-wide P2P Marketplace risk limits (strictly separate from OTC)
+   */
+  async getP2PPlatformRiskLimits(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await p2pService.getP2PPlatformRiskLimits();
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * POST /api/v1/ops-console/risk-limits/p2p
+   */
+  async updateP2PPlatformRiskLimits(req: Request, res: Response, next: NextFunction) {
+    try {
+      const adminUserId = (req as any).user?.id || (req as any).user?.userId;
+      const data = await p2pService.saveP2PPlatformRiskLimits(adminUserId, req.body || {});
+      res.json({
+        success: true,
+        message: 'Independent P2P platform risk limits updated (OTC limits untouched).',
+        data,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
 }
 
 export const adminController = new AdminController();

@@ -15,6 +15,7 @@ import { QrTransferModal } from '../../components/QrTransferModal';
 import { DepositModal } from '../../components/DepositModal';
 import { ChooseSendMethodModal } from '../../components/ChooseSendMethodModal';
 import { BankAccountsModule, UserBankAccount } from '../../components/BankAccountsModule';
+import OperatorDualDashboard from '../../components/OperatorDualDashboard';
 import { InvestmentInfoTip } from '../../components/InvestmentInfoTip';
 import PaginationControls, { usePagination } from '../../components/PaginationControls';
 import ListingDateFilterAndExport from '../../components/ListingDateFilterAndExport';
@@ -388,7 +389,7 @@ function DashboardContent() {
   const [inspectedUser, setInspectedUser] = useState<any | null>(null);
   const viewedUser: any = isInspectMode && inspectedUser ? inspectedUser : user;
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'notifications' | 'packages' | 'card' | 'transactions' | 'withdrawals' | 'p2p' | 'transfers' | 'support' | 'security' | 'swap' | 'bank_details' | 'earnings'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'notifications' | 'packages' | 'card' | 'transactions' | 'withdrawals' | 'p2p' | 'transfers' | 'support' | 'security' | 'swap' | 'bank_details' | 'earnings' | 'operator'>('overview');
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   const hasHydratedDashboardTabRef = useRef(false);
@@ -643,7 +644,7 @@ function DashboardContent() {
     }
 
     const applyTabFromUrl = (
-      next: 'overview' | 'notifications' | 'packages' | 'card' | 'transactions' | 'withdrawals' | 'p2p' | 'transfers' | 'support' | 'security' | 'swap' | 'bank_details' | 'earnings'
+      next: 'overview' | 'notifications' | 'packages' | 'card' | 'transactions' | 'withdrawals' | 'p2p' | 'transfers' | 'support' | 'security' | 'swap' | 'bank_details' | 'earnings' | 'operator'
     ) => {
       if (next !== activeTabRef.current) {
         suppressDashboardTabHistoryRef.current = true;
@@ -691,6 +692,8 @@ function DashboardContent() {
       applyTabFromUrl('swap');
     } else if (tab === 'bank' || tab === 'bank_details' || tab === 'bank-details' || tab === 'accounts' || tab === 'bankdetails' || tab === 'linked-accounts') {
       applyTabFromUrl('bank_details');
+    } else if (tab === 'operator' || tab === 'operator-hub' || tab === 'otc-p2p') {
+      applyTabFromUrl('operator');
     } else if (!tab) {
       applyTabFromUrl('overview');
     }
@@ -1836,14 +1839,14 @@ function DashboardContent() {
                         ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-emerald-500'
                         : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
                     }`}
-                    title="Single global Online / Offline toggle across P2P, OTC Desk & all services. Transactions and messages still arrive while Offline."
+                    title="P2P Marketplace Online / Offline toggle (independent of your physical OTC Counter Open/Closed status)."
                   >
                     <span
                       className={`w-2 h-2 rounded-full ${
                         user?.isAvailable === false ? 'bg-slate-400' : 'bg-emerald-500 animate-pulse'
                       }`}
                     />
-                    <span>{user?.isAvailable === false ? 'Offline (Click to Go Online)' : 'Online (Click to Mark Offline)'}</span>
+                    <span>{user?.isAvailable === false ? 'P2P Offline (Go Online)' : 'P2P Online (Mark Offline)'}</span>
                   </button>
                 )}
               </div>
@@ -2018,6 +2021,7 @@ function DashboardContent() {
                 ...(isFeatureEnabled('INSTANT_SWAP') ? [{ key: 'swap', label: 'Instant Swap & FX', icon: ArrowLeftRight }] : []),
                 ...(isFeatureEnabled('INTERNAL_P2P_TRANSFER') ? [{ key: 'transfers', label: 'Account & QR Transfers', icon: QrCode }] : []),
                 { key: 'bank_details', label: 'Bank Details', icon: Landmark },
+                { key: 'operator', label: 'Operator Hub (OTC & P2P)', icon: Building },
                 ...(virtualCardsEnabled && isFeatureEnabled('VIRTUAL_CARDS') ? [{ key: 'card', label: 'Virtual Cards', icon: CreditCard }] : []),
                 ...(isFeatureEnabled('INVESTMENT_PRODUCTS') || packages.length > 0 || startupInvestments.length > 0
                   ? [{ key: 'packages', label: `Investments (${packages.length + startupInvestments.length + (tokenStatus?.earlyAccess?.registeredInterest ? 1 : 0)})`, icon: Package }]
@@ -2079,6 +2083,13 @@ function DashboardContent() {
 
       {/* MAIN CONTENT AREA */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+
+        {/* DUAL OPERATOR HUB TAB (A. OTC COUNTER DASHBOARD + B. P2P MARKETPLACE DASHBOARD) */}
+        {activeTab === 'operator' && (
+          <div className="py-2 animate-in fade-in duration-300">
+            <OperatorDualDashboard mode="BOTH" />
+          </div>
+        )}
 
         {/* INSTANT SWAP & FX MODE TAB */}
         {activeTab === 'swap' && (

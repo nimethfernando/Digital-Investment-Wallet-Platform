@@ -64,6 +64,7 @@ router.get('/onboarding/applications', requireP2PMatchingRead, (req, res, next) 
  * P2P Offers / Market Ads Management (Authenticated merchants only)
  */
 router.get('/my-offers', requireP2PMatchingRead, (req, res, next) => p2p_controller_1.p2pController.getMyOffers(req, res, next));
+router.get('/operator-dashboard', requireP2PMatchingRead, (req, res, next) => p2p_controller_1.p2pController.getOperatorDashboard(req, res, next));
 router.post('/offers', rate_limiter_1.p2pActionLimiter, featureControl_service_1.featureControlService.requireFeature('P2P_MATCHING'), requireP2PTrading, (req, res, next) => p2p_controller_1.p2pController.createOffer(req, res, next));
 router.post('/offers/:offerId/promote', rate_limiter_1.p2pActionLimiter, requireP2PTrading, (req, res, next) => p2p_controller_1.p2pController.promoteOffer(req, res, next));
 router.patch('/offers/:offerId', rate_limiter_1.p2pActionLimiter, requireP2PTrading, (req, res, next) => p2p_controller_1.p2pController.updateOffer(req, res, next));
