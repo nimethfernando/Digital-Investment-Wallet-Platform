@@ -216,6 +216,10 @@ export default function AdminPortalPage() {
     withdrawal_fx_spread_percent: '0.0',
     withdrawal_min_amount_usd: '10.0',
     withdrawal_trc20_enabled: 'false',
+    deposit_bank_wire_fee_percent: '5.0',
+    deposit_upi_fee_percent: '0.0',
+    deposit_crypto_fee_percent: '0.0',
+    fx_zero_loss_guard_enabled: 'true',
     p2p_fee_percent: '0.0',
     p2p_security_deposit_usd: '50',
     p2p_min_transfer_usd: '10',
@@ -234,11 +238,17 @@ export default function AdminPortalPage() {
   const [adminRatesData, setAdminRatesData] = useState<{
     source: string;
     lastUpdated: string;
+    autoSyncIntervalSeconds?: number;
+    zeroLossGuardEnabled?: boolean;
     rates: Record<string, number>;
     marketRates: Record<string, number>;
     overrides: Record<string, number>;
+    adjustments?: Record<string, number>;
+    zeroLossClamped?: Record<string, { requestedRate: number; marketRate: number; effectiveRate: number; reason: string }>;
   } | null>(null);
   const [fxDraftOverrides, setFxDraftOverrides] = useState<Record<string, string>>({});
+  const [fxDraftAdjustments, setFxDraftAdjustments] = useState<Record<string, string>>({});
+  const [fxZeroLossGuard, setFxZeroLossGuard] = useState<boolean>(true);
   const [fxCurrencySearch, setFxCurrencySearch] = useState('');
   const [newFxCode, setNewFxCode] = useState('');
   const [newFxRate, setNewFxRate] = useState('');
@@ -910,6 +920,12 @@ export default function AdminPortalPage() {
             draft[k] = String(v);
           });
           setFxDraftOverrides(draft);
+          const adjDraft: Record<string, string> = {};
+          Object.entries(rd.adjustments || {}).forEach(([k, v]) => {
+            adjDraft[k] = String(v);
+          });
+          setFxDraftAdjustments(adjDraft);
+          setFxZeroLossGuard(rd.zeroLossGuardEnabled !== false);
         }
       } catch (e) {
         console.error('Failed to load config:', e);
@@ -1795,7 +1811,12 @@ export default function AdminPortalPage() {
     }
   };
 
-  const handleSaveFxRates = async (explicitOverrides?: Record<string, number | null>, replaceAll = true) => {
+  const handleSaveFxRates = async (
+    explicitOverrides?: Record<string, number | null>,
+    replaceAll = true,
+    explicitAdjustments?: Record<string, number | null>,
+    explicitZeroLossGuard?: boolean
+  ) => {
     setSavingFxRates(true);
     try {
       const payloadOverrides: Record<string, number | null> =
@@ -1808,8 +1829,23 @@ export default function AdminPortalPage() {
           return acc;
         }, {} as Record<string, number | null>);
 
+      const payloadAdjustments: Record<string, number | null> =
+        explicitAdjustments ??
+        Object.entries(fxDraftAdjustments).reduce((acc, [code, valStr]) => {
+          const num = parseFloat(valStr);
+          if (valStr.trim() !== '' && Number.isFinite(num) && num !== 0) {
+            acc[code.toUpperCase()] = num;
+          }
+          return acc;
+        }, {} as Record<string, number | null>);
+
+      const nextGuard =
+        typeof explicitZeroLossGuard === 'boolean' ? explicitZeroLossGuard : fxZeroLossGuard;
+
       const res = await api.put('/admin/rates', {
         overrides: payloadOverrides,
+        adjustments: payloadAdjustments,
+        zeroLossGuardEnabled: nextGuard,
         replaceAll,
         syncHouseP2pOffers: syncHouseP2pOnSave,
       });
@@ -1822,6 +1858,12 @@ export default function AdminPortalPage() {
           draft[k] = String(v);
         });
         setFxDraftOverrides(draft);
+        const adjDraft: Record<string, string> = {};
+        Object.entries(rd.adjustments || {}).forEach(([k, v]) => {
+          adjDraft[k] = String(v);
+        });
+        setFxDraftAdjustments(adjDraft);
+        setFxZeroLossGuard(rd.zeroLossGuardEnabled !== false);
         showToast(res.data.message || 'Real-time exchange rates updated across platform.');
       }
     } catch (err: any) {
@@ -4966,38 +5008,161 @@ export default function AdminPortalPage() {
                       <p className="text-[10px] text-slate-500">Card generation fee deducted from user (Default: $10.00)</p>
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-blue-400 uppercase font-mono">
-                        Razorpay Total Platform Commission (%)
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="number"
-                          step="0.1"
-                          value={platformConfig.razorpay_commission_percent || '5.0'}
-                          onChange={(e) => setPlatformConfig({ ...platformConfig, razorpay_commission_percent: e.target.value })}
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-blue-500/40 text-white text-xs font-mono outline-none focus:border-blue-500"
-                        />
-                        <span className="absolute right-3 top-2 text-xs text-slate-500">%</span>
+                    {/* UNIFIED BUY CRYPTO & DEPOSIT RAIL FEE CONTROLS */}
+                    <div className="p-4 rounded-2xl bg-slate-950/90 border border-blue-500/40 space-y-4">
+                      <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                        <div>
+                          <span className="text-xs font-black uppercase font-mono text-blue-400 flex items-center gap-1.5">
+                            <Landmark className="w-3.5 h-3.5" />
+                            Buy Crypto &amp; Deposit Rail Fee Controls
+                          </span>
+                          <p className="text-[10px] text-slate-400 mt-0.5">
+                            Manage live platform fees across Bank Wire (Buy Crypto + Wallet Deposits), UPI, On-Chain Crypto Deposits, and Card Checkout (Razorpay) from one place.
+                          </p>
+                        </div>
+                        <span className="text-[10px] text-emerald-400 font-mono font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                          Server Enforced
+                        </span>
                       </div>
-                      <p className="text-[10px] text-slate-500">Total charged on Razorpay payments: 3.0% Razorpay Fee + 2.0% Avora Margin (Default: 5.0%)</p>
-                    </div>
 
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-blue-400 uppercase font-mono">
-                        Razorpay Gateway Processing Fee (%)
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="number"
-                          step="0.1"
-                          value={platformConfig.razorpay_gateway_fee_percent || '3.0'}
-                          onChange={(e) => setPlatformConfig({ ...platformConfig, razorpay_gateway_fee_percent: e.target.value })}
-                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono outline-none focus:border-blue-500"
-                        />
-                        <span className="absolute right-3 top-2 text-xs text-slate-500">%</span>
+                      {/* Bank Wire Buy Crypto & Deposit Fee */}
+                      <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-white">
+                            🏦 Bank Wire Deposit &amp; Buy Crypto Fee (%)
+                          </label>
+                          <span className="text-[10px] font-mono text-amber-400 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">
+                            Applies to Buy Crypto + Wallet Wire
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            max="50"
+                            value={platformConfig.deposit_bank_wire_fee_percent ?? '5.0'}
+                            onChange={(e) =>
+                              setPlatformConfig({
+                                ...platformConfig,
+                                deposit_bank_wire_fee_percent: e.target.value,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs font-mono font-bold outline-none focus:border-blue-500"
+                            placeholder="5.0"
+                          />
+                          <div className="flex items-center gap-1 shrink-0">
+                            {['0.0', '2.5', '5.0', '7.5'].map((pct) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                onClick={() =>
+                                  setPlatformConfig({
+                                    ...platformConfig,
+                                    deposit_bank_wire_fee_percent: pct,
+                                  })
+                                }
+                                className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer ${
+                                  String(platformConfig.deposit_bank_wire_fee_percent ?? '5.0') === pct
+                                    ? 'bg-blue-500 text-white shadow-sm'
+                                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                }`}
+                              >
+                                {pct}%
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-slate-400">
+                          Deducted automatically on Bank Wire crypto purchases and wallet bank wire deposits (Default: 5.0%). Credited to Platform Fee Revenue on approval.
+                        </p>
                       </div>
-                      <p className="text-[10px] text-slate-500">Underlying Razorpay gateway cost (Default: 3.0%)</p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 space-y-1.5">
+                          <label className="text-[10px] font-bold text-slate-300 uppercase font-mono flex items-center justify-between">
+                            <span>UPI Deposit / Buy Crypto Fee (%)</span>
+                            <span className="text-[9px] text-emerald-400">Default 0%</span>
+                          </label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            max="50"
+                            value={platformConfig.deposit_upi_fee_percent ?? '0.0'}
+                            onChange={(e) =>
+                              setPlatformConfig({
+                                ...platformConfig,
+                                deposit_upi_fee_percent: e.target.value,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono outline-none focus:border-blue-500"
+                          />
+                          <span className="text-[9px] text-slate-500 block">
+                            Applies to Indian UPI deposits and Buy Crypto via UPI
+                          </span>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 space-y-1.5">
+                          <label className="text-[10px] font-bold text-slate-300 uppercase font-mono flex items-center justify-between">
+                            <span>On-Chain Crypto Deposit Fee (%)</span>
+                            <span className="text-[9px] text-emerald-400">Non-OTC BEP-20</span>
+                          </label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            max="50"
+                            value={platformConfig.deposit_crypto_fee_percent ?? '0.0'}
+                            onChange={(e) =>
+                              setPlatformConfig({
+                                ...platformConfig,
+                                deposit_crypto_fee_percent: e.target.value,
+                              })
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono outline-none focus:border-blue-500"
+                          />
+                          <span className="text-[9px] text-slate-500 block">
+                            Applies to direct wallet BEP-20 deposits (OTC keeps its own commission split)
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-800/80">
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-blue-400 uppercase font-mono">
+                            Razorpay Total Platform Commission (%)
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              step="0.1"
+                              value={platformConfig.razorpay_commission_percent || '5.0'}
+                              onChange={(e) => setPlatformConfig({ ...platformConfig, razorpay_commission_percent: e.target.value })}
+                              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-blue-500/40 text-white text-xs font-mono outline-none focus:border-blue-500"
+                            />
+                            <span className="absolute right-3 top-2 text-xs text-slate-500">%</span>
+                          </div>
+                          <p className="text-[10px] text-slate-500">Total charged on Razorpay Card payments (Default: 5.0%)</p>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-blue-400 uppercase font-mono">
+                            Razorpay Gateway Processing Fee (%)
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              step="0.1"
+                              value={platformConfig.razorpay_gateway_fee_percent || '3.0'}
+                              onChange={(e) => setPlatformConfig({ ...platformConfig, razorpay_gateway_fee_percent: e.target.value })}
+                              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs font-mono outline-none focus:border-blue-500"
+                            />
+                            <span className="absolute right-3 top-2 text-xs text-slate-500">%</span>
+                          </div>
+                          <p className="text-[10px] text-slate-500">Underlying Razorpay gateway cost (Default: 3.0%)</p>
+                        </div>
+                      </div>
                     </div>
 
                     <div className="space-y-1">
@@ -5068,12 +5233,15 @@ export default function AdminPortalPage() {
                 <div>
                   <h4 className="font-black text-white text-base flex flex-wrap items-center gap-2">
                     <span>Real-Time Global Currency Exchange Rate Control Center</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                      Auto-Sync: Every {adminRatesData?.autoSyncIntervalSeconds || 60}s
+                    </span>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      {Object.keys(adminRatesData?.overrides || {}).length} Active Overrides
+                      {Object.keys(adminRatesData?.overrides || {}).length} Fixed • {Object.keys(adminRatesData?.adjustments || {}).length} Auto % Spreads
                     </span>
                   </h4>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Update live exchange rates per <strong>1 USD</strong> across <strong>International Remittances</strong>, <strong>OTC Quotes</strong>, <strong>P2P Liquidity</strong>, and <strong>Withdrawals</strong> in real time. Leave a currency blank to follow the upstream market feed automatically.
+                    Auto-syncs live global FX &amp; crypto rates every 60s across <strong>International Remittances</strong>, <strong>Buy Crypto</strong>, <strong>OTC Quotes</strong>, <strong>P2P Liquidity</strong>, and <strong>Withdrawals</strong>. Set an <strong>Auto-Synced % Spread</strong> (recommended so rates move with the live market) or a fixed override protected by the <strong>Zero-Loss Guard</strong>.
                   </p>
                   {adminRatesData && (
                     <p className="text-[11px] font-mono text-slate-500 mt-1">
@@ -5086,6 +5254,23 @@ export default function AdminPortalPage() {
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
+                  onClick={() => {
+                    const nextVal = !fxZeroLossGuard;
+                    setFxZeroLossGuard(nextVal);
+                    handleSaveFxRates(undefined, true, undefined, nextVal);
+                  }}
+                  disabled={savingFxRates}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 border cursor-pointer disabled:opacity-50 ${
+                    fxZeroLossGuard
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25'
+                      : 'bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Zero-Loss Guard: {fxZeroLossGuard ? 'ON' : 'OFF'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleRefreshFxFeed}
                   disabled={refreshingFxFeed}
                   className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -5095,8 +5280,12 @@ export default function AdminPortalPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSaveFxRates({}, true)}
-                  disabled={savingFxRates || Object.keys(adminRatesData?.overrides || {}).length === 0}
+                  onClick={() => handleSaveFxRates({}, true, {}, fxZeroLossGuard)}
+                  disabled={
+                    savingFxRates ||
+                    (Object.keys(adminRatesData?.overrides || {}).length === 0 &&
+                      Object.keys(adminRatesData?.adjustments || {}).length === 0)
+                  }
                   className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-amber-300 border border-amber-500/30 text-xs font-bold cursor-pointer disabled:opacity-40"
                 >
                   Clear All Overrides
@@ -5112,6 +5301,21 @@ export default function AdminPortalPage() {
                 </button>
               </div>
             </div>
+
+            {adminRatesData?.zeroLossClamped && Object.keys(adminRatesData.zeroLossClamped).length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/40 text-xs text-amber-200 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="font-black text-amber-300">
+                    Zero-Loss Guard Protected {Object.keys(adminRatesData.zeroLossClamped).length} Currency Rate(s):
+                  </strong>{' '}
+                  {Object.entries(adminRatesData.zeroLossClamped)
+                    .map(([c, info]) => `${c} (override ${info.requestedRate} clamped to live market ${info.marketRate})`)
+                    .join(' • ')}{' '}
+                  — preventing automatic FX payout loss while markets moved.
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="relative flex-1 max-w-md">
@@ -5200,9 +5404,10 @@ export default function AdminPortalPage() {
                   <tr className="bg-slate-950 text-slate-400 font-mono text-[10px] uppercase border-b border-slate-800">
                     <th className="py-3 px-4">Currency</th>
                     <th className="py-3 px-4">Live Market Feed (1 USD =)</th>
-                    <th className="py-3 px-4">Admin Custom Rate Override</th>
+                    <th className="py-3 px-4">Auto-Synced % Spread</th>
+                    <th className="py-3 px-4">Fixed Override (Optional)</th>
                     <th className="py-3 px-4">Active Platform Rate</th>
-                    <th className="py-3 px-4 text-right">Quick Market Adjust</th>
+                    <th className="py-3 px-4 text-right">Quick Auto-Sync Spread</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
@@ -5211,13 +5416,15 @@ export default function AdminPortalPage() {
                       'EUR', 'GBP', 'INR', 'AED', 'LKR', 'GEL', 'CAD', 'AUD', 'SGD', 'CHF',
                       'JPY', 'CNY', 'HKD', 'TRY', 'SAR', 'QAR', 'KWD', 'PKR', 'BDT', 'NGN',
                       'KES', 'ZAR', 'BRL', 'MXN', 'THB', 'MYR', 'PHP', 'IDR', 'VND', 'KRW',
-                      'USDT',
+                      'BTC', 'ETH', 'USDT',
                     ];
                     const allCodes = Array.from(
                       new Set([
                         ...pinnedOrder,
                         ...Object.keys(adminRatesData?.overrides || {}),
+                        ...Object.keys(adminRatesData?.adjustments || {}),
                         ...Object.keys(fxDraftOverrides),
+                        ...Object.keys(fxDraftAdjustments),
                         ...Object.keys(adminRatesData?.rates || {}),
                       ])
                     ).filter((c) => c !== 'USD');
@@ -5230,23 +5437,48 @@ export default function AdminPortalPage() {
                     return filteredCodes.map((code) => {
                       const marketRate = adminRatesData?.marketRates?.[code] ?? adminRatesData?.rates?.[code] ?? 1;
                       const savedOverride = adminRatesData?.overrides?.[code];
+                      const savedAdj = adminRatesData?.adjustments?.[code];
+                      const clampedInfo = adminRatesData?.zeroLossClamped?.[code];
                       const draftVal = fxDraftOverrides[code] ?? '';
+                      const draftAdjVal = fxDraftAdjustments[code] ?? '';
                       const parsedDraft = parseFloat(draftVal);
+                      const parsedAdj = parseFloat(draftAdjVal);
                       const hasOverride = draftVal.trim() !== '' && Number.isFinite(parsedDraft) && parsedDraft > 0;
-                      const effectiveRate = hasOverride ? parsedDraft : savedOverride || marketRate;
+                      const hasAdj = !hasOverride && draftAdjVal.trim() !== '' && Number.isFinite(parsedAdj) && parsedAdj !== 0;
+
+                      const rawCandidate = hasOverride
+                        ? parsedDraft
+                        : hasAdj
+                        ? marketRate * (1 + parsedAdj / 100)
+                        : savedOverride || (savedAdj ? marketRate * (1 + savedAdj / 100) : marketRate);
+                      const isZeroLossClampedLive =
+                        fxZeroLossGuard &&
+                        code !== 'USDT' &&
+                        code !== 'USDC' &&
+                        marketRate > 0 &&
+                        rawCandidate > marketRate;
+                      const effectiveRate = isZeroLossClampedLive ? marketRate : rawCandidate;
 
                       return (
                         <tr key={code} className="hover:bg-slate-800/40 transition-colors">
                           <td className="py-2.5 px-4 font-mono font-black text-white">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span>{code}</span>
-                              {savedOverride ? (
+                              {isZeroLossClampedLive || clampedInfo ? (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                                  ZERO-LOSS CLAMPED
+                                </span>
+                              ) : hasOverride || savedOverride ? (
                                 <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                                  ADMIN OVERRIDE
+                                  FIXED OVERRIDE
+                                </span>
+                              ) : hasAdj || savedAdj ? (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                                  AUTO {Number(hasAdj ? parsedAdj : savedAdj) > 0 ? '+' : ''}{Number(hasAdj ? parsedAdj : savedAdj).toFixed(1)}%
                                 </span>
                               ) : (
                                 <span className="px-1.5 py-0.5 rounded text-[9px] bg-slate-800 text-slate-400">
-                                  LIVE FEED
+                                  LIVE 60s SYNC
                                 </span>
                               )}
                             </div>
@@ -5255,11 +5487,36 @@ export default function AdminPortalPage() {
                             {Number(marketRate).toFixed(marketRate < 1 ? 6 : 4)} {code}
                           </td>
                           <td className="py-2.5 px-4">
+                            <div className="relative w-28">
+                              <input
+                                type="number"
+                                step="0.1"
+                                min="-25"
+                                max="25"
+                                placeholder="0.0%"
+                                value={draftAdjVal}
+                                onChange={(e) => {
+                                  const nextAdjStr = e.target.value;
+                                  setFxDraftAdjustments((prev) => ({ ...prev, [code]: nextAdjStr }));
+                                  if (nextAdjStr.trim() !== '') {
+                                    setFxDraftOverrides((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[code];
+                                      return copy;
+                                    });
+                                  }
+                                }}
+                                className="w-full pr-6 pl-2.5 py-1.5 rounded-xl bg-slate-950 border border-cyan-500/30 text-white font-mono text-xs outline-none focus:border-cyan-400"
+                              />
+                              <span className="absolute right-2.5 top-1.5 text-[11px] text-slate-500">%</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4">
                             <input
                               type="number"
                               step="any"
                               min="0"
-                              placeholder={`Follow market (${Number(marketRate).toFixed(4)})`}
+                              placeholder={`Auto (${Number(marketRate).toFixed(marketRate < 1 ? 6 : 4)})`}
                               value={draftVal}
                               onChange={(e) =>
                                 setFxDraftOverrides((prev) => ({
@@ -5267,25 +5524,39 @@ export default function AdminPortalPage() {
                                   [code]: e.target.value,
                                 }))
                               }
-                              className="w-44 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none focus:border-cyan-500"
+                              className="w-36 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none focus:border-cyan-500"
                             />
                           </td>
                           <td className="py-2.5 px-4 font-mono font-bold text-emerald-400">
-                            1 USD = {Number(effectiveRate).toFixed(effectiveRate < 1 ? 6 : 4)} {code}
+                            <div>
+                              1 USD = {Number(effectiveRate).toFixed(effectiveRate < 1 ? 6 : 4)} {code}
+                            </div>
+                            {isZeroLossClampedLive && (
+                              <div className="text-[9px] text-amber-400 font-normal">
+                                Requested {Number(rawCandidate).toFixed(rawCandidate < 1 ? 6 : 4)} clamped to live market
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 px-4 text-right space-x-1 whitespace-nowrap">
-                            {[-1, 1, 2].map((pct) => (
+                            {[-2, -1, -0.5].map((pct) => (
                               <button
                                 key={pct}
                                 type="button"
                                 onClick={() => {
-                                  const base = Number(effectiveRate) || Number(marketRate) || 1;
-                                  const next = Number((base * (1 + pct / 100)).toFixed(base < 1 ? 6 : 4));
-                                  setFxDraftOverrides((prev) => ({ ...prev, [code]: String(next) }));
+                                  setFxDraftAdjustments((prev) => ({ ...prev, [code]: String(pct) }));
+                                  setFxDraftOverrides((prev) => {
+                                    const copy = { ...prev };
+                                    delete copy[code];
+                                    return copy;
+                                  });
                                 }}
-                                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-cyan-600 text-slate-300 hover:text-white text-[10px] font-mono font-bold cursor-pointer"
+                                className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold cursor-pointer ${
+                                  String(draftAdjVal) === String(pct)
+                                    ? 'bg-cyan-600 text-white'
+                                    : 'bg-slate-800 hover:bg-cyan-600 text-slate-300 hover:text-white'
+                                }`}
                               >
-                                {pct > 0 ? `+${pct}%` : `${pct}%`}
+                                {pct}%
                               </button>
                             ))}
                             <button
@@ -5296,10 +5567,15 @@ export default function AdminPortalPage() {
                                   delete copy[code];
                                   return copy;
                                 });
+                                setFxDraftAdjustments((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[code];
+                                  return copy;
+                                });
                               }}
                               className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white text-[10px] font-bold cursor-pointer"
                             >
-                              Reset
+                              Live
                             </button>
                           </td>
                         </tr>

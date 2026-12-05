@@ -106,6 +106,8 @@ export default function BuyCryptoPage() {
   const [razorpayHasLiveKeys, setRazorpayHasLiveKeys] = useState<boolean>(true);
   const [razorpayCommPct, setRazorpayCommPct] = useState<number>(5.0);
   const [razorpayGatewayPct, setRazorpayGatewayPct] = useState<number>(3.0);
+  const [bankWireFeePct, setBankWireFeePct] = useState<number>(5.0);
+  const [upiFeePct, setUpiFeePct] = useState<number>(0.0);
 
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [orderProcessing, setOrderProcessing] = useState(false);
@@ -138,26 +140,7 @@ export default function BuyCryptoPage() {
           }
         }
       } catch {
-        // Retain latest cached rates
-      }
-
-      try {
-        const cbRes = await fetch('https://api.coinbase.com/v2/exchange-rates?currency=USD');
-        if (cbRes.ok) {
-          const cbData = await cbRes.json();
-          const rates = cbData?.data?.rates;
-          if (active && rates) {
-            const btcUsd = rates.BTC ? 1 / parseFloat(rates.BTC) : undefined;
-            const ethUsd = rates.ETH ? 1 / parseFloat(rates.ETH) : undefined;
-            setCryptoPrices((prev) => ({
-              USDT: 1.0,
-              BTC: btcUsd && Number.isFinite(btcUsd) ? Number(btcUsd.toFixed(2)) : prev.BTC,
-              ETH: ethUsd && Number.isFinite(ethUsd) ? Number(ethUsd.toFixed(2)) : prev.ETH,
-            }));
-          }
-        }
-      } catch {
-        // Retain fallback spot prices
+        // Retain latest cached backend rates (single source of truth with Admin overrides & Zero-Loss Guard)
       }
     };
 
@@ -232,7 +215,11 @@ export default function BuyCryptoPage() {
     cryptoList.find((c) => `${c.code}_${c.chain}` === selectedCryptoKey) || cryptoList[0];
 
   const isRazorpayRail = paymentMethod === 'razorpay';
-  const activeCommissionPercent = isRazorpayRail ? razorpayCommPct : 0;
+  const activeCommissionPercent = isRazorpayRail
+    ? razorpayCommPct
+    : paymentMethod === 'wire'
+    ? bankWireFeePct
+    : upiFeePct;
   const activeGatewayFeePercent = isRazorpayRail ? razorpayGatewayPct : 0;
   const activePlatformMarginPercent = Math.max(0, activeCommissionPercent - activeGatewayFeePercent);
   const netFactor = Math.max(0.01, 1 - activeCommissionPercent / 100);
@@ -287,13 +274,21 @@ export default function BuyCryptoPage() {
       .then((res) => {
         const s = res.data?.settings;
         if (s) {
-          if (s.razorpay_commission_percent) {
+          if (s.razorpay_commission_percent !== undefined) {
             const c = parseFloat(s.razorpay_commission_percent);
-            if (Number.isFinite(c)) setRazorpayCommPct(c);
+            if (Number.isFinite(c) && c >= 0) setRazorpayCommPct(c);
           }
-          if (s.razorpay_gateway_fee_percent) {
+          if (s.razorpay_gateway_fee_percent !== undefined) {
             const g = parseFloat(s.razorpay_gateway_fee_percent);
-            if (Number.isFinite(g)) setRazorpayGatewayPct(g);
+            if (Number.isFinite(g) && g >= 0) setRazorpayGatewayPct(g);
+          }
+          if (s.deposit_bank_wire_fee_percent !== undefined) {
+            const bw = parseFloat(s.deposit_bank_wire_fee_percent);
+            if (Number.isFinite(bw) && bw >= 0) setBankWireFeePct(bw);
+          }
+          if (s.deposit_upi_fee_percent !== undefined) {
+            const uf = parseFloat(s.deposit_upi_fee_percent);
+            if (Number.isFinite(uf) && uf >= 0) setUpiFeePct(uf);
           }
         }
       })
@@ -323,12 +318,20 @@ export default function BuyCryptoPage() {
         const upi = d?.upi;
         const methods = Array.isArray(upi?.methods) ? upi.methods : [];
         setHasActiveUpiOptions(Boolean(upi?.enabled && methods.length > 0));
+        if (upi?.depositFeePercent !== undefined) {
+          const uf = Number(upi.depositFeePercent);
+          if (Number.isFinite(uf) && uf >= 0) setUpiFeePct(uf);
+        }
 
         const bAccounts: ActiveBankAccount[] = Array.isArray(d?.bankWire?.accounts)
           ? d.bankWire.accounts.filter((a: any) => a.isActive !== false)
           : [];
         setBankAccounts(bAccounts);
         setHasActiveBankAccounts(Boolean(d?.bankWire?.enabled && bAccounts.length > 0));
+        if (d?.bankWire?.depositFeePercent !== undefined) {
+          const bw = Number(d.bankWire.depositFeePercent);
+          if (Number.isFinite(bw) && bw >= 0) setBankWireFeePct(bw);
+        }
         if (bAccounts.length > 0) {
           setSelectedBankAccountId((prev) =>
             prev && bAccounts.some((a) => a.id === prev) ? prev : bAccounts[0].id
@@ -829,13 +832,17 @@ export default function BuyCryptoPage() {
               </label>
               {paymentMethod === 'upi' ? (
                 <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                  Official UPI Desk (0% Avora Fee • Admin Verified)
+                  Official UPI Desk ({upiFeePct.toFixed(1)}% Fee • Admin Verified)
                 </span>
               ) : isRazorpayRail ? (
                 <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">
-                  Card Gateway ({activeCommissionPercent.toFixed(1)}% Total Fee)
+                  Card Gateway ({razorpayCommPct.toFixed(1)}% Total Fee)
                 </span>
-              ) : null}
+              ) : (
+                <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                  Institutional Bank Wire ({bankWireFeePct.toFixed(1)}% Processing Fee)
+                </span>
+              )}
             </div>
 
             <div
@@ -866,7 +873,7 @@ export default function BuyCryptoPage() {
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Visa • Mastercard • RuPay ({activeCommissionPercent.toFixed(1)}% fee)
+                      Visa • Mastercard • RuPay ({razorpayCommPct.toFixed(1)}% fee)
                     </div>
                   </div>
                 </button>
@@ -888,8 +895,14 @@ export default function BuyCryptoPage() {
                   <div className="min-w-0">
                     <div className="text-xs font-bold flex items-center gap-1.5">
                       <span>Bank Wire</span>
-                      <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-black uppercase">
-                        0% Fee
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                          bankWireFeePct > 0
+                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {bankWireFeePct > 0 ? `${bankWireFeePct.toFixed(1)}% Fee` : '0% Fee'}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -915,7 +928,7 @@ export default function BuyCryptoPage() {
                   <div className="min-w-0">
                     <div className="text-xs font-bold">UPI (India)</div>
                     <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                      0% Avora Fee • Admin Verified
+                      {upiFeePct > 0 ? `${upiFeePct.toFixed(1)}% Fee` : '0% Avora Fee'} • Admin Verified
                     </div>
                   </div>
                 </button>
@@ -959,9 +972,25 @@ export default function BuyCryptoPage() {
                 </div>
               </>
             ) : paymentMethod === 'upi' ? (
-              <div className="flex justify-between text-slate-500">
-                <span>Avora UPI Deposit Fee</span>
-                <span className="font-mono text-emerald-600 font-semibold">0.00% (0% Avora Fee • Admin Verified)</span>
+              upiFeePct > 0 ? (
+                <div className="flex justify-between text-amber-700 dark:text-amber-400 font-semibold">
+                  <span>Avora UPI Processing Fee ({upiFeePct.toFixed(1)}%)</span>
+                  <span className="font-mono">
+                    -${totalCommissionUsd.toFixed(2)} USD (Net: ${netConvertedUsd.toFixed(2)} USD)
+                  </span>
+                </div>
+              ) : (
+                <div className="flex justify-between text-slate-500">
+                  <span>Avora UPI Deposit Fee</span>
+                  <span className="font-mono text-emerald-600 font-semibold">0.00% (0% Avora Fee • Admin Verified)</span>
+                </div>
+              )
+            ) : bankWireFeePct > 0 ? (
+              <div className="flex justify-between text-amber-700 dark:text-amber-400 font-semibold">
+                <span>Bank Wire Processing &amp; Clearing Fee ({bankWireFeePct.toFixed(1)}%)</span>
+                <span className="font-mono">
+                  -${totalCommissionUsd.toFixed(2)} USD (Net: ${netConvertedUsd.toFixed(2)} USD)
+                </span>
               </div>
             ) : (
               <div className="flex justify-between text-slate-500">
@@ -1092,7 +1121,7 @@ export default function BuyCryptoPage() {
                       {selectedFiat.symbol}{numFiat.toLocaleString()} {selectedFiat.code} (${fiatValueInUsd.toFixed(2)} USD)
                     </span>
                   </div>
-                  {isRazorpayRail && (
+                  {isRazorpayRail ? (
                     <>
                       <div className="flex justify-between text-slate-500">
                         <span>Card Gateway Fee ({activeGatewayFeePercent.toFixed(1)}%):</span>
@@ -1107,7 +1136,12 @@ export default function BuyCryptoPage() {
                         <span className="font-mono">-${totalCommissionUsd.toFixed(2)} USD</span>
                       </div>
                     </>
-                  )}
+                  ) : activeCommissionPercent > 0 ? (
+                    <div className="flex justify-between text-amber-700 dark:text-amber-400 font-semibold">
+                      <span>Bank Wire Processing Fee ({activeCommissionPercent.toFixed(1)}%):</span>
+                      <span className="font-mono">-${totalCommissionUsd.toFixed(2)} USD (Net: ${netConvertedUsd.toFixed(2)} USD)</span>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between">
                     <span className="text-slate-500">Net Credited Asset:</span>
                     <span className="font-bold font-mono text-emerald-600">

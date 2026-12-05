@@ -304,6 +304,43 @@ class DepositService {
         };
     }
     /**
+     * Read Admin-configurable Deposit & Buy-Crypto Rail Fees from CmsSetting:
+     * - deposit_bank_wire_fee_percent (default 5.0% — applies to BOTH Buy Crypto Bank Wire & Wallet Bank Wire)
+     * - deposit_upi_fee_percent (default 0.0% — editable anytime by Admin)
+     * - deposit_crypto_fee_percent (default 0.0% — applies to non-OTC on-chain deposits, editable anytime)
+     */
+    async getDepositRailFeeConfig() {
+        const rows = await prisma_1.prisma.cmsSetting
+            .findMany({
+            where: {
+                key: {
+                    in: [
+                        'deposit_bank_wire_fee_percent',
+                        'deposit_upi_fee_percent',
+                        'deposit_crypto_fee_percent',
+                    ],
+                },
+            },
+        })
+            .catch(() => []);
+        const map = new Map();
+        rows.forEach((r) => map.set(r.key, r.value));
+        const parseFee = (key, fallback) => {
+            const raw = map.get(key);
+            if (raw === undefined || raw === null || raw.trim() === '')
+                return fallback;
+            const n = parseFloat(raw);
+            if (!Number.isFinite(n) || n < 0)
+                return fallback;
+            return Math.min(50, Number(n.toFixed(4)));
+        };
+        return {
+            bankWireFeePercent: parseFee('deposit_bank_wire_fee_percent', 5.0),
+            upiFeePercent: parseFee('deposit_upi_fee_percent', 0.0),
+            cryptoDepositFeePercent: parseFee('deposit_crypto_fee_percent', 0.0),
+        };
+    }
+    /**
      * Get deposit receiving addresses, networks, and instructions
      */
     async getDepositInstructions() {
@@ -327,9 +364,10 @@ class DepositService {
                 return { enabled: false, reason: err?.message || `${key} is currently unavailable.` };
             }
         };
-        const [settingRows, razorpayCfg, rawActiveUpiMethods, rawActiveBankAccounts, depositsGate, upiGate, razorpayGate, cardGate, bankWireGate, cryptoOnchainGate, bep20NetworkGate,] = await Promise.all([
+        const [settingRows, razorpayCfg, railFees, rawActiveUpiMethods, rawActiveBankAccounts, depositsGate, upiGate, razorpayGate, cardGate, bankWireGate, cryptoOnchainGate, bep20NetworkGate,] = await Promise.all([
             prisma_1.prisma.cmsSetting.findMany({ where: { key: { in: settingKeys } } }).catch(() => []),
             this.getRazorpayConfig(),
+            this.getDepositRailFeeConfig(),
             this.getUpiPaymentMethods(false),
             this.getBankWireAccounts(false),
             checkGate('DEPOSITS'),
@@ -386,11 +424,15 @@ class DepositService {
                     minDeposit: 50,
                     confirmationBlocks: bscDepositMonitor_service_1.DEFAULT_REQUIRED_CONFIRMATIONS,
                     sessionTtlMinutes: bscDepositMonitor_service_1.DEFAULT_SESSION_TTL_MINUTES,
-                    depositFeePercent: 0,
-                    tagline: 'Recommended • 0% Avora Deposit Service Fee • Automatic Blockchain Confirmation',
+                    depositFeePercent: railFees.cryptoDepositFeePercent,
+                    tagline: railFees.cryptoDepositFeePercent > 0
+                        ? `Recommended • ${railFees.cryptoDepositFeePercent.toFixed(1)}% Platform Fee • Automatic Blockchain Confirmation`
+                        : 'Recommended • 0% Avora Deposit Service Fee • Automatic Blockchain Confirmation',
                     explorerUrl: `https://bscscan.com/address/${bep20Address}`,
                     instructions: [
-                        '0% Avora deposit service fee — 100% of your verified BEP-20 deposit amount is credited to your wallet.',
+                        railFees.cryptoDepositFeePercent > 0
+                            ? `A ${railFees.cryptoDepositFeePercent.toFixed(1)}% platform deposit processing fee applies; net verified USDT is credited automatically.`
+                            : '0% Avora deposit service fee — 100% of your verified BEP-20 deposit amount is credited to your wallet.',
                         'Generate a QR Payment Session for your desired USDT deposit amount.',
                         'Scan the QR code from Trust Wallet, Binance, MetaMask, OKX, or SafePal on BNB Smart Chain (BEP-20).',
                         'Our BSC blockchain monitor automatically detects your transaction and credits your balance after 12 confirmations.',
@@ -439,6 +481,10 @@ class DepositService {
                 disabledByAdmin: !bankWireGatewayEnabled,
                 disabledReason: !depositsGate.enabled ? depositsGate.reason : bankWireGate.reason,
                 currency: primaryBankAcc?.currency || 'USD',
+                depositFeePercent: railFees.bankWireFeePercent,
+                tagline: railFees.bankWireFeePercent > 0
+                    ? `Institutional SEPA / SWIFT Wire • ${railFees.bankWireFeePercent.toFixed(1)}% Bank Wire Processing Fee`
+                    : 'Institutional SEPA / SWIFT Wire • 0% Processing Fee',
                 bankName,
                 beneficiary: bankBeneficiary,
                 iban: bankIbanUsd,
@@ -465,6 +511,11 @@ class DepositService {
                 },
                 instructions: [
                     'Choose your preferred active bank account below and send your wire, SEPA, SWIFT, or domestic bank transfer.',
+                    ...(railFees.bankWireFeePercent > 0
+                        ? [
+                            `A ${railFees.bankWireFeePercent.toFixed(1)}% bank wire processing & clearing fee applies; your net amount is credited after Admin verification.`,
+                        ]
+                        : []),
                     'Always include your Avora Account Number or Deposit Code in the payment reference.',
                     'Upload your transfer receipt and enter your UTR / Wire reference after dispatching.',
                 ],
@@ -504,13 +555,17 @@ class DepositService {
                 enabled: upiGatewayEnabled && activeUpiMethods.length > 0,
                 disabledByAdmin: !upiGatewayEnabled,
                 disabledReason: !depositsGate.enabled ? depositsGate.reason : upiGate.reason,
-                depositFeePercent: 0,
+                depositFeePercent: railFees.upiFeePercent,
                 currency: 'INR',
                 minDeposit: activeUpiMethods[0]?.minDeposit || 500,
-                tagline: '0% Avora Deposit Service Fee • Google Pay, PhonePe, Paytm, BHIM & Indian Bank UPI',
+                tagline: railFees.upiFeePercent > 0
+                    ? `${railFees.upiFeePercent.toFixed(1)}% Platform UPI Fee • Google Pay, PhonePe, Paytm, BHIM & Indian Bank UPI`
+                    : '0% Avora Deposit Service Fee • Google Pay, PhonePe, Paytm, BHIM & Indian Bank UPI',
                 methods: activeUpiMethods,
                 instructions: [
-                    '0% Avora deposit service fee — 100% of your verified UPI deposit is credited after Admin verification.',
+                    railFees.upiFeePercent > 0
+                        ? `A ${railFees.upiFeePercent.toFixed(1)}% Avora UPI processing fee applies; net verified INR is credited after Admin verification.`
+                        : '0% Avora deposit service fee — 100% of your verified UPI deposit is credited after Admin verification.',
                     'Select an active official Avora UPI option below and scan the QR code or copy the UPI ID into your UPI app (Google Pay, PhonePe, Paytm, BHIM).',
                     'Complete the payment and enter your 12-digit UPI Reference / UTR number along with your payment confirmation screenshot.',
                     'Your deposit enters PENDING REVIEW and is credited to your wallet or investment once verified and approved by Administration.',
@@ -1140,17 +1195,72 @@ class DepositService {
             }
         }
         const upperDepCur = currency.toUpperCase();
-        const depLiveRates = await rate_service_1.rateService.getLiveRates().catch(() => ({ rates: { USD: 1, USDT: 1 } }));
+        const [depLiveRates, railFees] = await Promise.all([
+            rate_service_1.rateService.getLiveRates().catch(() => ({ rates: { USD: 1, USDT: 1 } })),
+            this.getDepositRailFeeConfig(),
+        ]);
         const depPerUsd = depLiveRates.rates[upperDepCur] || 1.0;
         const depUnitBuyPriceUsd = upperDepCur === 'USD' || upperDepCur === 'USDT' || upperDepCur === 'USDC'
             ? new decimal_js_1.default(1)
             : depPerUsd > 0
                 ? new decimal_js_1.default(1).dividedBy(new decimal_js_1.default(depPerUsd))
                 : new decimal_js_1.default(1);
-        const depCostBasisUsd = new decimal_js_1.default(amountNum).times(depUnitBuyPriceUsd);
         const depDecimals = ['BTC', 'ETH'].includes(upperDepCur) ? 6 : 2;
+        // Server-side tamper-proof Admin deposit/buy-crypto rail fee calculation
+        let appliedFeePct = 0;
+        let grossAmountForAudit = new decimal_js_1.default(amountNum);
+        let netCreditDec = new decimal_js_1.default(amountNum);
+        let feeAmountDec = new decimal_js_1.default(0);
+        let feeCurrency = upperDepCur;
+        if (isBankWireCryptoPurchase) {
+            appliedFeePct = railFees.bankWireFeePercent;
+            const wireFiatCur = (bankWireFiatCurrency || selectedBankAccount?.currency || 'USD').toUpperCase();
+            const wireFiatPerUsd = depLiveRates.rates[wireFiatCur] || 1.0;
+            const wireGrossFiatDec = new decimal_js_1.default(bankWireFiatAmountNum ?? amountNum);
+            const wireGrossUsdDec = wireFiatCur === 'USD'
+                ? wireGrossFiatDec
+                : wireFiatPerUsd > 0
+                    ? wireGrossFiatDec.dividedBy(new decimal_js_1.default(wireFiatPerUsd))
+                    : wireGrossFiatDec;
+            const feeUsdDec = wireGrossUsdDec.times(new decimal_js_1.default(appliedFeePct).div(100));
+            const netUsdDec = decimal_js_1.default.max(new decimal_js_1.default(0), wireGrossUsdDec.minus(feeUsdDec));
+            netCreditDec = depUnitBuyPriceUsd.greaterThan(0)
+                ? netUsdDec.dividedBy(depUnitBuyPriceUsd)
+                : netUsdDec;
+            grossAmountForAudit = depUnitBuyPriceUsd.greaterThan(0)
+                ? wireGrossUsdDec.dividedBy(depUnitBuyPriceUsd)
+                : wireGrossUsdDec;
+            feeCurrency = upperDepCur === 'USDT' || upperDepCur === 'USDC' ? upperDepCur : 'USD';
+            feeAmountDec = feeUsdDec;
+        }
+        else if (isBankWireMethod) {
+            appliedFeePct = railFees.bankWireFeePercent;
+            grossAmountForAudit = new decimal_js_1.default(amountNum);
+            feeAmountDec = grossAmountForAudit.times(new decimal_js_1.default(appliedFeePct).div(100));
+            netCreditDec = decimal_js_1.default.max(new decimal_js_1.default(0), grossAmountForAudit.minus(feeAmountDec));
+            feeCurrency = upperDepCur;
+        }
+        else if (isUpiMethod) {
+            appliedFeePct = railFees.upiFeePercent;
+            grossAmountForAudit = new decimal_js_1.default(amountNum);
+            feeAmountDec = grossAmountForAudit.times(new decimal_js_1.default(appliedFeePct).div(100));
+            netCreditDec = decimal_js_1.default.max(new decimal_js_1.default(0), grossAmountForAudit.minus(feeAmountDec));
+            feeCurrency = upperDepCur;
+        }
+        else if (['USDT_BEP20', 'USDT_ERC20', 'USDT_TRC20'].includes(String(data.depositMethod || '').toUpperCase()) &&
+            railFees.cryptoDepositFeePercent > 0) {
+            appliedFeePct = railFees.cryptoDepositFeePercent;
+            grossAmountForAudit = new decimal_js_1.default(amountNum);
+            feeAmountDec = grossAmountForAudit.times(new decimal_js_1.default(appliedFeePct).div(100));
+            netCreditDec = decimal_js_1.default.max(new decimal_js_1.default(0), grossAmountForAudit.minus(feeAmountDec));
+            feeCurrency = upperDepCur;
+        }
+        const depCostBasisUsd = netCreditDec.times(depUnitBuyPriceUsd);
+        const feeAuditSegment = feeAmountDec.greaterThan(0)
+            ? ` | Gross: ${grossAmountForAudit.toFixed(depDecimals)} ${upperDepCur} | Platform Fee (${appliedFeePct.toFixed(2)}%): Avora Margin: ${feeAmountDec.toFixed(2)} ${feeCurrency} | Net Credit: ${netCreditDec.toFixed(depDecimals)} ${upperDepCur}`
+            : ` | Avora Deposit Fee: 0%`;
         const upiMetaLabel = selectedUpiMethod
-            ? ` | UPI Desk: ${selectedUpiMethod.displayName} (${selectedUpiMethod.upiId} • ${selectedUpiMethod.bankName}) | Avora Deposit Fee: 0%`
+            ? ` | UPI Desk: ${selectedUpiMethod.displayName} (${selectedUpiMethod.upiId} • ${selectedUpiMethod.bankName})`
             : '';
         const bankWireFiatLabel = isBankWireCryptoPurchase && bankWireFiatAmountNum !== null && bankWireFiatCurrency
             ? ` | Wired Fiat: ${bankWireFiatAmountNum.toFixed(2)} ${bankWireFiatCurrency}`
@@ -1161,12 +1271,12 @@ class DepositService {
         const linkedPkgNote = data.intendedPackageCode && /^PKG-[A-Z0-9-]+$/i.test(String(data.intendedPackageCode).trim())
             ? ` | Linked FD Package: ${String(data.intendedPackageCode).trim().toUpperCase()}`
             : '';
-        const depPriceAuditNote = `Purchase/Deposit of ${new decimal_js_1.default(amountNum).toFixed(depDecimals)} ${upperDepCur} via ${isUpiMethod ? 'UPI' : data.depositMethod}${upiMetaLabel}${bankMetaLabel}${linkedPkgNote} (Buy Price: 1 ${upperDepCur} = $${depUnitBuyPriceUsd.toFixed(2)} USD | Cost Basis: $${depCostBasisUsd.toFixed(2)} USD)`;
+        const depPriceAuditNote = `Purchase/Deposit of ${netCreditDec.toFixed(depDecimals)} ${upperDepCur} via ${isUpiMethod ? 'UPI' : data.depositMethod}${upiMetaLabel}${bankMetaLabel}${feeAuditSegment}${linkedPkgNote} (Buy Price: 1 ${upperDepCur} = $${depUnitBuyPriceUsd.toFixed(2)} USD | Cost Basis: $${depCostBasisUsd.toFixed(2)} USD)`;
         const deposit = await prisma_1.prisma.depositRequest.create({
             data: {
                 depositCode,
                 userId,
-                amount: new decimal_js_1.default(amountNum).toFixed(8),
+                amount: netCreditDec.toFixed(8),
                 currency: upperDepCur,
                 depositMethod: isUpiMethod ? 'UPI' : data.depositMethod,
                 proofUrl: cleanProofUrl,
@@ -1200,17 +1310,17 @@ class DepositService {
             subject: `Deposit Request Received - ${depositCode}`,
             html: `
         <h3>Deposit / Crypto Purchase Submitted</h3>
-        <p>Your request for <strong>${new decimal_js_1.default(amountNum).toFixed(depDecimals)} ${upperDepCur}</strong> (Indicative Price: <strong>1 ${upperDepCur} = $${depUnitBuyPriceUsd.toFixed(2)} USD</strong> • Total: <strong>$${depCostBasisUsd.toFixed(2)} USD</strong>) via <strong>${data.depositMethod}</strong> has been received.</p>
+        <p>Your request for net credit of <strong>${netCreditDec.toFixed(depDecimals)} ${upperDepCur}</strong>${feeAmountDec.greaterThan(0) ? ` (after ${appliedFeePct.toFixed(1)}% / ${feeAmountDec.toFixed(2)} ${feeCurrency} platform fee)` : ''} (Indicative Price: <strong>1 ${upperDepCur} = $${depUnitBuyPriceUsd.toFixed(2)} USD</strong> • Net Cost Basis: <strong>$${depCostBasisUsd.toFixed(2)} USD</strong>) via <strong>${data.depositMethod}</strong> has been received.</p>
         <p>Reference Code: <strong>${depositCode}</strong></p>
         <p>Transaction Hash / Ref: <code>${normalizedHash || data.txHashOrRef || 'N/A'}</code></p>
         ${cleanProofUrl ? `<p>Proof Explorer Link: <a href="${cleanProofUrl}">${cleanProofUrl}</a></p>` : ''}
         <p>Status: <strong>PENDING REVIEW</strong>. Note: Displayed cryptocurrency prices may vary due to market fluctuations; final execution is based on the applicable price when your request is processed.</p>
       `,
         }).catch(() => { });
-        notification_provider_1.notificationService.sendAdminAlert(`Crypto/Currency Purchase & Deposit Alert: ${new decimal_js_1.default(amountNum).toFixed(depDecimals)} ${upperDepCur} @ $${depUnitBuyPriceUsd.toFixed(2)}/${upperDepCur} [${depositCode}]`, `${user.firstName || 'Client'} (${user.email}) submitted a purchase/deposit for ${new decimal_js_1.default(amountNum).toFixed(depDecimals)} ${upperDepCur} via ${data.depositMethod}.\n` +
-            `Purchase Price at Request: 1 ${upperDepCur} = $${depUnitBuyPriceUsd.toFixed(2)} USD (Total Cost Basis: $${depCostBasisUsd.toFixed(2)} USD)\n` +
+        notification_provider_1.notificationService.sendAdminAlert(`Crypto/Currency Purchase & Deposit Alert: ${netCreditDec.toFixed(depDecimals)} ${upperDepCur} @ $${depUnitBuyPriceUsd.toFixed(2)}/${upperDepCur} [${depositCode}]`, `${user.firstName || 'Client'} (${user.email}) submitted a purchase/deposit for net ${netCreditDec.toFixed(depDecimals)} ${upperDepCur}${feeAmountDec.greaterThan(0) ? ` (Fee ${appliedFeePct.toFixed(1)}%: ${feeAmountDec.toFixed(2)} ${feeCurrency})` : ''} via ${data.depositMethod}.\n` +
+            `Purchase Price at Request: 1 ${upperDepCur} = $${depUnitBuyPriceUsd.toFixed(2)} USD (Net Cost Basis: $${depCostBasisUsd.toFixed(2)} USD)\n` +
             `Ref/TX: ${normalizedHash || data.txHashOrRef || 'N/A'}\n` +
-            `Liquidity Action Required: Ensure ${new decimal_js_1.default(amountNum).toFixed(depDecimals)} ${upperDepCur} reserve liquidity is maintained for future sell requests. Review in Admin → Deposits.`, { depositCode, userId, email: user.email, amount: amountNum, currency: upperDepCur, unitBuyPriceUsd: depUnitBuyPriceUsd.toFixed(2), costBasisUsd: depCostBasisUsd.toFixed(2), depositMethod: data.depositMethod, txHashOrRef: normalizedHash || data.txHashOrRef || null }).catch(() => { });
+            `Liquidity Action Required: Ensure ${netCreditDec.toFixed(depDecimals)} ${upperDepCur} reserve liquidity is maintained for future sell requests. Review in Admin → Deposits.`, { depositCode, userId, email: user.email, amount: netCreditDec.toNumber(), feePercent: appliedFeePct, feeAmount: feeAmountDec.toFixed(2), feeCurrency, currency: upperDepCur, unitBuyPriceUsd: depUnitBuyPriceUsd.toFixed(2), costBasisUsd: depCostBasisUsd.toFixed(2), depositMethod: data.depositMethod, txHashOrRef: normalizedHash || data.txHashOrRef || null }).catch(() => { });
         const isCryptoDep = !['USD', 'INR', 'EUR', 'GBP', 'AED'].includes(upperDepCur);
         adminActivityStream_service_1.adminActivityStreamService
             .recordEvent({
@@ -1221,10 +1331,10 @@ class DepositService {
             category: isCryptoDep ? 'CRYPTO_BUY' : 'DEPOSIT',
             action: isCryptoDep ? 'BUY' : 'DEPOSIT',
             asset: upperDepCur,
-            amount: new decimal_js_1.default(amountNum).toFixed(depDecimals),
+            amount: netCreditDec.toFixed(depDecimals),
             fiatValueUsd: depCostBasisUsd.toFixed(2),
-            feeAmount: isUpiMethod ? '0.00' : undefined,
-            feeCurrency: upperDepCur,
+            feeAmount: feeAmountDec.toFixed(2),
+            feeCurrency,
             status: 'PENDING',
             paymentStatus: isUpiMethod || data.depositMethod === 'BANK_WIRE' ? 'UNDER_REVIEW' : 'AWAITING_PAYMENT',
             lifecycleStage: isUpiMethod
@@ -1233,8 +1343,16 @@ class DepositService {
             txHash: normalizedHash || data.txHashOrRef || null,
             paymentMethod: isUpiMethod ? 'UPI' : data.depositMethod,
             edgeCaseFlag: 'PENDING',
-            summary: `${isUpiMethod ? 'UPI' : data.depositMethod} ${isCryptoDep ? 'Crypto Buy' : 'Deposit'} (${depositCode}): ${new decimal_js_1.default(amountNum).toFixed(depDecimals)} ${upperDepCur} ($${depCostBasisUsd.toFixed(2)} USD)`,
-            metadata: { depositId: deposit.id, proofUrl: cleanProofUrl, unitBuyPriceUsd: depUnitBuyPriceUsd.toFixed(2) },
+            summary: `${isUpiMethod ? 'UPI' : data.depositMethod} ${isCryptoDep ? 'Crypto Buy' : 'Deposit'} (${depositCode}): Net ${netCreditDec.toFixed(depDecimals)} ${upperDepCur}${feeAmountDec.greaterThan(0) ? ` (Fee ${appliedFeePct.toFixed(1)}%: ${feeAmountDec.toFixed(2)} ${feeCurrency})` : ''} ($${depCostBasisUsd.toFixed(2)} USD)`,
+            metadata: {
+                depositId: deposit.id,
+                proofUrl: cleanProofUrl,
+                unitBuyPriceUsd: depUnitBuyPriceUsd.toFixed(2),
+                feePercent: appliedFeePct,
+                feeAmount: feeAmountDec.toFixed(2),
+                feeCurrency,
+                grossAmount: grossAmountForAudit.toFixed(depDecimals),
+            },
         })
             .catch(() => { });
         return deposit;

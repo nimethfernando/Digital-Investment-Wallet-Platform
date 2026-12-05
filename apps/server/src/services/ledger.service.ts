@@ -360,24 +360,30 @@ export class LedgerService {
       const revenueAccount = `PLATFORM_FEE_REVENUE_${upperCur}`;
 
       let avoraMarginDec = new Decimal(0);
+      let avoraMarginCur = upperCur;
       if (freshDeposit.depositMethod === 'RAZORPAY' || /Avora Margin:/i.test(combinedNotes)) {
-        const match = combinedNotes.match(/Avora Margin:\s*\$?([\d,]+(?:\.\d+)?)/i);
+        const match = combinedNotes.match(/Avora Margin:\s*\$?([\d,]+(?:\.\d+)?)(?:\s+([A-Z]{3,5}))?/i);
         if (match) {
           const parsedMargin = new Decimal(match[1].replace(/,/g, ''));
           if (parsedMargin.isFinite() && parsedMargin.greaterThan(0)) {
             avoraMarginDec = new Decimal(parsedMargin.toFixed(8));
+            if (match[2]) {
+              avoraMarginCur = match[2].toUpperCase();
+            } else if (['BTC', 'ETH'].includes(upperCur)) {
+              avoraMarginCur = 'USD';
+            }
           }
         }
       }
 
+      const marginInSameCurrency = avoraMarginDec.greaterThan(0) && avoraMarginCur === upperCur;
       const journalEntries: any[] = [
         {
           accountId: assetAccount,
           direction: 'DEBIT',
-          amount:
-            avoraMarginDec.greaterThan(0) && ['USD', 'USDT', 'USDC'].includes(upperCur)
-              ? amountDec.plus(avoraMarginDec).toFixed(8)
-              : amountDec.toFixed(8),
+          amount: marginInSameCurrency
+            ? amountDec.plus(avoraMarginDec).toFixed(8)
+            : amountDec.toFixed(8),
           currency: upperCur,
         },
         {
@@ -390,7 +396,7 @@ export class LedgerService {
       ];
 
       if (avoraMarginDec.greaterThan(0)) {
-        if (['USD', 'USDT', 'USDC'].includes(upperCur)) {
+        if (marginInSameCurrency) {
           journalEntries.push({
             accountId: revenueAccount,
             direction: 'CREDIT',
@@ -398,19 +404,20 @@ export class LedgerService {
             currency: upperCur,
           });
         } else {
-          // For BTC/ETH purchases paid via USD card/gateway, keep fee revenue balanced in USD
+          // For BTC/ETH or cross-currency purchases where platform fee is collected in USD/fiat
+          const feeCur = avoraMarginCur || 'USD';
           journalEntries.push(
             {
-              accountId: 'PLATFORM_TREASURY_USD',
+              accountId: `PLATFORM_TREASURY_${feeCur}`,
               direction: 'DEBIT',
               amount: avoraMarginDec.toFixed(8),
-              currency: 'USD',
+              currency: feeCur,
             },
             {
-              accountId: 'PLATFORM_FEE_REVENUE_USD',
+              accountId: `PLATFORM_FEE_REVENUE_${feeCur}`,
               direction: 'CREDIT',
               amount: avoraMarginDec.toFixed(8),
-              currency: 'USD',
+              currency: feeCur,
             }
           );
         }
@@ -448,20 +455,22 @@ export class LedgerService {
       });
 
       if (avoraMarginDec.greaterThan(0)) {
+        const feeTxCur = marginInSameCurrency ? upperCur : avoraMarginCur || 'USD';
+        const feeDp = ['BTC', 'ETH'].includes(feeTxCur) ? 8 : 2;
         await tx.transaction.create({
           data: {
-            transactionCode: `TX-RZPF-${params.depositCode.slice(-12)}`,
+            transactionCode: `TX-DFEE-${params.depositCode.slice(-12)}`,
             userId: params.userId,
             type: TransactionType.FEE,
             amount: avoraMarginDec.toFixed(8),
-            currency: upperCur,
+            currency: feeTxCur,
             status: TransactionStatus.COMPLETED,
             balanceBefore: balAfter.toFixed(8),
             balanceAfter: balAfter.toFixed(8),
             settlementReference: params.depositCode,
             createdBy: params.reviewedBy,
             idempotencyKey: `${idempotencyKey}-FEE`,
-            notes: `Avora Bank Razorpay platform margin collected on deposit ${params.depositCode}`,
+            notes: `Avora Bank ${freshDeposit.depositMethod} platform fee (${avoraMarginDec.toFixed(feeDp)} ${feeTxCur}) collected on deposit ${params.depositCode}`,
           },
         });
       }

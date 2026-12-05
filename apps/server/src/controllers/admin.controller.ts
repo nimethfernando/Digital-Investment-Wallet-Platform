@@ -4840,6 +4840,10 @@ export class AdminController {
         withdrawal_fx_spread_percent: configMap['withdrawal_fx_spread_percent'] || '0.0',
         withdrawal_min_amount_usd: configMap['withdrawal_min_amount_usd'] || '10.0',
         withdrawal_trc20_enabled: configMap['withdrawal_trc20_enabled'] || 'false',
+        deposit_bank_wire_fee_percent: configMap['deposit_bank_wire_fee_percent'] ?? '5.0',
+        deposit_upi_fee_percent: configMap['deposit_upi_fee_percent'] ?? '0.0',
+        deposit_crypto_fee_percent: configMap['deposit_crypto_fee_percent'] ?? '0.0',
+        fx_zero_loss_guard_enabled: configMap['fx_zero_loss_guard_enabled'] ?? 'true',
         p2p_fee_percent: configMap['p2p_fee_percent'] || '0.0',
         p2p_security_deposit_usd: configMap['p2p_security_deposit_usd'] || '50',
         p2p_min_transfer_usd: configMap['p2p_min_transfer_usd'] || '10',
@@ -4893,6 +4897,10 @@ export class AdminController {
         'withdrawal_fx_spread_percent',
         'withdrawal_min_amount_usd',
         'withdrawal_trc20_enabled',
+        'deposit_bank_wire_fee_percent',
+        'deposit_upi_fee_percent',
+        'deposit_crypto_fee_percent',
+        'fx_zero_loss_guard_enabled',
         'razorpay_commission_percent',
         'razorpay_gateway_fee_percent',
         'razorpay_key_id',
@@ -9804,23 +9812,44 @@ export class AdminController {
   }
 
   /**
-   * Admin: Update real-time currency exchange rate overrides (for Remittance, OTC, P2P & Withdrawals)
+   * Admin: Update real-time currency exchange rate overrides, per-currency % adjustments,
+   * and Zero-Loss FX Guard (for Remittance, Buy Crypto, OTC, P2P & Withdrawals)
    */
   async updateExchangeRates(req: Request, res: Response, next: NextFunction) {
     try {
       const adminUserId = (req as any).user?.id ? String((req as any).user.id) : undefined;
-      const { overrides, replaceAll, syncHouseP2pOffers } = req.body || {};
+      const { overrides, adjustments, zeroLossGuardEnabled, replaceAll, syncHouseP2pOffers } = req.body || {};
 
-      if (!overrides || typeof overrides !== 'object') {
-        return res.status(400).json({ success: false, message: 'Exchange rate overrides map is required' });
+      if (
+        overrides === undefined &&
+        adjustments === undefined &&
+        typeof zeroLossGuardEnabled !== 'boolean'
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'At least one of overrides, adjustments, or zeroLossGuardEnabled is required',
+        });
       }
 
-      const updated = await rateService.updateAdminRateOverrides(overrides, Boolean(replaceAll));
+      const updated = await rateService.updateAdminRateControls({
+        overrides: overrides && typeof overrides === 'object' ? overrides : undefined,
+        adjustments: adjustments && typeof adjustments === 'object' ? adjustments : undefined,
+        zeroLossGuardEnabled:
+          typeof zeroLossGuardEnabled === 'boolean' ? zeroLossGuardEnabled : undefined,
+        replaceAll: Boolean(replaceAll),
+      });
 
       // Optionally sync default Avora house P2P offers when admin sets a new reference rate
       let syncedOffersCount = 0;
       if (syncHouseP2pOffers !== false) {
-        const touchedCurrencies = Object.keys(overrides).map((c) => c.trim().toUpperCase()).filter(Boolean);
+        const touchedCurrencies = Array.from(
+          new Set([
+            ...Object.keys(overrides && typeof overrides === 'object' ? overrides : {}),
+            ...Object.keys(adjustments && typeof adjustments === 'object' ? adjustments : {}),
+          ])
+        )
+          .map((c) => c.trim().toUpperCase())
+          .filter(Boolean);
         if (touchedCurrencies.length > 0) {
           const houseOffers = await prisma.p2POffer.findMany({
             where: {
@@ -9856,15 +9885,19 @@ export class AdminController {
           entity: 'CmsSetting',
           details: JSON.stringify({
             updatedOverrides: overrides,
+            updatedAdjustments: adjustments,
+            zeroLossGuardEnabled: updated.zeroLossGuardEnabled,
+            clampedCurrencies: Object.keys(updated.zeroLossClamped || {}),
             replaceAll: Boolean(replaceAll),
             syncedOffersCount,
           }),
         },
       });
 
+      const clampCount = Object.keys(updated.zeroLossClamped || {}).length;
       res.json({
         success: true,
-        message: `Live platform exchange rates updated (${Object.keys(updated.overrides).length} active overrides${syncedOffersCount ? `, synced ${syncedOffersCount} house P2P ads` : ''}).`,
+        message: `Live platform exchange rates updated (${Object.keys(updated.overrides).length} overrides, ${Object.keys(updated.adjustments || {}).length} auto-synced % spreads${clampCount ? `, ${clampCount} protected by Zero-Loss Guard` : ''}${syncedOffersCount ? `, synced ${syncedOffersCount} house P2P ads` : ''}).`,
         data: updated,
       });
     } catch (err) {

@@ -1102,10 +1102,35 @@ export class BscDepositMonitorService {
       return true;
     }
 
+    // Read Admin-configurable on-chain deposit fee (default 0% — non-OTC regular wallet deposits only)
+    let onchainFeePct = 0;
+    try {
+      const feeSetting = await prisma.cmsSetting.findUnique({
+        where: { key: 'deposit_crypto_fee_percent' },
+      });
+      if (feeSetting?.value) {
+        const parsed = parseFloat(feeSetting.value);
+        if (Number.isFinite(parsed) && parsed > 0 && parsed <= 50) {
+          onchainFeePct = Number(parsed.toFixed(4));
+        }
+      }
+    } catch {}
+
+    const grossOnchainDec = new Decimal(creditAmountStr);
+    const onchainFeeDec =
+      onchainFeePct > 0
+        ? new Decimal(grossOnchainDec.times(onchainFeePct).div(100).toFixed(8))
+        : new Decimal(0);
+    const netOnchainCreditDec = Decimal.max(new Decimal(0), grossOnchainDec.minus(onchainFeeDec));
+    const netOnchainCreditStr = netOnchainCreditDec.toFixed(8);
+    const onchainFeeNote = onchainFeeDec.greaterThan(0)
+      ? ` | Gross Detected: ${grossOnchainDec.toFixed(2)} USDT | On-Chain Deposit Fee (${onchainFeePct.toFixed(2)}%): Avora Margin: ${onchainFeeDec.toFixed(2)} ${deposit.currency || 'USDT'} | Net Credited: ${netOnchainCreditDec.toFixed(2)} USDT`
+      : '';
+
     await prisma.depositRequest.update({
       where: { id: deposit.id },
       data: {
-        amount: creditAmountStr,
+        amount: netOnchainCreditStr,
         detectedAmount: creditAmountStr,
         txHashOrRef: event.txHash,
         proofUrl: explorerUrl,
@@ -1114,6 +1139,7 @@ export class BscDepositMonitorService {
         confirmations: event.confirmations,
         blockNumber: event.blockNumber,
         detectedAt: deposit.detectedAt || now,
+        ...(onchainFeeNote ? { adminNotes: `${deposit.adminNotes || ''}${onchainFeeNote}` } : {}),
       },
     });
 
@@ -1121,10 +1147,10 @@ export class BscDepositMonitorService {
       depositId: deposit.id,
       depositCode: deposit.depositCode,
       userId: deposit.userId,
-      amount: creditAmountStr,
+      amount: netOnchainCreditStr,
       currency: deposit.currency || 'USDT',
       reviewedBy: 'BSC_BLOCKCHAIN_MONITOR',
-      notes: `${deposit.adminNotes || ''} | Auto-Confirmed on BNB Smart Chain (${event.confirmations}/${requiredConfs} confirmations) | TX: ${event.txHash}`,
+      notes: `${deposit.adminNotes || ''}${onchainFeeNote} | Auto-Confirmed on BNB Smart Chain (${event.confirmations}/${requiredConfs} confirmations) | TX: ${event.txHash}`,
       txHash: event.txHash,
     });
 
@@ -1146,7 +1172,7 @@ export class BscDepositMonitorService {
           subject: `USDT Deposit Confirmed on BNB Smart Chain - ${deposit.depositCode}`,
           html: `
             <h3>Payment Confirmed ✓</h3>
-            <p><strong>${event.amountDecimal.toFixed(2)} USDT</strong> has been confirmed on <strong>${BSC_NETWORK_LABEL}</strong> (${event.confirmations} block confirmations) and credited to your Avora Bank wallet.</p>
+            <p><strong>${netOnchainCreditDec.toFixed(2)} USDT</strong>${onchainFeeDec.greaterThan(0) ? ` (after ${onchainFeePct.toFixed(1)}% / ${onchainFeeDec.toFixed(2)} USDT deposit fee on ${grossOnchainDec.toFixed(2)} USDT received)` : ''} has been confirmed on <strong>${BSC_NETWORK_LABEL}</strong> (${event.confirmations} block confirmations) and credited to your Avora Bank wallet.</p>
             <p>Transaction Hash: <code>${event.txHash}</code></p>
             <p><a href="${explorerUrl}">View Transaction on BscScan →</a></p>
             <p>New Available Balance: <strong>${approval.balanceAfter} USDT</strong></p>
@@ -1163,20 +1189,20 @@ export class BscDepositMonitorService {
         category: 'DEPOSIT',
         action: 'DEPOSIT',
         asset: deposit.currency || 'USDT',
-        amount: event.amountDecimal.toFixed(2),
-        fiatValueUsd: event.amountDecimal.toFixed(2),
-        feeAmount: '0.00',
+        amount: netOnchainCreditDec.toFixed(2),
+        fiatValueUsd: netOnchainCreditDec.toFixed(2),
+        feeAmount: onchainFeeDec.toFixed(2),
         feeCurrency: deposit.currency || 'USDT',
         status: 'COMPLETED',
         paymentStatus: 'CONFIRMED',
         lifecycleStage: `4/4 Confirmed on BSC (${event.confirmations} confs) & Wallet Credited`,
         balanceAfter: approval.balanceAfter,
-        balanceDelta: `+${event.amountDecimal.toFixed(2)} ${deposit.currency || 'USDT'}`,
+        balanceDelta: `+${netOnchainCreditDec.toFixed(2)} ${deposit.currency || 'USDT'}`,
         txHash: event.txHash,
         paymentMethod: 'USDT_BEP20',
         edgeCaseFlag: 'NONE',
-        summary: `BEP-20 deposit ${deposit.depositCode} auto-confirmed & credited: +${event.amountDecimal.toFixed(2)} USDT (New Balance: ${approval.balanceAfter})`,
-        metadata: { confirmations: event.confirmations, explorerUrl },
+        summary: `BEP-20 deposit ${deposit.depositCode} auto-confirmed & credited: +${netOnchainCreditDec.toFixed(2)} USDT${onchainFeeDec.greaterThan(0) ? ` (Fee: ${onchainFeeDec.toFixed(2)} USDT)` : ''} (New Balance: ${approval.balanceAfter})`,
+        metadata: { confirmations: event.confirmations, explorerUrl, feePercent: onchainFeePct },
       })
       .catch(() => {});
 

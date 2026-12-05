@@ -153,6 +153,7 @@ const INITIAL_BEP20_META: NetworkConfig = {
 
 const DEFAULT_BANK_WIRE = {
   currency: 'USD',
+  depositFeePercent: 5.0,
   bankName: 'Avora Bank (Bank of Georgia)',
   beneficiary: 'Avora Bank',
   iban: 'GE51BG0000000613125640',
@@ -220,6 +221,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
     keyId: (process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || null) as string | null,
   });
   const [upiMethods, setUpiMethods] = useState<UpiMethodItem[]>([]);
+  const [upiFeePercent, setUpiFeePercent] = useState<number>(0);
   const [selectedUpiId, setSelectedUpiId] = useState<string>('');
   const [upiQrDataUrl, setUpiQrDataUrl] = useState<string>('');
   const [uploadingProof, setUploadingProof] = useState<boolean>(false);
@@ -313,6 +315,10 @@ export const DepositModal: React.FC<DepositModalProps> = ({
             });
           }
           if (res.data.data.upi) {
+            if (res.data.data.upi.depositFeePercent !== undefined) {
+              const uf = Number(res.data.data.upi.depositFeePercent);
+              if (Number.isFinite(uf) && uf >= 0) setUpiFeePercent(uf);
+            }
             const rawMethods = Array.isArray(res.data.data.upi.methods) ? res.data.data.upi.methods : [];
             const activeList: UpiMethodItem[] = rawMethods.filter(
               (m: UpiMethodItem) => m.isActive && Boolean(m.upiId)
@@ -1043,7 +1049,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                   }`}
                 >
                   <QrCode className="w-3.5 h-3.5 shrink-0" />
-                  <span>UPI (0% Fee)</span>
+                  <span>UPI ({upiFeePercent > 0 ? `${upiFeePercent}% Fee` : '0% Fee'})</span>
                 </button>
               )}
               {isCardsRailEnabled && (
@@ -1071,7 +1077,9 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                   }`}
                 >
                   <Building2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Bank Wire</span>
+                  <span>
+                    Bank Wire{Number(bankWire?.depositFeePercent ?? 5) > 0 ? ` (${Number(bankWire?.depositFeePercent ?? 5)}%)` : ''}
+                  </span>
                 </button>
               )}
             </div>
@@ -2191,6 +2199,29 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                           onChange={(e) => setDepositAmount(e.target.value)}
                           className="w-full px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-mono text-base font-bold outline-none"
                         />
+                        {(() => {
+                          const bwFeePct = Number(bankWire?.depositFeePercent ?? 5);
+                          const grossVal = parseFloat(depositAmount) || 0;
+                          const feeVal = grossVal * (bwFeePct / 100);
+                          const netVal = Math.max(0, grossVal - feeVal);
+                          const cur = activeBankAccount?.currency || 'USD';
+                          return (
+                            <div className="mt-2 p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px] space-y-1">
+                              <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                                <span>Gross Wire Amount:</span>
+                                <span className="font-mono font-bold">{grossVal.toFixed(2)} {cur}</span>
+                              </div>
+                              <div className="flex justify-between text-amber-700 dark:text-amber-300">
+                                <span>Bank Wire Processing Fee ({bwFeePct.toFixed(1)}%):</span>
+                                <span className="font-mono font-bold">-{feeVal.toFixed(2)} {cur}</span>
+                              </div>
+                              <div className="flex justify-between text-emerald-700 dark:text-emerald-400 font-extrabold pt-1 border-t border-amber-200/70 dark:border-amber-800/50">
+                                <span>Net Credited to Wallet:</span>
+                                <span className="font-mono">{netVal.toFixed(2)} {cur}</span>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">

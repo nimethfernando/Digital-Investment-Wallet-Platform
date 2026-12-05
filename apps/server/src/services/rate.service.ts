@@ -1,16 +1,29 @@
 import { prisma } from '../lib/prisma';
 
+export interface ZeroLossClampInfo {
+  requestedRate: number;
+  marketRate: number;
+  effectiveRate: number;
+  reason: string;
+}
+
 export interface LiveRatesResult {
   base: string;
   source: string;
   lastUpdated: string;
   timestamp: number;
+  autoSyncIntervalSeconds: number;
+  zeroLossGuardEnabled: boolean;
   rates: Record<string, number>;
   marketRates: Record<string, number>;
   overrides: Record<string, number>;
+  adjustments: Record<string, number>;
+  zeroLossClamped: Record<string, ZeroLossClampInfo>;
 }
 
 const ADMIN_RATES_SETTING_KEY = 'admin_exchange_rate_overrides';
+const ADMIN_RATE_ADJUSTMENTS_KEY = 'admin_exchange_rate_adjustments';
+const FX_ZERO_LOSS_GUARD_KEY = 'fx_zero_loss_guard_enabled';
 
 export class RateService {
   private cachedRates: Record<string, number> = {
@@ -69,37 +82,56 @@ export class RateService {
 
   private lastFetched = 0;
   private lastUpdatedString: string = new Date().toISOString();
-  private readonly CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes cache
-  private readonly OVERRIDES_TTL_MS = 10 * 1000; // 10 seconds override cache
-  private readonly SOURCE_NAME = 'Open Exchange Rates + Coinbase/CoinGecko (Live Market Feed)';
+  private readonly CACHE_TTL_MS = 60 * 1000; // 60-second live market auto-sync
+  private readonly OVERRIDES_TTL_MS = 10 * 1000; // 10 seconds admin control cache
+  private readonly SOURCE_NAME = 'Open Exchange Rates + Coinbase/CoinGecko (60s Live Auto-Sync)';
   private isFetching = false;
   private cachedOverrides: Record<string, number> = {};
+  private cachedAdjustments: Record<string, number> = {};
+  private cachedZeroLossGuard = true;
   private lastOverridesFetchTime = 0;
 
   /**
-   * Invalidate cached admin exchange rate overrides immediately after admin edits
+   * Invalidate cached admin exchange rate controls immediately after admin edits
    */
   invalidateOverridesCache(): void {
     this.lastOverridesFetchTime = 0;
   }
 
   /**
-   * Load admin-configured currency exchange rate overrides from CmsSetting
+   * Load admin-configured fixed overrides, per-currency % adjustments (auto-synced to live market),
+   * and Zero-Loss Guard flag from CmsSetting in one query.
    */
-  async getAdminOverrides(): Promise<Record<string, number>> {
+  async getAdminRateControls(): Promise<{
+    overrides: Record<string, number>;
+    adjustments: Record<string, number>;
+    zeroLossGuardEnabled: boolean;
+  }> {
     const now = Date.now();
     if (this.lastOverridesFetchTime > 0 && now - this.lastOverridesFetchTime < this.OVERRIDES_TTL_MS) {
-      return { ...this.cachedOverrides };
+      return {
+        overrides: { ...this.cachedOverrides },
+        adjustments: { ...this.cachedAdjustments },
+        zeroLossGuardEnabled: this.cachedZeroLossGuard,
+      };
     }
 
     try {
-      const setting = await prisma.cmsSetting.findUnique({
-        where: { key: ADMIN_RATES_SETTING_KEY },
+      const rows = await prisma.cmsSetting.findMany({
+        where: {
+          key: {
+            in: [ADMIN_RATES_SETTING_KEY, ADMIN_RATE_ADJUSTMENTS_KEY, FX_ZERO_LOSS_GUARD_KEY],
+          },
+        },
       });
 
+      const byKey = new Map<string, string>();
+      rows.forEach((r) => byKey.set(r.key, r.value));
+
       const parsedOverrides: Record<string, number> = {};
-      if (setting?.value) {
-        const raw = JSON.parse(setting.value);
+      const rawOverridesStr = byKey.get(ADMIN_RATES_SETTING_KEY);
+      if (rawOverridesStr) {
+        const raw = JSON.parse(rawOverridesStr);
         if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
           for (const [key, val] of Object.entries(raw)) {
             const upper = String(key).trim().toUpperCase();
@@ -111,17 +143,62 @@ export class RateService {
         }
       }
 
+      const parsedAdjustments: Record<string, number> = {};
+      const rawAdjStr = byKey.get(ADMIN_RATE_ADJUSTMENTS_KEY);
+      if (rawAdjStr) {
+        const raw = JSON.parse(rawAdjStr);
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          for (const [key, val] of Object.entries(raw)) {
+            const upper = String(key).trim().toUpperCase();
+            const num = Number(val);
+            if (upper && upper !== 'USD' && Number.isFinite(num) && num >= -25 && num <= 25 && num !== 0) {
+              parsedAdjustments[upper] = Number(num.toFixed(4));
+            }
+          }
+        }
+      }
+
+      const rawGuard = byKey.get(FX_ZERO_LOSS_GUARD_KEY);
+      const zeroLossGuardEnabled = rawGuard !== undefined ? String(rawGuard).toLowerCase() !== 'false' : true;
+
       this.cachedOverrides = parsedOverrides;
+      this.cachedAdjustments = parsedAdjustments;
+      this.cachedZeroLossGuard = zeroLossGuardEnabled;
       this.lastOverridesFetchTime = now;
-      return { ...this.cachedOverrides };
+
+      return {
+        overrides: { ...this.cachedOverrides },
+        adjustments: { ...this.cachedAdjustments },
+        zeroLossGuardEnabled: this.cachedZeroLossGuard,
+      };
     } catch (err: any) {
-      console.warn(`[RateService] Failed to load admin rate overrides: ${err.message}`);
-      return { ...this.cachedOverrides };
+      console.warn(`[RateService] Failed to load admin rate controls: ${err.message}`);
+      return {
+        overrides: { ...this.cachedOverrides },
+        adjustments: { ...this.cachedAdjustments },
+        zeroLossGuardEnabled: this.cachedZeroLossGuard,
+      };
     }
   }
 
   /**
-   * Fetch live forex rates against USD with in-memory caching, fallback, and admin overrides
+   * Load admin-configured currency exchange rate overrides from CmsSetting
+   */
+  async getAdminOverrides(): Promise<Record<string, number>> {
+    const controls = await this.getAdminRateControls();
+    return controls.overrides;
+  }
+
+  /**
+   * Fetch live forex & crypto rates against USD with 60s auto-sync, per-currency Admin % adjustments,
+   * fixed Admin overrides, and Zero-Loss Guard protection.
+   *
+   * Zero-Loss Guard invariant:
+   * Rates are denominated in units of target currency per 1 USD (e.g. INR = 93.07, BTC = 1/65000).
+   * A higher number means paying out MORE fiat or crypto per 1 USD.
+   * When Zero-Loss Guard is enabled, if an Admin fixed override or positive % adjustment exceeds
+   * the live upstream market rate, the effective platform rate is clamped to <= live market rate
+   * so the bank never takes an unintended forex/spot loss if markets move.
    */
   async getLiveRates(): Promise<LiveRatesResult> {
     const now = Date.now();
@@ -129,28 +206,75 @@ export class RateService {
       await this.refreshRates();
     }
 
-    const overrides = await this.getAdminOverrides();
-    const effectiveRates: Record<string, number> = {
-      ...this.cachedRates,
-      ...overrides,
-      USD: 1.0,
-    };
+    const { overrides, adjustments, zeroLossGuardEnabled } = await this.getAdminRateControls();
+    const effectiveRates: Record<string, number> = { ...this.cachedRates };
+    const zeroLossClamped: Record<string, ZeroLossClampInfo> = {};
 
-    const hasOverrides = Object.keys(overrides).length > 0;
+    const allControlledCodes = Array.from(
+      new Set([...Object.keys(adjustments), ...Object.keys(overrides)])
+    ).filter((c) => c !== 'USD');
+
+    for (const code of allControlledCodes) {
+      const marketRate = this.cachedRates[code];
+      const fixedOverride = overrides[code];
+      const pctAdj = adjustments[code];
+
+      let candidate: number;
+      if (fixedOverride && fixedOverride > 0) {
+        candidate = fixedOverride;
+      } else if (pctAdj !== undefined && Number.isFinite(pctAdj) && marketRate && marketRate > 0) {
+        candidate = marketRate * (1 + pctAdj / 100);
+      } else {
+        continue;
+      }
+
+      if (
+        zeroLossGuardEnabled &&
+        code !== 'USDT' &&
+        code !== 'USDC' &&
+        marketRate &&
+        marketRate > 0 &&
+        candidate > marketRate
+      ) {
+        effectiveRates[code] = marketRate;
+        zeroLossClamped[code] = {
+          requestedRate: Number(candidate.toFixed(code === 'BTC' || code === 'ETH' ? 8 : 6)),
+          marketRate: Number(marketRate.toFixed(code === 'BTC' || code === 'ETH' ? 8 : 6)),
+          effectiveRate: Number(marketRate.toFixed(code === 'BTC' || code === 'ETH' ? 8 : 6)),
+          reason:
+            fixedOverride && fixedOverride > 0
+              ? 'Fixed override exceeded live market rate — clamped to live market to prevent FX/spot loss'
+              : 'Positive % adjustment exceeded live market rate — clamped to live market by Zero-Loss Guard',
+        };
+      } else {
+        effectiveRates[code] = candidate;
+      }
+    }
+
+    effectiveRates.USD = 1.0;
+
+    const hasControls = Object.keys(overrides).length > 0 || Object.keys(adjustments).length > 0;
+    const guardTag = zeroLossGuardEnabled ? ' • Zero-Loss Guard ON' : '';
 
     return {
       base: 'USD',
-      source: hasOverrides ? `${this.SOURCE_NAME} + Admin Rate Controls` : this.SOURCE_NAME,
+      source: hasControls
+        ? `${this.SOURCE_NAME} + Admin Rate Controls${guardTag}`
+        : `${this.SOURCE_NAME}${guardTag}`,
       lastUpdated: this.lastUpdatedString,
       timestamp: this.lastFetched || Date.now(),
+      autoSyncIntervalSeconds: Math.round(this.CACHE_TTL_MS / 1000),
+      zeroLossGuardEnabled,
       rates: effectiveRates,
       marketRates: { ...this.cachedRates },
       overrides,
+      adjustments,
+      zeroLossClamped,
     };
   }
 
   /**
-   * Get Admin FX rates overview (live market vs overrides vs effective rates)
+   * Get Admin FX rates overview (live market vs overrides vs % adjustments vs Zero-Loss Guard clamps)
    */
   async getAdminRatesOverview(): Promise<LiveRatesResult> {
     this.invalidateOverridesCache();
@@ -158,44 +282,102 @@ export class RateService {
   }
 
   /**
-   * Persist Admin custom currency rate overrides in real time
+   * Persist Admin custom currency rate overrides, per-currency % adjustments, and Zero-Loss Guard setting
+   */
+  async updateAdminRateControls(params: {
+    overrides?: Record<string, number | string | null>;
+    adjustments?: Record<string, number | string | null>;
+    zeroLossGuardEnabled?: boolean;
+    replaceAll?: boolean;
+  }): Promise<LiveRatesResult> {
+    const current = await this.getAdminRateControls();
+    const replaceAll = Boolean(params.replaceAll);
+
+    if (params.overrides !== undefined) {
+      const nextOverrides: Record<string, number> = replaceAll ? {} : { ...current.overrides };
+      if (params.overrides && typeof params.overrides === 'object') {
+        for (const [key, val] of Object.entries(params.overrides)) {
+          const upper = String(key).trim().toUpperCase();
+          if (!upper || upper === 'USD') continue;
+          if (val === null || val === undefined || val === '') {
+            delete nextOverrides[upper];
+            continue;
+          }
+          const num = Number(val);
+          if (!Number.isFinite(num) || num <= 0) {
+            delete nextOverrides[upper];
+          } else {
+            nextOverrides[upper] = num;
+          }
+        }
+      }
+      await prisma.cmsSetting.upsert({
+        where: { key: ADMIN_RATES_SETTING_KEY },
+        update: { value: JSON.stringify(nextOverrides) },
+        create: {
+          group: 'COMMISSION',
+          key: ADMIN_RATES_SETTING_KEY,
+          value: JSON.stringify(nextOverrides),
+          description: 'Real-time Admin currency exchange rate overrides (units per 1 USD)',
+        },
+      });
+    }
+
+    if (params.adjustments !== undefined) {
+      const nextAdj: Record<string, number> = replaceAll ? {} : { ...current.adjustments };
+      if (params.adjustments && typeof params.adjustments === 'object') {
+        for (const [key, val] of Object.entries(params.adjustments)) {
+          const upper = String(key).trim().toUpperCase();
+          if (!upper || upper === 'USD') continue;
+          if (val === null || val === undefined || val === '') {
+            delete nextAdj[upper];
+            continue;
+          }
+          const num = Number(val);
+          if (!Number.isFinite(num) || num === 0 || num < -25 || num > 25) {
+            delete nextAdj[upper];
+          } else {
+            nextAdj[upper] = Number(num.toFixed(4));
+          }
+        }
+      }
+      await prisma.cmsSetting.upsert({
+        where: { key: ADMIN_RATE_ADJUSTMENTS_KEY },
+        update: { value: JSON.stringify(nextAdj) },
+        create: {
+          group: 'COMMISSION',
+          key: ADMIN_RATE_ADJUSTMENTS_KEY,
+          value: JSON.stringify(nextAdj),
+          description: 'Real-time Admin per-currency % spread adjustment auto-synced with live market rates',
+        },
+      });
+    }
+
+    if (typeof params.zeroLossGuardEnabled === 'boolean') {
+      await prisma.cmsSetting.upsert({
+        where: { key: FX_ZERO_LOSS_GUARD_KEY },
+        update: { value: params.zeroLossGuardEnabled ? 'true' : 'false' },
+        create: {
+          group: 'COMMISSION',
+          key: FX_ZERO_LOSS_GUARD_KEY,
+          value: params.zeroLossGuardEnabled ? 'true' : 'false',
+          description: 'Zero-Loss FX Guard clamping stale fixed overrides to <= live market rate',
+        },
+      });
+    }
+
+    this.invalidateOverridesCache();
+    return this.getLiveRates();
+  }
+
+  /**
+   * Backwards-compatible wrapper for fixed overrides only
    */
   async updateAdminRateOverrides(
     updates: Record<string, number | string | null>,
     replaceAll = false
   ): Promise<LiveRatesResult> {
-    const nextOverrides: Record<string, number> = replaceAll ? {} : await this.getAdminOverrides();
-
-    if (updates && typeof updates === 'object') {
-      for (const [key, val] of Object.entries(updates)) {
-        const upper = String(key).trim().toUpperCase();
-        if (!upper || upper === 'USD') continue;
-        if (val === null || val === undefined || val === '') {
-          delete nextOverrides[upper];
-          continue;
-        }
-        const num = Number(val);
-        if (!Number.isFinite(num) || num <= 0) {
-          delete nextOverrides[upper];
-        } else {
-          nextOverrides[upper] = num;
-        }
-      }
-    }
-
-    await prisma.cmsSetting.upsert({
-      where: { key: ADMIN_RATES_SETTING_KEY },
-      update: { value: JSON.stringify(nextOverrides) },
-      create: {
-        group: 'COMMISSION',
-        key: ADMIN_RATES_SETTING_KEY,
-        value: JSON.stringify(nextOverrides),
-        description: 'Real-time Admin currency exchange rate overrides (units per 1 USD)',
-      },
-    });
-
-    this.invalidateOverridesCache();
-    return this.getLiveRates();
+    return this.updateAdminRateControls({ overrides: updates, replaceAll });
   }
 
   /**
