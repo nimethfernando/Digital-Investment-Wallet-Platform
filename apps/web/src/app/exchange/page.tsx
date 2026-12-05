@@ -36,9 +36,12 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  QrCode,
+  Banknote,
 } from 'lucide-react';
 import { SearchableCountrySelect } from '../../components/SearchableCountrySelect';
 import PaginationControls, { usePagination } from '../../components/PaginationControls';
+import OtcCounterTerminalModal, { OtcCounterOrder } from '../../components/OtcCounterTerminalModal';
 
 const OTC_SETTLEMENT_PRESETS = [
   'Physical Cash',
@@ -74,6 +77,8 @@ interface OtcDeskItem {
   supportedCurrencies: string[];
   settlementMethods: string[];
   customRates?: Record<string, CustomCurrencyRateEntry>;
+  fiatLiquidity?: Record<string, number>;
+  liquidityNote?: string | null;
   securityDeposit: number | string;
   depositStatus: string;
   isOnline: boolean;
@@ -301,6 +306,8 @@ export default function ExchangeDeskPage() {
   const [manageMethodsList, setManageMethodsList] = useState<string[]>(['Physical Cash', 'Bank Transfer']);
   const [manageNewMethodInput, setManageNewMethodInput] = useState<string>('');
   const [manageCustomRates, setManageCustomRates] = useState<Record<string, { buyRate: string; sellRate: string }>>({});
+  const [manageFiatLiquidity, setManageFiatLiquidity] = useState<Record<string, string>>({});
+  const [manageLiquidityNote, setManageLiquidityNote] = useState<string>('');
   const [manageSaving, setManageSaving] = useState<boolean>(false);
   const [manageError, setManageError] = useState<string | null>(null);
   const [manageSuccess, setManageSuccess] = useState<string | null>(null);
@@ -413,6 +420,16 @@ export default function ExchangeDeskPage() {
   const deepLinkInquiryHandledRef = useRef<string | null>(null);
   const inquiryMessagesEndRef = useRef<HTMLDivElement | null>(null);
 
+  // Independent Counter-Based OTC Terminal (Desk Operator Orders & QR Codes)
+  const [counterOrders, setCounterOrders] = useState<OtcCounterOrder[]>([]);
+  const [counterModalOpen, setCounterModalOpen] = useState<boolean>(false);
+  const [activeCounterOrder, setActiveCounterOrder] = useState<OtcCounterOrder | null>(null);
+  const [counterCodeLookup, setCounterCodeLookup] = useState<string>('');
+  const [counterLookupLoading, setCounterLookupLoading] = useState<boolean>(false);
+  const [counterLookupError, setCounterLookupError] = useState<string | null>(null);
+  const deepLinkCounterHandledRef = useRef<string | null>(null);
+  const prevCounterStatusesRef = useRef<Record<string, string>>({});
+
   // Benchmark Rates & Dynamic OTC Commission Structure (Default: 1.5% Broker + 0.5% Platform = 2.0%)
   const [baseRates, setBaseRates] = useState<Record<string, number>>({
     USD: 1.0,
@@ -434,7 +451,7 @@ export default function ExchangeDeskPage() {
   const [ratesLoading, setRatesLoading] = useState<boolean>(false);
   const [ratesSource, setRatesSource] = useState<string>('Live Market Feed');
 
-  const clearDeepLinkQueryParam = useCallback((paramName: 'inquiryId' | 'tradeId') => {
+  const clearDeepLinkQueryParam = useCallback((paramName: 'inquiryId' | 'tradeId' | 'counterCode') => {
     if (typeof window === 'undefined') return;
     const url = new URL(window.location.href);
     if (url.searchParams.has(paramName)) {
@@ -443,6 +460,12 @@ export default function ExchangeDeskPage() {
       window.history.replaceState(null, '', `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
     }
   }, []);
+
+  const closeCounterModal = useCallback(() => {
+    setCounterModalOpen(false);
+    deepLinkCounterHandledRef.current = null;
+    clearDeepLinkQueryParam('counterCode');
+  }, [clearDeepLinkQueryParam]);
 
   const closeInquiryModal = useCallback(() => {
     setInquiryModalOpen(false);
@@ -667,6 +690,62 @@ export default function ExchangeDeskPage() {
     }
   };
 
+  const fetchCounterOrders = async () => {
+    if (!user) return;
+    try {
+      const res = await api.get('/otc/counter-orders');
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        const nextOrders: OtcCounterOrder[] = res.data.data;
+        let shouldRefreshBalance = false;
+        const prevMap = prevCounterStatusesRef.current;
+        const nextMap: Record<string, string> = {};
+        for (const o of nextOrders) {
+          nextMap[o.id] = o.status;
+          const prevStatus = prevMap[o.id];
+          if (
+            prevStatus &&
+            prevStatus !== o.status &&
+            (o.status === 'COMPLETED' || o.status === 'USDT_CONFIRMED' || o.status === 'CANCELLED')
+          ) {
+            shouldRefreshBalance = true;
+          }
+        }
+        prevCounterStatusesRef.current = nextMap;
+        setCounterOrders(nextOrders);
+        if (shouldRefreshBalance) {
+          fetchWalletBalances();
+          notifyBalanceUpdated();
+        }
+      }
+    } catch {
+      // ignore unauthenticated errors
+    }
+  };
+
+  const handleLookupCounterCode = async (e?: React.FormEvent, explicitCode?: string) => {
+    if (e) e.preventDefault();
+    const targetCode = (explicitCode ?? counterCodeLookup).trim();
+    if (!targetCode) return;
+    if (!user) {
+      router.push(`/login?redirect=${encodeURIComponent(`/exchange?counterCode=${targetCode}`)}`);
+      return;
+    }
+    setCounterLookupLoading(true);
+    setCounterLookupError(null);
+    try {
+      const res = await api.get(`/otc/counter-orders/${encodeURIComponent(targetCode)}`);
+      if (res.data?.success && res.data?.data) {
+        setActiveCounterOrder(res.data.data);
+        setCounterModalOpen(true);
+        setCounterCodeLookup('');
+      }
+    } catch (err: any) {
+      setCounterLookupError(extractErrorMessage(err, `Counter Order "${targetCode}" not found.`));
+    } finally {
+      setCounterLookupLoading(false);
+    }
+  };
+
   const fetchMyDesk = async () => {
     if (!user) return;
     try {
@@ -695,6 +774,7 @@ export default function ExchangeDeskPage() {
         : ['Physical Cash', 'Bank Transfer']
     );
     const rateDraft: Record<string, { buyRate: string; sellRate: string }> = {};
+    const liqDraft: Record<string, string> = {};
     (deskToManage.supportedCurrencies || ['USD'])
       .filter((c) => c !== 'USDT')
       .forEach((c) => {
@@ -703,8 +783,12 @@ export default function ExchangeDeskPage() {
           buyRate: cr.buyRate ? String(cr.buyRate) : '',
           sellRate: cr.sellRate ? String(cr.sellRate) : '',
         };
+        const liqVal = deskToManage.fiatLiquidity?.[c];
+        liqDraft[c] = liqVal && liqVal > 0 ? String(liqVal) : '';
       });
     setManageCustomRates(rateDraft);
+    setManageFiatLiquidity(liqDraft);
+    setManageLiquidityNote(deskToManage.liquidityNote || '');
     setManageDeskModalOpen(true);
   };
 
@@ -730,6 +814,14 @@ export default function ExchangeDeskPage() {
         }
       });
 
+      const sanitizedFiatLiquidity: Record<string, number> = {};
+      Object.entries(manageFiatLiquidity).forEach(([cur, rawVal]) => {
+        const num = parseFloat(rawVal);
+        if (Number.isFinite(num) && num > 0) {
+          sanitizedFiatLiquidity[cur.toUpperCase()] = num;
+        }
+      });
+
       const res = await api.patch('/otc/my-desk', {
         isOnline: manageOnline,
         buyRateMarginPct: parseFloat(manageBuyMargin) || 0,
@@ -737,11 +829,13 @@ export default function ExchangeDeskPage() {
         supportedCurrencies: parsedCurrencies.length > 0 ? parsedCurrencies : ['USDT', 'USD'],
         settlementMethods: manageMethodsList.length > 0 ? manageMethodsList : ['Bank Transfer'],
         customRates: sanitizedRates,
+        fiatLiquidity: sanitizedFiatLiquidity,
+        liquidityNote: manageLiquidityNote.trim(),
       });
 
       if (res.data?.success) {
         setMyDesk(res.data.data);
-        setManageSuccess('Your OTC Desk rates, margins & payment methods have been updated live!');
+        setManageSuccess('Your OTC Desk rates, fiat liquidity & payment methods have been updated live!');
         fetchDesks();
         refreshUser();
       }
@@ -765,11 +859,16 @@ export default function ExchangeDeskPage() {
       setActiveTrade(null);
       setActiveQuote(null);
       setMessages([]);
+      setCounterModalOpen(false);
+      setActiveCounterOrder(null);
+      setCounterOrders([]);
       setWalletBalances({});
       setPendingWalletBalances({});
       prevTradeStatusesRef.current = {};
+      prevCounterStatusesRef.current = {};
       deepLinkTradeHandledRef.current = null;
       deepLinkInquiryHandledRef.current = null;
+      deepLinkCounterHandledRef.current = null;
     }
     prevUserIdRef.current = nextUid;
 
@@ -777,15 +876,18 @@ export default function ExchangeDeskPage() {
       setMyTrades([]);
       setMyDesk(null);
       setOtcInquiries([]);
+      setCounterOrders([]);
       return;
     }
     fetchMyTrades();
     fetchMyDesk();
     fetchMyInquiries();
+    fetchCounterOrders();
     fetchWalletBalances();
     const interval = setInterval(() => {
       fetchMyTrades();
       fetchMyInquiries();
+      fetchCounterOrders();
     }, 6000);
     return () => clearInterval(interval);
   }, [user?.id]);
@@ -844,6 +946,20 @@ export default function ExchangeDeskPage() {
               setInquiryDesk(res.data.data.desk || null);
               setInquiryError(null);
               setInquiryModalOpen(true);
+            }
+          })
+          .catch(() => {});
+      }
+
+      const targetCounterCode = params.get('counterCode');
+      if (targetCounterCode && (forceReopen || deepLinkCounterHandledRef.current !== targetCounterCode)) {
+        deepLinkCounterHandledRef.current = targetCounterCode;
+        api
+          .get(`/otc/counter-orders/${encodeURIComponent(targetCounterCode)}`)
+          .then((res) => {
+            if (res.data?.success && res.data?.data) {
+              setActiveCounterOrder(res.data.data);
+              setCounterModalOpen(true);
             }
           })
           .catch(() => {});
@@ -1046,10 +1162,15 @@ export default function ExchangeDeskPage() {
   // Open Chat & Request Quote Modal
   const handleOpenQuoteModal = (desk: OtcDeskItem) => {
     setActiveDeskForQuote(desk);
+    setChatTradeType(calcDirection === 'SELL' ? 'SELL_USDT' : 'BUY_USDT');
     if (numericCalcAmount > 0) {
       setChatCryptoAmount(String(numericCalcAmount));
     }
-    setChatFiatCurrency(desk.supportedCurrencies.find((c) => c !== 'USDT') || 'USD');
+    setChatFiatCurrency(
+      desk.supportedCurrencies.includes(calcFiatCurrency)
+        ? calcFiatCurrency
+        : desk.supportedCurrencies.find((c) => c !== 'USDT') || 'USD'
+    );
     setActiveQuote(null);
     setActiveTrade(null);
     setMessages([]);
@@ -1661,6 +1782,23 @@ export default function ExchangeDeskPage() {
                   </span>
                 </div>
 
+                {myDesk.fiatLiquidity && Object.keys(myDesk.fiatLiquidity).length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-200 font-mono font-bold">
+                      <Banknote className="w-3.5 h-3.5 text-sky-400" />
+                      <span>
+                        Counter Fiat Liquidity:{' '}
+                        {Object.entries(myDesk.fiatLiquidity)
+                          .map(([cur, amt]) => `${Number(amt).toLocaleString()} ${cur}`)
+                          .join(' | ')}
+                      </span>
+                    </span>
+                    {myDesk.liquidityNote && (
+                      <span className="text-slate-300 italic">{myDesk.liquidityNote}</span>
+                    )}
+                  </div>
+                )}
+
                 {myDesk.status === 'ACTIVE' && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
                     <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/30">
@@ -1704,6 +1842,17 @@ export default function ExchangeDeskPage() {
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
                 type="button"
+                onClick={() => {
+                  setActiveCounterOrder(null);
+                  setCounterModalOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs shadow-lg flex items-center gap-2 cursor-pointer transition-all"
+              >
+                <QrCode className="w-4 h-4" />
+                <span>Open Counter Terminal (Create Order &amp; QR)</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => updateAvailability(!myDesk.isOnline)}
                 className={`px-4 py-2.5 rounded-2xl font-bold text-xs border shadow-md flex items-center gap-2 cursor-pointer transition-all ${
                   myDesk.isOnline
@@ -1725,7 +1874,7 @@ export default function ExchangeDeskPage() {
                 className="px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md flex items-center gap-2 cursor-pointer"
               >
                 <Sliders className="w-4 h-4" />
-                <span>Set &amp; Update My OTC Rates</span>
+                <span>Rates &amp; Fiat Liquidity</span>
               </button>
               <button
                 type="button"
@@ -2028,36 +2177,68 @@ export default function ExchangeDeskPage() {
                         <span className="font-bold">Rails: </span>
                         {desk.settlementMethods.join(', ')}
                       </div>
+                      <div className="p-2.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-800/60 text-[11px] space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-sky-800 dark:text-sky-300 flex items-center gap-1">
+                            <Banknote className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                            <span>Counter Fiat Liquidity</span>
+                          </span>
+                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                            No P2P Cap
+                          </span>
+                        </div>
+                        <div className="font-mono font-bold text-slate-800 dark:text-slate-100">
+                          {desk.fiatLiquidity && Object.keys(desk.fiatLiquidity).length > 0
+                            ? Object.entries(desk.fiatLiquidity)
+                                .map(([cur, amt]) => `${Number(amt).toLocaleString()} ${cur}`)
+                                .join(' • ')
+                            : `Counter Cash / UPI / Bank (${desk.supportedCurrencies.filter((c) => c !== 'USDT').join(', ') || 'USD'})`}
+                        </div>
+                        {desk.liquidityNote && (
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {desk.liquidityNote}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  {/* Action Button */}
+                  {/* Action Button (Counter-Based OTC: Desk Operator creates Counter Orders & QR Codes) */}
                   {myDesk && desk.id === myDesk.id ? (
-                    <button
-                      onClick={() => openManageDeskModal(myDesk)}
-                      className="w-full py-3 rounded-2xl font-bold text-xs bg-amber-600 hover:bg-amber-500 text-white shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
-                    >
-                      <Sliders className="w-4 h-4" />
-                      <span>Update My Desk Rates &amp; Rails</span>
-                    </button>
-                  ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => handleOpenInquiryModal(desk)}
-                        className="w-full py-3 px-3 rounded-2xl font-bold text-xs border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-sky-600 hover:text-white hover:border-sky-600 text-slate-800 dark:text-slate-200 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                        onClick={() => {
+                          setActiveCounterOrder(null);
+                          setCounterModalOpen(true);
+                        }}
+                        className="w-full py-3 px-3 rounded-2xl font-black text-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                       >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        <span>Ask Availability</span>
+                        <QrCode className="w-4 h-4" />
+                        <span>Counter Terminal</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleOpenQuoteModal(desk)}
-                        className="w-full py-3 px-3 rounded-2xl font-bold text-xs bg-slate-900 hover:bg-black dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                        onClick={() => openManageDeskModal(myDesk)}
+                        className="w-full py-3 px-3 rounded-2xl font-bold text-xs bg-amber-600 hover:bg-amber-500 text-white shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                       >
-                        <ArrowRightLeft className="w-3.5 h-3.5" />
-                        <span>Request Quote</span>
+                        <Sliders className="w-4 h-4" />
+                        <span>Rates &amp; Liquidity</span>
                       </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenInquiryModal(desk)}
+                        className="w-full py-3 px-4 rounded-2xl font-bold text-xs bg-slate-900 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
+                      >
+                        <MessageSquare className="w-4 h-4" />
+                        <span>Contact Counter &amp; Check Liquidity</span>
+                      </button>
+                      <p className="text-[10px] text-center text-slate-400">
+                        Counter orders &amp; QR codes are generated by the Desk Operator upon confirmation
+                      </p>
                     </div>
                   )}
                 </div>
@@ -2110,6 +2291,122 @@ export default function ExchangeDeskPage() {
           </div>
         )}
       </div>
+
+      {/* OTC Counter Code Lookup & Active Counter Orders (Below Available OTC Desks by Location) */}
+      {user && (
+        <div
+          id="otc-counter-orders"
+          className="p-5 rounded-3xl bg-slate-900/95 border border-teal-500/35 text-white space-y-4 shadow-lg scroll-mt-20"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-black flex items-center gap-2 text-teal-300">
+                <QrCode className="w-4 h-4" />
+                <span>
+                  OTC Counter Orders &amp; QR Settlement ({counterOrders.length})
+                </span>
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Independent counter-based OTC orders — works with $0 Desk USDT via incoming USDT &amp; fiat counter liquidity
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <form onSubmit={(e) => handleLookupCounterCode(e)} className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  placeholder="Enter Counter Code (CTR-...)"
+                  value={counterCodeLookup}
+                  onChange={(e) => setCounterCodeLookup(e.target.value)}
+                  className="w-48 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-mono text-white placeholder:text-slate-500 outline-none focus:border-teal-400"
+                />
+                <button
+                  type="submit"
+                  disabled={counterLookupLoading || !counterCodeLookup.trim()}
+                  className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {counterLookupLoading ? 'Opening...' : 'Open Code'}
+                </button>
+              </form>
+              {myDesk && myDesk.status === 'ACTIVE' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveCounterOrder(null);
+                    setCounterModalOpen(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shadow-md"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Counter Order</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {counterLookupError && (
+            <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-700/60 text-xs text-rose-200">
+              {counterLookupError}
+            </div>
+          )}
+
+          {counterOrders.length > 0 && (
+            <div className="max-h-72 scrollable-panel pr-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {counterOrders.map((co) => {
+                  const isDeskOp = user.id === co.operatorId;
+                  return (
+                    <div
+                      key={co.id}
+                      className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-2.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-white flex flex-wrap items-center gap-1.5">
+                            <span>{co.orderCode}</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                                co.status === 'COMPLETED'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : co.status === 'USDT_CONFIRMED'
+                                  ? 'bg-teal-500/20 text-teal-300'
+                                  : co.status === 'CANCELLED' || co.status === 'EXPIRED'
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'bg-amber-500/20 text-amber-300'
+                              }`}
+                            >
+                              {co.status.replace(/_/g, ' ')}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-300 mt-0.5 font-mono">
+                            <strong className="text-emerald-400">{co.cryptoAmount} USDT</strong> ↔{' '}
+                            {Number(co.fiatAmount).toLocaleString()} {co.fiatCurrency}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                            {co.direction === 'DESK_BUYS_USDT' ? 'Desk Buys USDT' : 'Desk Sells USDT'} •{' '}
+                            {co.settlementMode.replace(/_/g, ' ')} • {isDeskOp ? co.customerName : co.desk?.deskName || 'OTC Desk'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCounterOrder(co);
+                            setCounterModalOpen(true);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold text-[11px] shrink-0 cursor-pointer flex items-center gap-1"
+                        >
+                          <QrCode className="w-3 h-3" />
+                          <span>Open</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* My Active / Recent OTC Escrow Trades (Positioned cleanly below Available OTC Desks by Location) */}
       {user && myTrades.length > 0 && (
@@ -3047,47 +3344,51 @@ export default function ExchangeDeskPage() {
                           if (/^0+[1-9]/.test(val)) val = val.replace(/^0+/, '');
                           setChatCryptoAmount(val);
                         }}
-                        className="w-full px-4 py-2.5 rounded-xl text-sm font-mono font-bold border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none pr-20"
+                        className={`w-full px-4 py-2.5 rounded-xl text-sm font-mono font-bold border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none ${chatTradeType === 'SELL_USDT' ? 'pr-20' : ''}`}
                       />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const avail = walletBalances['USDT'] ?? 0;
-                          if (avail > 0) setChatCryptoAmount(avail.toString());
-                        }}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 hover:bg-emerald-500/20 text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 text-[10px] font-bold transition-colors cursor-pointer"
-                      >
-                        Use Max
-                      </button>
-                    </div>
-
-                    {/* Quick Percentage Chips */}
-                    <div className="flex items-center gap-1.5 mt-2">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase">Quick Fill:</span>
-                      {[0.25, 0.5, 0.75].map((pct) => (
+                      {chatTradeType === 'SELL_USDT' && (
                         <button
-                          key={pct}
                           type="button"
                           onClick={() => {
                             const avail = walletBalances['USDT'] ?? 0;
-                            if (avail > 0) setChatCryptoAmount((avail * pct).toFixed(2));
+                            if (avail > 0) setChatCryptoAmount(avail.toString());
                           }}
-                          className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[10px] font-mono text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 hover:bg-emerald-500/20 text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 text-[10px] font-bold transition-colors cursor-pointer"
                         >
-                          {(pct * 100).toFixed(0)}%
+                          Use Max
                         </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const avail = walletBalances['USDT'] ?? 0;
-                          if (avail > 0) setChatCryptoAmount(avail.toString());
-                        }}
-                        className="ml-auto px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 transition-colors cursor-pointer"
-                      >
-                        MAX Available
-                      </button>
+                      )}
                     </div>
+
+                    {/* Quick Percentage Chips — only shown when Customer is selling from their own Avora USDT balance */}
+                    {chatTradeType === 'SELL_USDT' && (
+                      <div className="flex items-center gap-1.5 mt-2">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase">Quick Fill:</span>
+                        {[0.25, 0.5, 0.75].map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => {
+                              const avail = walletBalances['USDT'] ?? 0;
+                              if (avail > 0) setChatCryptoAmount((avail * pct).toFixed(2));
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[10px] font-mono text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                          >
+                            {(pct * 100).toFixed(0)}%
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const avail = walletBalances['USDT'] ?? 0;
+                            if (avail > 0) setChatCryptoAmount(avail.toString());
+                          }}
+                          className="ml-auto px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 transition-colors cursor-pointer"
+                        >
+                          MAX Available
+                        </button>
+                      </div>
+                    )}
 
                     {/* Insufficient or Extend Limit alert */}
                     {chatTradeType === 'SELL_USDT' && user && (walletBalances['USDT'] ?? 0) < (parseFloat(chatCryptoAmount || '0') || 0) && (
@@ -3480,6 +3781,55 @@ export default function ExchangeDeskPage() {
                     placeholder="USDT, USD, EUR, LKR, AED, GEL, INR"
                     className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-mono font-bold"
                   />
+                </div>
+
+                {/* Declared Counter Fiat Liquidity (Independent of USDT Balance / P2P Caps) */}
+                <div className="p-4 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800/70 space-y-3">
+                  <div>
+                    <div className="text-xs font-black text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+                      <Banknote className="w-4 h-4 text-sky-500" />
+                      <span>Declared Counter Fiat Liquidity (Cash / UPI / Bank)</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Show customers how much fiat liquidity you hold at your physical counter (e.g. 2,500,000 INR). Counter purchases depend on this fiat liquidity — never restricted by your USDT balance or P2P limits.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {manageCurrencies
+                      .split(',')
+                      .map((c) => c.trim().toUpperCase())
+                      .filter((c) => c && c !== 'USDT')
+                      .map((cur) => (
+                        <div key={`liq-${cur}`}>
+                          <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                            Available {cur} Counter Liquidity
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            placeholder={`e.g. ${cur === 'INR' ? '2500000' : '25000'}`}
+                            value={manageFiatLiquidity[cur] || ''}
+                            onChange={(e) =>
+                              setManageFiatLiquidity((prev) => ({ ...prev, [cur]: e.target.value }))
+                            }
+                            className="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs text-slate-900 dark:text-white"
+                          />
+                        </div>
+                      ))}
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                      Counter Availability / Payout Note (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Instant Cash, UPI, IMPS & RTGS available 10am–9pm"
+                      value={manageLiquidityNote}
+                      onChange={(e) => setManageLiquidityNote(e.target.value)}
+                      className="w-full mt-0.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
                 </div>
 
                 {/* Per-Currency Custom Provider Rates */}
@@ -3906,6 +4256,35 @@ export default function ExchangeDeskPage() {
           </div>
         </div>
       )}
+      {/* INDEPENDENT OTC COUNTER TERMINAL & QR SETTLEMENT MODAL */}
+      <OtcCounterTerminalModal
+        open={counterModalOpen}
+        onClose={closeCounterModal}
+        user={user}
+        myDesk={myDesk}
+        initialOrder={activeCounterOrder}
+        initialDirection={calcDirection === 'SELL' ? 'DESK_BUYS_USDT' : 'DESK_SELLS_USDT'}
+        initialFiatCurrency={calcFiatCurrency}
+        initialAmount={calcAmount}
+        baseRates={baseRates}
+        availableUsdt={walletBalances['USDT'] ?? 0}
+        onOrderUpdated={(updated) => {
+          setActiveCounterOrder(updated);
+          setCounterOrders((prev) => {
+            const exists = prev.some((o) => o.id === updated.id);
+            return exists ? prev.map((o) => (o.id === updated.id ? updated : o)) : [updated, ...prev];
+          });
+          fetchMyTrades();
+        }}
+        onOpenLinkedTrade={(trade) => {
+          handleOpenExistingTrade(trade);
+        }}
+        onBalancesChanged={() => {
+          fetchWalletBalances();
+          notifyBalanceUpdated();
+          fetchMyDesk();
+        }}
+      />
     </div>
   );
 }

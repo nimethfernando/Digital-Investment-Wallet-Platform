@@ -452,6 +452,148 @@ class OtcController {
             next(err);
         }
     }
+    /**
+     * POST /api/v1/otc/counter-orders
+     * Desk Operator Counter Terminal: Create Counter Order & Scannable QR Code
+     */
+    async createCounterOrder(req, res, next) {
+        try {
+            const operatorId = req.user?.id || req.user?.userId;
+            const requestOrigin = req.headers.origin || undefined;
+            const data = await otc_service_1.otcService.createCounterOrder(operatorId, {
+                ...req.body,
+                requestOrigin,
+            });
+            res.status(201).json({
+                success: true,
+                message: `OTC Counter Order ${data?.orderCode || ''} created and QR ready.`,
+                data,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * GET /api/v1/otc/counter-orders
+     */
+    async listMyCounterOrders(req, res, next) {
+        try {
+            const userId = req.user?.id || req.user?.userId;
+            const requestOrigin = req.headers.origin || undefined;
+            const data = await otc_service_1.otcService.listMyCounterOrders(userId, requestOrigin);
+            res.json({ success: true, data });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * GET /api/v1/otc/counter-orders/:idOrCode
+     */
+    async getCounterOrder(req, res, next) {
+        try {
+            const userId = req.user?.id || req.user?.userId;
+            const idOrCode = Array.isArray(req.params.idOrCode)
+                ? req.params.idOrCode[0]
+                : String(req.params.idOrCode);
+            const requestOrigin = req.headers.origin || undefined;
+            const data = await otc_service_1.otcService.getCounterOrder(userId, idOrCode, requestOrigin);
+            res.json({ success: true, data });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * POST /api/v1/otc/counter-orders/:idOrCode/accept
+     */
+    async acceptCounterOrder(req, res, next) {
+        try {
+            const customerId = req.user?.id || req.user?.userId;
+            const idOrCode = Array.isArray(req.params.idOrCode)
+                ? req.params.idOrCode[0]
+                : String(req.params.idOrCode);
+            const requestOrigin = req.headers.origin || undefined;
+            const result = await otc_service_1.otcService.acceptCounterOrder(customerId, idOrCode, requestOrigin);
+            res.status(201).json({
+                success: true,
+                message: result.trade
+                    ? `Counter Order confirmed! Escrow trade ${result.trade.tradeCode} is now active.`
+                    : 'Counter Order claimed! On-chain BEP-20 custody deposit QR is now active for the desk.',
+                data: result,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * POST /api/v1/otc/counter-orders/:id/verify-tx
+     */
+    async verifyCounterOrderBscTx(req, res, next) {
+        try {
+            const actorId = req.user?.id || req.user?.userId;
+            const orderId = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id);
+            const { txHash } = req.body || {};
+            if (!txHash || !String(txHash).trim()) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Please provide a BNB Smart Chain (BEP-20) transaction hash or BscScan link.',
+                });
+            }
+            const requestOrigin = req.headers.origin || undefined;
+            const data = await otc_service_1.otcService.verifyCounterOrderBscTx(actorId, orderId, String(txHash).trim(), requestOrigin);
+            res.json({
+                success: true,
+                message: 'On-chain BNB Smart Chain (BEP-20) transaction verified!',
+                data,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * POST /api/v1/otc/counter-orders/:id/mark-fiat-paid
+     */
+    async markCounterOrderFiatPaid(req, res, next) {
+        try {
+            const actorId = req.user?.id || req.user?.userId;
+            const orderId = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id);
+            const { paymentRef } = req.body || {};
+            const requestOrigin = req.headers.origin || undefined;
+            const data = await otc_service_1.otcService.markCounterOrderFiatPaid(actorId, orderId, paymentRef, requestOrigin);
+            res.json({
+                success: true,
+                message: 'Counter fiat settlement recorded.',
+                data,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * POST /api/v1/otc/counter-orders/:id/cancel
+     */
+    async cancelCounterOrder(req, res, next) {
+        try {
+            const actorId = req.user?.id || req.user?.userId;
+            const orderId = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id);
+            const { reason } = req.body || {};
+            const requestOrigin = req.headers.origin || undefined;
+            const data = await otc_service_1.otcService.cancelCounterOrder(actorId, orderId, reason, requestOrigin);
+            res.json({
+                success: true,
+                message: 'Counter Order cancelled.',
+                data,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
 }
 exports.OtcController = OtcController;
 exports.otcController = new OtcController();

@@ -10,10 +10,11 @@ const requireOtcModuleRead = featureControl_service_1.featureControlService.requ
 });
 const requireOtcCreateRequest = featureControl_service_1.featureControlService.requireFeature('OTC_CREATE_REQUEST', async (req) => {
     const tradeType = String(req.body?.tradeType || req.body?.side || '').toUpperCase();
-    if (tradeType.includes('BUY')) {
+    const direction = String(req.body?.direction || '').toUpperCase();
+    if (tradeType.includes('BUY') || direction === 'DESK_SELLS_USDT') {
         await featureControl_service_1.featureControlService.assertFeatureEnabled('OTC_BUY');
     }
-    else if (tradeType.includes('SELL')) {
+    else if (tradeType.includes('SELL') || direction === 'DESK_BUYS_USDT') {
         await featureControl_service_1.featureControlService.assertFeatureEnabled('OTC_SELL');
     }
     await featureControl_service_1.featureControlService.assertCurrencyEnabled(req.body?.cryptoCurrency);
@@ -53,4 +54,12 @@ router.post('/desks/:deskId/inquire', requireOtcCreateRequest, (req, res, next) 
 router.get('/inquiries', requireOtcHistory, (req, res, next) => otc_controller_1.otcController.getMyInquiries(req, res, next));
 router.get('/inquiries/:id', requireOtcHistory, (req, res, next) => otc_controller_1.otcController.getInquiry(req, res, next));
 router.post('/inquiries/:id/messages', requireOtcSettlement, (req, res, next) => otc_controller_1.otcController.sendInquiryMessage(req, res, next));
+// Independent Counter-Based OTC Terminal (Desk Operator Counter Orders & QR Codes)
+router.post('/counter-orders', requireOtcCreateRequest, (req, res, next) => otc_controller_1.otcController.createCounterOrder(req, res, next));
+router.get('/counter-orders', requireOtcHistory, (req, res, next) => otc_controller_1.otcController.listMyCounterOrders(req, res, next));
+router.get('/counter-orders/:idOrCode', requireOtcHistory, (req, res, next) => otc_controller_1.otcController.getCounterOrder(req, res, next));
+router.post('/counter-orders/:idOrCode/accept', requireOtcSettlement, (req, res, next) => otc_controller_1.otcController.acceptCounterOrder(req, res, next));
+router.post('/counter-orders/:id/verify-tx', requireOtcSettlement, (req, res, next) => otc_controller_1.otcController.verifyCounterOrderBscTx(req, res, next));
+router.post('/counter-orders/:id/mark-fiat-paid', requireOtcSettlement, (req, res, next) => otc_controller_1.otcController.markCounterOrderFiatPaid(req, res, next));
+router.post('/counter-orders/:id/cancel', requireOtcSettlement, (req, res, next) => otc_controller_1.otcController.cancelCounterOrder(req, res, next));
 exports.default = router;

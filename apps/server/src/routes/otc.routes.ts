@@ -11,9 +11,10 @@ const requireOtcModuleRead = featureControlService.requireFeature('OTC_DESK', un
 
 const requireOtcCreateRequest = featureControlService.requireFeature('OTC_CREATE_REQUEST', async (req) => {
   const tradeType = String(req.body?.tradeType || req.body?.side || '').toUpperCase();
-  if (tradeType.includes('BUY')) {
+  const direction = String(req.body?.direction || '').toUpperCase();
+  if (tradeType.includes('BUY') || direction === 'DESK_SELLS_USDT') {
     await featureControlService.assertFeatureEnabled('OTC_BUY');
-  } else if (tradeType.includes('SELL')) {
+  } else if (tradeType.includes('SELL') || direction === 'DESK_BUYS_USDT') {
     await featureControlService.assertFeatureEnabled('OTC_SELL');
   }
   await featureControlService.assertCurrencyEnabled(req.body?.cryptoCurrency);
@@ -60,5 +61,14 @@ router.post('/desks/:deskId/inquire', requireOtcCreateRequest, (req, res, next) 
 router.get('/inquiries', requireOtcHistory, (req, res, next) => otcController.getMyInquiries(req, res, next));
 router.get('/inquiries/:id', requireOtcHistory, (req, res, next) => otcController.getInquiry(req, res, next));
 router.post('/inquiries/:id/messages', requireOtcSettlement, (req, res, next) => otcController.sendInquiryMessage(req, res, next));
+
+// Independent Counter-Based OTC Terminal (Desk Operator Counter Orders & QR Codes)
+router.post('/counter-orders', requireOtcCreateRequest, (req, res, next) => otcController.createCounterOrder(req, res, next));
+router.get('/counter-orders', requireOtcHistory, (req, res, next) => otcController.listMyCounterOrders(req, res, next));
+router.get('/counter-orders/:idOrCode', requireOtcHistory, (req, res, next) => otcController.getCounterOrder(req, res, next));
+router.post('/counter-orders/:idOrCode/accept', requireOtcSettlement, (req, res, next) => otcController.acceptCounterOrder(req, res, next));
+router.post('/counter-orders/:id/verify-tx', requireOtcSettlement, (req, res, next) => otcController.verifyCounterOrderBscTx(req, res, next));
+router.post('/counter-orders/:id/mark-fiat-paid', requireOtcSettlement, (req, res, next) => otcController.markCounterOrderFiatPaid(req, res, next));
+router.post('/counter-orders/:id/cancel', requireOtcSettlement, (req, res, next) => otcController.cancelCounterOrder(req, res, next));
 
 export default router;

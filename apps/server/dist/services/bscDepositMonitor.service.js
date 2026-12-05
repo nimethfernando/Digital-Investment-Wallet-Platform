@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -155,7 +188,9 @@ class BscDepositMonitorService {
         if (isNaN(baseAmountNum) || baseAmountNum <= 0) {
             throw new Error('Deposit amount must be a positive number');
         }
-        const minDeposit = 50;
+        const minDeposit = params.minDepositOverride !== undefined && Number.isFinite(params.minDepositOverride) && params.minDepositOverride > 0
+            ? params.minDepositOverride
+            : 50;
         if (baseAmountNum < minDeposit) {
             throw new Error(`Minimum USDT BEP-20 deposit amount is ${minDeposit} USDT.`);
         }
@@ -173,18 +208,20 @@ class BscDepositMonitorService {
         // Check if this user already has an active AWAITING_PAYMENT session for the exact same base amount
         // AND the current custody destination address (never reuse a session pointing to a previous wallet address).
         const baseDec = new decimal_js_1.default(baseAmountNum).toDecimalPlaces(2);
-        const existingUserSession = await prisma_1.prisma.depositRequest.findFirst({
-            where: {
-                userId,
-                currency: 'USDT',
-                depositMethod: 'USDT_BEP20',
-                status: client_1.DepositStatus.PENDING,
-                trackingStatus: 'AWAITING_PAYMENT',
-                amount: baseDec.toFixed(8),
-                expiresAt: { gt: new Date(now.getTime() + 2 * 60 * 1000) },
-            },
-            orderBy: { createdAt: 'desc' },
-        });
+        const existingUserSession = params.forceNewSession
+            ? null
+            : await prisma_1.prisma.depositRequest.findFirst({
+                where: {
+                    userId,
+                    currency: 'USDT',
+                    depositMethod: 'USDT_BEP20',
+                    status: client_1.DepositStatus.PENDING,
+                    trackingStatus: 'AWAITING_PAYMENT',
+                    amount: baseDec.toFixed(8),
+                    expiresAt: { gt: new Date(now.getTime() + 2 * 60 * 1000) },
+                },
+                orderBy: { createdAt: 'desc' },
+            });
         if (existingUserSession) {
             const existingDest = (existingUserSession.destinationAddress || '').trim().toLowerCase();
             if (existingDest && existingDest === destinationAddress.toLowerCase()) {
@@ -233,7 +270,9 @@ class BscDepositMonitorService {
             .substring(2, 5)
             .toUpperCase()}`;
         const pkgNote = params.intendedPackageCode ? ` | Linked FD: ${params.intendedPackageCode}` : '';
-        const auditNote = `QR Crypto Payment Session (${exports.BSC_NETWORK_LABEL}) | Expected: ${expectedDec.toFixed(2)} USDT | Custody: ${destinationAddress}${pkgNote} (Buy Price: 1 USDT = $1.00 USD | Cost Basis: $${expectedDec.toFixed(2)} USD)`;
+        const otcNote = params.otcCounterOrderCode ? ` | OTC Counter Order: ${params.otcCounterOrderCode}` : '';
+        const extraNote = params.customNote ? ` | ${params.customNote}` : '';
+        const auditNote = `QR Crypto Payment Session (${exports.BSC_NETWORK_LABEL}) | Expected: ${expectedDec.toFixed(2)} USDT | Custody: ${destinationAddress}${pkgNote}${otcNote}${extraNote} (Buy Price: 1 USDT = $1.00 USD | Cost Basis: $${expectedDec.toFixed(2)} USD)`;
         const cleanSender = params.senderAddress && /^0x[a-fA-F0-9]{40}$/.test(params.senderAddress.trim())
             ? params.senderAddress.trim()
             : null;
@@ -949,7 +988,87 @@ class BscDepositMonitorService {
             metadata: { confirmations: event.confirmations, explorerUrl },
         })
             .catch(() => { });
+        // Sync any linked OTC Counter Order automatically when BSC deposit confirms
+        Promise.resolve().then(() => __importStar(require('./otc.service'))).then(({ otcService }) => otcService.onLinkedBscDepositConfirmed({
+            depositId: deposit.id,
+            txHash: event.txHash,
+            amountFormatted: event.amountDecimal.toFixed(8),
+            confirmations: event.confirmations,
+            explorerUrl,
+        }))
+            .catch(() => { });
         return true;
+    }
+    /**
+     * Cryptographically verify a direct on-chain BEP-20 USDT transfer to an arbitrary external BSC address
+     * (Used when an OTC Desk fulfills a BUY_USDT Counter Order directly to a customer's external BEP-20 wallet).
+     */
+    async verifyDirectBep20TransferOnBsc(params) {
+        let txHash = String(params.txHash || '').trim();
+        if (txHash.includes('bscscan.com/tx/')) {
+            const match = txHash.match(/\/tx\/(0x[a-fA-F0-9]{64})/);
+            if (match)
+                txHash = match[1];
+        }
+        if (/^[a-fA-F0-9]{64}$/.test(txHash)) {
+            txHash = `0x${txHash}`;
+        }
+        if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+            throw new Error('Invalid BSC transaction hash format (expected 66-character 0x hex hash or BscScan URL).');
+        }
+        const cleanTo = String(params.expectedToAddress || '').trim();
+        if (!/^0x[a-fA-F0-9]{40}$/.test(cleanTo)) {
+            throw new Error('Invalid recipient BEP-20 wallet address (expected 42-character 0x address).');
+        }
+        const expectedDec = new decimal_js_1.default(params.expectedAmount.toString());
+        if (expectedDec.lessThanOrEqualTo(0)) {
+            throw new Error('Expected USDT amount must be positive.');
+        }
+        const [receipt, currentBlock] = await Promise.all([
+            this.rpcCall('eth_getTransactionReceipt', [txHash]),
+            this.getCurrentBlockNumber(),
+        ]);
+        if (!receipt) {
+            throw new Error('Transaction not yet found or mined on BNB Smart Chain. Please wait a few seconds and retry.');
+        }
+        if (receipt.status !== '0x1') {
+            throw new Error('This BSC transaction failed / reverted on-chain.');
+        }
+        const targetLower = cleanTo.toLowerCase();
+        const contractLower = exports.BSC_USDT_CONTRACT.toLowerCase();
+        const matchingLog = (receipt.logs || []).find((log) => {
+            if ((log.address || '').toLowerCase() !== contractLower)
+                return false;
+            const topics = log.topics || [];
+            if (topics.length < 3)
+                return false;
+            if ((topics[0] || '').toLowerCase() !== exports.ERC20_TRANSFER_TOPIC)
+                return false;
+            const toAddr = `0x${(topics[2] || '').slice(-40)}`.toLowerCase();
+            return toAddr === targetLower;
+        });
+        if (!matchingLog) {
+            throw new Error(`Transaction ${txHash} on BNB Smart Chain does not contain a BEP-20 USDT transfer to ${cleanTo}.`);
+        }
+        const fromAddress = `0x${(matchingLog.topics[1] || '').slice(-40)}`;
+        const rawValueBigInt = BigInt(matchingLog.data || '0x0');
+        const amountDecimal = new decimal_js_1.default(rawValueBigInt.toString()).div(new decimal_js_1.default(10).pow(exports.BSC_USDT_DECIMALS));
+        const minAcceptable = expectedDec.times(new decimal_js_1.default('0.995'));
+        if (amountDecimal.lessThan(minAcceptable)) {
+            throw new Error(`On-chain BEP-20 transfer amount (${amountDecimal.toFixed(2)} USDT) is lower than the counter order amount (${expectedDec.toFixed(2)} USDT).`);
+        }
+        const blockNumber = parseInt(receipt.blockNumber, 16);
+        const confirmations = Math.max(1, currentBlock - blockNumber + 1);
+        return {
+            txHash,
+            fromAddress,
+            toAddress: cleanTo,
+            amountFormatted: amountDecimal.toFixed(8),
+            amountDecimal,
+            blockNumber,
+            confirmations,
+            explorerUrl: this.buildBscExplorerTxUrl(txHash),
+        };
     }
 }
 exports.BscDepositMonitorService = BscDepositMonitorService;

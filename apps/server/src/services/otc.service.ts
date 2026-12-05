@@ -1,4 +1,6 @@
 import Decimal from 'decimal.js';
+import crypto from 'crypto';
+import QRCode from 'qrcode';
 import { prisma } from '../lib/prisma';
 import { ledgerService } from './ledger.service';
 import { rateService } from './rate.service';
@@ -8,6 +10,7 @@ import { notificationService } from '../adapters/notification/notification.provi
 import { TransactionType, TransactionStatus, JournalReferenceType } from '@prisma/client';
 import { computeHumanTenure } from './p2p.helpers';
 import { adminActivityStreamService } from './adminActivityStream.service';
+import { bscDepositMonitorService } from './bscDepositMonitor.service';
 
 Decimal.set({ precision: 28, rounding: Decimal.ROUND_HALF_UP });
 
@@ -146,6 +149,15 @@ export interface ApplyOtcDeskParams {
   customRates?: CustomCurrencyRatesMap;
 }
 
+export type FiatLiquidityMap = Record<string, number>;
+
+export type OtcCounterDirection = 'DESK_BUYS_USDT' | 'DESK_SELLS_USDT';
+export type OtcCounterSettlementMode =
+  | 'AVORA_ESCROW'
+  | 'ONCHAIN_BEP20_IN'
+  | 'ONCHAIN_CUSTODY_TO_AVORA'
+  | 'ONCHAIN_DIRECT_BEP20';
+
 interface DeskMetaPayload {
   landmark?: string;
   googleMapsUrl?: string;
@@ -154,6 +166,8 @@ interface DeskMetaPayload {
   depositCurrency?: 'USD' | 'USDT';
   adminNotes?: string;
   customRates?: CustomCurrencyRatesMap;
+  fiatLiquidity?: FiatLiquidityMap;
+  liquidityNote?: string;
 }
 
 const DEFAULT_DESK_LOCATION_FALLBACKS: Record<
@@ -319,6 +333,45 @@ export class OtcService {
           INDEX \`diw_otc_inquiry_messages_inquiryId_createdAt_idx\` (\`inquiryId\`, \`createdAt\`)
         ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
       `).catch(() => {});
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS \`diw_otc_counter_orders\` (
+          \`id\` VARCHAR(191) NOT NULL,
+          \`orderCode\` VARCHAR(30) NOT NULL,
+          \`deskId\` VARCHAR(191) NOT NULL,
+          \`operatorId\` VARCHAR(191) NOT NULL,
+          \`customerId\` VARCHAR(191) NULL,
+          \`customerName\` VARCHAR(150) NULL,
+          \`customerContact\` VARCHAR(150) NULL,
+          \`direction\` VARCHAR(30) NOT NULL,
+          \`settlementMode\` VARCHAR(40) NOT NULL,
+          \`cryptoAmount\` DECIMAL(20, 8) NOT NULL,
+          \`fiatAmount\` DECIMAL(20, 8) NOT NULL,
+          \`fiatCurrency\` VARCHAR(10) NOT NULL,
+          \`quotedRate\` DECIMAL(20, 8) NOT NULL,
+          \`fiatPaymentMethod\` VARCHAR(80) NOT NULL,
+          \`fiatPaymentRef\` VARCHAR(180) NULL,
+          \`fiatPaidAt\` DATETIME(3) NULL,
+          \`customerWalletAddress\` VARCHAR(100) NULL,
+          \`linkedTradeId\` VARCHAR(191) NULL,
+          \`linkedDepositId\` VARCHAR(191) NULL,
+          \`blockchainTxHash\` VARCHAR(100) NULL,
+          \`blockchainExplorerUrl\` VARCHAR(500) NULL,
+          \`blockchainStatus\` VARCHAR(40) NULL,
+          \`blockchainConfirmations\` INT NOT NULL DEFAULT 0,
+          \`status\` VARCHAR(40) NOT NULL DEFAULT 'AWAITING_CUSTOMER',
+          \`notes\` TEXT NULL,
+          \`expiresAt\` DATETIME(3) NULL,
+          \`completedAt\` DATETIME(3) NULL,
+          \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          PRIMARY KEY (\`id\`),
+          UNIQUE INDEX \`diw_otc_counter_orders_orderCode_key\` (\`orderCode\`),
+          INDEX \`diw_otc_counter_orders_operatorId_createdAt_idx\` (\`operatorId\`, \`createdAt\`),
+          INDEX \`diw_otc_counter_orders_customerId_createdAt_idx\` (\`customerId\`, \`createdAt\`),
+          INDEX \`diw_otc_counter_orders_linkedDepositId_idx\` (\`linkedDepositId\`),
+          INDEX \`diw_otc_counter_orders_linkedTradeId_idx\` (\`linkedTradeId\`)
+        ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+      `).catch(() => {});
       this.schemaEnsured = true;
     } catch {
       // ignore concurrent schema init
@@ -398,6 +451,8 @@ export class OtcService {
       parsed.depositCurrency === 'USDT' ? 'USDT' : 'USD';
     const adminNotesText = (parsed.adminNotes || '').trim() || null;
     const customRates = this.sanitizeCustomRates(parsed.customRates);
+    const fiatLiquidity = this.sanitizeFiatLiquidity(parsed.fiatLiquidity);
+    const liquidityNote = (parsed.liquidityNote || '').trim() || null;
 
     return {
       landmark,
@@ -407,8 +462,24 @@ export class OtcService {
       depositCurrency,
       adminNotesText,
       customRates,
+      fiatLiquidity,
+      liquidityNote,
       rawMeta: parsed,
     };
+  }
+
+  private sanitizeFiatLiquidity(raw: any): FiatLiquidityMap {
+    const clean: FiatLiquidityMap = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+    for (const [currencyKey, rawVal] of Object.entries(raw)) {
+      const code = String(currencyKey || '').trim().toUpperCase();
+      if (!code || code === 'USDT') continue;
+      const num = Number(rawVal);
+      if (Number.isFinite(num) && num > 0) {
+        clean[code] = Number(num.toFixed(2));
+      }
+    }
+    return clean;
   }
 
   private sanitizeCustomRates(raw: any): CustomCurrencyRatesMap {
@@ -445,6 +516,10 @@ export class OtcService {
       input.customRates !== undefined
         ? this.sanitizeCustomRates(input.customRates)
         : this.sanitizeCustomRates(existing.customRates);
+    const nextFiatLiquidity =
+      input.fiatLiquidity !== undefined
+        ? this.sanitizeFiatLiquidity(input.fiatLiquidity)
+        : this.sanitizeFiatLiquidity(existing.fiatLiquidity);
     const merged: DeskMetaPayload = {
       ...existing,
       ...(input.landmark !== undefined ? { landmark: input.landmark.trim() || undefined } : {}),
@@ -455,7 +530,9 @@ export class OtcService {
       ...(input.longitude !== undefined ? { longitude: this.parseCoord(input.longitude) } : {}),
       ...(input.depositCurrency !== undefined ? { depositCurrency: input.depositCurrency } : {}),
       ...(input.adminNotes !== undefined ? { adminNotes: input.adminNotes.trim() || undefined } : {}),
+      ...(input.liquidityNote !== undefined ? { liquidityNote: input.liquidityNote.trim() || undefined } : {}),
       customRates: nextCustomRates,
+      fiatLiquidity: nextFiatLiquidity,
     };
     return JSON.stringify(merged);
   }
@@ -524,6 +601,8 @@ export class OtcService {
       depositCurrency: meta.depositCurrency,
       adminNotes: meta.adminNotesText,
       customRates: meta.customRates,
+      fiatLiquidity: meta.fiatLiquidity,
+      liquidityNote: meta.liquidityNote,
       supportedCurrencies: this.parseStringList(d.supportedCurrencies, ['USD', 'USDT']),
       settlementMethods: this.parseStringList(d.settlementMethods, ['Bank Transfer']),
       securityDeposit: new Decimal(d.securityDeposit.toString()).toFixed(2),
@@ -1308,7 +1387,9 @@ export class OtcService {
 
         if (usdtAvail.lessThan(cryptoAmountDec)) {
           throw new Error(
-            `Insufficient available USDT balance to lock escrow. Required: ${cryptoAmountDec.toFixed(2)} USDT, Available: ${usdtAvail.toFixed(2)} USDT.`
+            quote.tradeType === 'SELL_USDT'
+              ? `Your Avora wallet does not have enough available USDT to lock escrow. Required: ${cryptoAmountDec.toFixed(2)} USDT, Your Available: ${usdtAvail.toFixed(2)} USDT.`
+              : `Desk "${quote.desk.deskName}" only has ${usdtAvail.toFixed(2)} USDT available in its Avora wallet for internal escrow (Required: ${cryptoAmountDec.toFixed(2)} USDT). Ask the desk operator to issue a Counter Order using On-Chain BEP-20 fulfillment, or use "Desk Buys USDT" if you are sending USDT to receive ${quote.fiatCurrency}.`
           );
         }
 
@@ -2379,6 +2460,8 @@ export class OtcService {
       settlementMethods?: string[];
       supportedCurrencies?: string[];
       customRates?: CustomCurrencyRatesMap;
+      fiatLiquidity?: FiatLiquidityMap;
+      liquidityNote?: string;
     }
   ) {
     const desk = await prisma.otcDesk.findUnique({ where: { userId } });
@@ -2425,7 +2508,9 @@ export class OtcService {
       data.googleMapsUrl !== undefined ||
       data.latitude !== undefined ||
       data.longitude !== undefined ||
-      data.customRates !== undefined
+      data.customRates !== undefined ||
+      data.fiatLiquidity !== undefined ||
+      data.liquidityNote !== undefined
     ) {
       if (data.googleMapsUrl && !/^https?:\/\//i.test(data.googleMapsUrl.trim())) {
         throw new Error('Google Maps link must be a valid https:// URL.');
@@ -2437,6 +2522,8 @@ export class OtcService {
           latitude: this.parseCoord(data.latitude),
           longitude: this.parseCoord(data.longitude),
           customRates: data.customRates,
+          fiatLiquidity: data.fiatLiquidity,
+          liquidityNote: data.liquidityNote,
         },
         desk
       );
@@ -3833,6 +3920,1070 @@ export class OtcService {
       desk: inq.desk ? this.formatDesk(inq.desk, true) : null,
       isHouseDesk: Boolean(inq.desk?.user?.email?.toLowerCase().endsWith('@avorabank.com')),
     }));
+  }
+
+  // ============================================================================
+  // INDEPENDENT COUNTER-BASED OTC TERMINAL (DESK OPERATOR ORDERS & QR CODES)
+  // ============================================================================
+
+  private resolveClientBaseUrl(requestOrigin?: string): string {
+    const raw = String(requestOrigin || '').trim().replace(/\/+$/, '');
+    if (
+      raw &&
+      (/^https?:\/\/([a-zA-Z0-9-]+\.)*avorabank\.com$/i.test(raw) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(raw) ||
+        /^https:\/\/[a-zA-Z0-9-]+\.vercel\.app$/i.test(raw))
+    ) {
+      return raw;
+    }
+    return (process.env.CLIENT_URL || 'https://www.avorabank.com').replace(/\/+$/, '');
+  }
+
+  private async resolveCustomerByIdentifier(identifier?: string) {
+    const clean = String(identifier || '').trim();
+    if (!clean) return null;
+    const cleanHandle = clean.replace(/^@+/, '');
+    const user = await prisma.user.findFirst({
+      where: {
+        status: 'ACTIVE',
+        OR: [
+          { email: clean.toLowerCase() },
+          { displayName: cleanHandle },
+        ],
+      },
+      select: {
+        id: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        displayName: true,
+        phone: true,
+      },
+    });
+    if (!user) {
+      throw new Error(
+        `No active Avora Bank account found for "${clean}". Enter the customer's exact Avora email or @handle, or leave blank for a walk-in / open QR counter order.`
+      );
+    }
+    return user;
+  }
+
+  private async hydrateCounterOrder(rawRow: any, requestOrigin?: string) {
+    if (!rawRow) return null;
+
+    let row = { ...rawRow };
+
+    const [desk, operator, customer, linkedTrade, linkedDeposit] = await Promise.all([
+      prisma.otcDesk.findUnique({
+        where: { id: row.deskId },
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              firstName: true,
+              lastName: true,
+              displayName: true,
+              isAvailable: true,
+              availabilityUpdatedAt: true,
+            },
+          },
+        },
+      }),
+      prisma.user.findUnique({
+        where: { id: row.operatorId },
+        select: { id: true, email: true, firstName: true, lastName: true, displayName: true },
+      }),
+      row.customerId
+        ? prisma.user.findUnique({
+            where: { id: row.customerId },
+            select: { id: true, email: true, firstName: true, lastName: true, displayName: true },
+          })
+        : Promise.resolve(null),
+      row.linkedTradeId
+        ? prisma.otcTrade.findUnique({
+            where: { id: row.linkedTradeId },
+            include: {
+              messages: { orderBy: { createdAt: 'asc' } },
+              desk: { include: { user: { select: { id: true, email: true, firstName: true, lastName: true, displayName: true, isAvailable: true } } } },
+              customer: { select: { id: true, firstName: true, lastName: true, displayName: true, email: true } },
+              operator: { select: { id: true, firstName: true, lastName: true, displayName: true, email: true } },
+            },
+          })
+        : Promise.resolve(null),
+      row.linkedDepositId
+        ? prisma.depositRequest.findUnique({ where: { id: row.linkedDepositId } })
+        : Promise.resolve(null),
+    ]);
+
+    // Auto-sync status with linked Avora Escrow OtcTrade
+    if (linkedTrade) {
+      if (linkedTrade.status === 'COMPLETED' && row.status !== 'COMPLETED') {
+        await prisma.$executeRaw`
+          UPDATE diw_otc_counter_orders
+          SET status = 'COMPLETED', completedAt = COALESCE(completedAt, NOW(3)), updatedAt = NOW(3)
+          WHERE id = ${row.id}
+        `;
+        row.status = 'COMPLETED';
+        row.completedAt = linkedTrade.completedAt || new Date();
+      } else if (linkedTrade.status === 'CANCELLED' && row.status !== 'CANCELLED') {
+        await prisma.$executeRaw`
+          UPDATE diw_otc_counter_orders
+          SET status = 'CANCELLED', updatedAt = NOW(3)
+          WHERE id = ${row.id}
+        `;
+        row.status = 'CANCELLED';
+      }
+    }
+
+    // Auto-sync status with linked BSC BEP-20 DepositRequest
+    let depositSession: any = null;
+    if (linkedDeposit) {
+      depositSession = bscDepositMonitorService.formatSessionPayload(linkedDeposit);
+      if (linkedDeposit.status === 'APPROVED' && row.blockchainStatus !== 'CONFIRMED') {
+        await this.onLinkedBscDepositConfirmed({
+          depositId: linkedDeposit.id,
+          txHash: depositSession.txHash || linkedDeposit.txHashOrRef || '',
+          amountFormatted: new Decimal((linkedDeposit.detectedAmount ?? linkedDeposit.amount).toString()).toFixed(8),
+          confirmations: Number(linkedDeposit.confirmations || 12),
+          explorerUrl: depositSession.explorerUrl || '',
+        });
+        const refreshedRows = await prisma.$queryRaw<any[]>`
+          SELECT * FROM diw_otc_counter_orders WHERE id = ${row.id} LIMIT 1
+        `;
+        if (refreshedRows[0]) row = { ...refreshedRows[0] };
+      } else if (
+        depositSession.trackingStatus &&
+        depositSession.trackingStatus !== row.blockchainStatus &&
+        row.blockchainStatus !== 'CONFIRMED' &&
+        row.status !== 'COMPLETED' &&
+        row.status !== 'CANCELLED'
+      ) {
+        await prisma.$executeRaw`
+          UPDATE diw_otc_counter_orders
+          SET blockchainStatus = ${depositSession.trackingStatus},
+              blockchainConfirmations = ${Number(depositSession.confirmations || 0)},
+              blockchainTxHash = COALESCE(${depositSession.txHash || null}, blockchainTxHash),
+              blockchainExplorerUrl = COALESCE(${depositSession.explorerUrl || null}, blockchainExplorerUrl),
+              updatedAt = NOW(3)
+          WHERE id = ${row.id}
+        `.catch(() => {});
+        row.blockchainStatus = depositSession.trackingStatus;
+        row.blockchainConfirmations = Number(depositSession.confirmations || 0);
+        if (depositSession.txHash) row.blockchainTxHash = depositSession.txHash;
+        if (depositSession.explorerUrl) row.blockchainExplorerUrl = depositSession.explorerUrl;
+      }
+    }
+
+    const baseUrl = this.resolveClientBaseUrl(requestOrigin);
+    const counterAcceptUrl = `${baseUrl}/exchange?counterCode=${encodeURIComponent(row.orderCode)}`;
+
+    let qrPayload = counterAcceptUrl;
+    let qrLabel = 'Customer Scan QR — Open Counter Order in Avora Bank';
+    if (
+      (row.settlementMode === 'ONCHAIN_BEP20_IN' || row.settlementMode === 'ONCHAIN_CUSTODY_TO_AVORA') &&
+      depositSession?.destinationAddress
+    ) {
+      qrPayload = depositSession.destinationAddress;
+      qrLabel =
+        row.settlementMode === 'ONCHAIN_BEP20_IN'
+          ? `Customer Sends ${depositSession.expectedAmount} USDT (BEP-20) to Credit Your Avora Wallet`
+          : `Desk Sends ${depositSession.expectedAmount} USDT (BEP-20) to Credit Customer's Avora Wallet`;
+    } else if (row.settlementMode === 'ONCHAIN_DIRECT_BEP20' && row.customerWalletAddress) {
+      qrPayload = row.customerWalletAddress;
+      qrLabel = `Customer External BEP-20 Address (Send ${new Decimal(row.cryptoAmount.toString()).toFixed(2)} USDT)`;
+    }
+
+    let qrCodeDataUrl: string | null = null;
+    try {
+      qrCodeDataUrl = await QRCode.toDataURL(qrPayload, {
+        width: 240,
+        margin: 2,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      });
+    } catch {
+      qrCodeDataUrl = null;
+    }
+
+    return {
+      id: row.id,
+      orderCode: row.orderCode,
+      deskId: row.deskId,
+      operatorId: row.operatorId,
+      customerId: row.customerId || null,
+      customerName:
+        row.customerName ||
+        (customer ? `${customer.firstName || ''} ${customer.lastName || ''}`.trim() : null) ||
+        'Walk-In Counter Client',
+      customerContact: row.customerContact || null,
+      direction: row.direction as OtcCounterDirection,
+      settlementMode: row.settlementMode as OtcCounterSettlementMode,
+      cryptoAmount: new Decimal(row.cryptoAmount.toString()).toFixed(2),
+      fiatAmount: new Decimal(row.fiatAmount.toString()).toFixed(2),
+      fiatCurrency: row.fiatCurrency,
+      quotedRate: new Decimal(row.quotedRate.toString()).toFixed(4),
+      fiatPaymentMethod: row.fiatPaymentMethod,
+      fiatPaymentRef: row.fiatPaymentRef || null,
+      fiatPaidAt: row.fiatPaidAt || null,
+      customerWalletAddress: row.customerWalletAddress || null,
+      linkedTradeId: row.linkedTradeId || null,
+      linkedDepositId: row.linkedDepositId || null,
+      blockchainTxHash: row.blockchainTxHash || null,
+      blockchainExplorerUrl: row.blockchainExplorerUrl || null,
+      blockchainStatus: row.blockchainStatus || null,
+      blockchainConfirmations: Number(row.blockchainConfirmations || 0),
+      status: row.status,
+      notes: row.notes || null,
+      expiresAt: row.expiresAt || null,
+      completedAt: row.completedAt || null,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      desk: desk ? this.formatDesk(desk, false) : null,
+      operator,
+      customer,
+      linkedTrade: linkedTrade
+        ? {
+            ...linkedTrade,
+            desk: linkedTrade.desk ? this.formatDesk(linkedTrade.desk, false) : null,
+          }
+        : null,
+      depositSession,
+      counterAcceptUrl,
+      qrPayload,
+      qrLabel,
+      qrCodeDataUrl,
+    };
+  }
+
+  /**
+   * Desk Operator Counter Terminal: Create an independent OTC Counter Order & QR Code.
+   * - DESK_BUYS_USDT (Customer sends USDT -> Desk pays Cash/UPI/Bank): ZERO check on Desk's USDT balance (works at $0.00 USDT).
+   * - DESK_SELLS_USDT (Customer pays Cash/UPI/Bank -> Desk delivers USDT): Supports Avora Escrow OR On-Chain BEP-20
+   *   (Custody Deposit crediting Customer's Avora wallet OR Direct BEP-20 transfer to Customer's external 0x address) — works at $0.00 Desk Avora USDT.
+   */
+  async createCounterOrder(
+    operatorId: string,
+    params: {
+      direction: OtcCounterDirection;
+      settlementMode: OtcCounterSettlementMode;
+      cryptoAmount: number | string;
+      fiatCurrency: string;
+      customRate?: number | string;
+      fiatPaymentMethod: string;
+      customerIdentifier?: string;
+      customerName?: string;
+      customerContact?: string;
+      customerWalletAddress?: string;
+      notes?: string;
+      requestOrigin?: string;
+    }
+  ) {
+    await this.ensureOtcSchema();
+
+    const desk = await prisma.otcDesk.findUnique({
+      where: { userId: operatorId },
+      include: { user: true },
+    });
+
+    if (!desk || desk.status !== 'ACTIVE') {
+      throw new Error('Only an approved, active OTC Desk Operator can issue Counter Orders from the Counter Terminal.');
+    }
+
+    const direction = String(params.direction || '').toUpperCase() as OtcCounterDirection;
+    if (direction !== 'DESK_BUYS_USDT' && direction !== 'DESK_SELLS_USDT') {
+      throw new Error('Invalid counter order direction. Choose DESK_BUYS_USDT or DESK_SELLS_USDT.');
+    }
+
+    const settlementMode = String(params.settlementMode || '').toUpperCase() as OtcCounterSettlementMode;
+    const allowedModes: Record<OtcCounterDirection, OtcCounterSettlementMode[]> = {
+      DESK_BUYS_USDT: ['AVORA_ESCROW', 'ONCHAIN_BEP20_IN'],
+      DESK_SELLS_USDT: ['AVORA_ESCROW', 'ONCHAIN_CUSTODY_TO_AVORA', 'ONCHAIN_DIRECT_BEP20'],
+    };
+    if (!allowedModes[direction].includes(settlementMode)) {
+      throw new Error(`Settlement mode ${settlementMode} is not compatible with ${direction}.`);
+    }
+
+    const cryptoAmtDec = new Decimal(params.cryptoAmount?.toString() || '0');
+    if (!cryptoAmtDec.isFinite() || cryptoAmtDec.lessThanOrEqualTo(0)) {
+      throw new Error('USDT amount must be greater than 0.');
+    }
+    if (
+      (settlementMode === 'ONCHAIN_BEP20_IN' || settlementMode === 'ONCHAIN_CUSTODY_TO_AVORA') &&
+      cryptoAmtDec.lessThan(10)
+    ) {
+      throw new Error('Minimum on-chain BEP-20 OTC counter amount is 10 USDT.');
+    }
+
+    const fiatCur = String(params.fiatCurrency || 'INR').trim().toUpperCase();
+    const fiatPaymentMethod = String(params.fiatPaymentMethod || 'Physical Cash').trim().slice(0, 80);
+
+    // Resolve optional Avora Customer
+    const customer = await this.resolveCustomerByIdentifier(params.customerIdentifier);
+    if (customer && customer.id === operatorId) {
+      throw new Error('You cannot create an OTC counter order with your own account as the customer.');
+    }
+
+    // Validate external customer BEP-20 address for Direct On-Chain delivery
+    const cleanCustomerWallet = params.customerWalletAddress ? String(params.customerWalletAddress).trim() : null;
+    if (settlementMode === 'ONCHAIN_DIRECT_BEP20') {
+      if (!cleanCustomerWallet || !/^0x[a-fA-F0-9]{40}$/.test(cleanCustomerWallet)) {
+        throw new Error(
+          'Please enter a valid 42-character BNB Smart Chain (BEP-20) 0x wallet address for direct customer USDT delivery.'
+        );
+      }
+    }
+
+    // Only check Desk Avora USDT balance when Desk explicitly chooses to lock its OWN Avora USDT (DESK_SELLS_USDT + AVORA_ESCROW).
+    // NEVER check Desk USDT balance for DESK_BUYS_USDT or any On-Chain BEP-20 mode!
+    if (direction === 'DESK_SELLS_USDT' && settlementMode === 'AVORA_ESCROW') {
+      const deskWallet = await ledgerService.ensureWallet(operatorId);
+      const deskUsdt = await prisma.walletBalance.findUnique({
+        where: { walletId_currency: { walletId: deskWallet.id, currency: 'USDT' } },
+      });
+      const avail = new Decimal(deskUsdt?.availableBalance?.toString() || '0');
+      const isHouseDesk = Boolean(desk.user?.email?.toLowerCase().endsWith('@avorabank.com'));
+      if (!isHouseDesk && avail.lessThan(cryptoAmtDec)) {
+        throw new Error(
+          `Your Avora USDT wallet has ${avail.toFixed(2)} USDT available (Order requires ${cryptoAmtDec.toFixed(2)} USDT). To sell USDT at your counter even with $0 Avora USDT, switch fulfillment to "On-Chain Custody Deposit" or "Direct On-Chain BEP-20".`
+        );
+      }
+    }
+
+    // Resolve rate (operator custom override > desk custom currency rate > live benchmark +/- desk margin)
+    const meta = this.parseDeskLocationMeta(desk);
+    let effectiveRate: Decimal;
+    const overrideNum = Number(params.customRate);
+    if (params.customRate !== undefined && params.customRate !== '' && Number.isFinite(overrideNum) && overrideNum > 0) {
+      effectiveRate = new Decimal(overrideNum);
+    } else {
+      const benchmarkRate = await rateService.getRate(fiatCur);
+      const customEntry = meta.customRates?.[fiatCur];
+      // From customer perspective: DESK_SELLS_USDT == customer BUY_USDT; DESK_BUYS_USDT == customer SELL_USDT
+      const isCustomerBuying = direction === 'DESK_SELLS_USDT';
+      const deskFixed = isCustomerBuying ? customEntry?.buyRate : customEntry?.sellRate;
+      if (deskFixed && Number.isFinite(deskFixed) && deskFixed > 0) {
+        effectiveRate = new Decimal(deskFixed);
+      } else {
+        const marginPct = isCustomerBuying
+          ? new Decimal(desk.buyRateMarginPct.toString())
+          : new Decimal(desk.sellRateMarginPct.toString());
+        effectiveRate = isCustomerBuying
+          ? new Decimal(benchmarkRate).times(new Decimal(1).plus(marginPct.div(100)))
+          : new Decimal(benchmarkRate).times(new Decimal(1).minus(marginPct.div(100)));
+      }
+    }
+
+    const fiatAmtDec = cryptoAmtDec.times(effectiveRate);
+    const id = crypto.randomUUID();
+    const orderCode = `CTR-${Date.now().toString().slice(-6)}${crypto.randomInt(10, 99)}`;
+    const resolvedCustomerName =
+      String(params.customerName || '').trim().slice(0, 150) ||
+      (customer ? `${customer.firstName || ''} ${customer.lastName || ''}`.trim() : null) ||
+      'Walk-In Counter Client';
+    const resolvedContact = String(params.customerContact || '').trim().slice(0, 150) || customer?.email || null;
+    const notesText = params.notes ? String(params.notes).trim().slice(0, 1000) : null;
+
+    let linkedDepositId: string | null = null;
+    let initialStatus = 'AWAITING_CUSTOMER';
+    let blockchainStatus: string | null = null;
+    let expiresAt: Date | null = new Date(Date.now() + 30 * 60 * 1000);
+
+    // Create live BSC BEP-20 deposit session when on-chain custody settlement is selected
+    if (settlementMode === 'ONCHAIN_BEP20_IN') {
+      // Customer sends BEP-20 USDT on-chain -> auto-credits Desk Operator's Avora USDT balance upon confirmation!
+      const session = await bscDepositMonitorService.createCryptoDepositSession(operatorId, {
+        amount: cryptoAmtDec.toFixed(2),
+        currency: 'USDT',
+        network: 'BSC_BEP20',
+        minDepositOverride: 10,
+        forceNewSession: true,
+        otcCounterOrderCode: orderCode,
+        customNote: `OTC Counter Buy from ${resolvedCustomerName} (${fiatAmtDec.toFixed(2)} ${fiatCur} via ${fiatPaymentMethod})`,
+      });
+      linkedDepositId = session.id;
+      initialStatus = 'AWAITING_ONCHAIN_USDT';
+      blockchainStatus = session.trackingStatus || 'AWAITING_PAYMENT';
+      expiresAt = session.expiresAt ? new Date(session.expiresAt) : new Date(Date.now() + 15 * 60 * 1000);
+    } else if (settlementMode === 'ONCHAIN_CUSTODY_TO_AVORA') {
+      if (customer) {
+        // Desk sends BEP-20 USDT on-chain -> auto-credits Customer's Avora USDT wallet upon confirmation!
+        const session = await bscDepositMonitorService.createCryptoDepositSession(customer.id, {
+          amount: cryptoAmtDec.toFixed(2),
+          currency: 'USDT',
+          network: 'BSC_BEP20',
+          minDepositOverride: 10,
+          forceNewSession: true,
+          otcCounterOrderCode: orderCode,
+          customNote: `OTC Counter Sell fulfilled on-chain by ${desk.deskName} (${desk.deskCode})`,
+        });
+        linkedDepositId = session.id;
+        initialStatus = 'AWAITING_ONCHAIN_DEPOSIT';
+        blockchainStatus = session.trackingStatus || 'AWAITING_PAYMENT';
+        expiresAt = session.expiresAt ? new Date(session.expiresAt) : new Date(Date.now() + 15 * 60 * 1000);
+      } else {
+        // Open QR: customer scans QR in Avora Bank to claim order, then BSC custody QR activates immediately
+        initialStatus = 'AWAITING_CUSTOMER';
+      }
+    } else if (settlementMode === 'ONCHAIN_DIRECT_BEP20') {
+      initialStatus = 'AWAITING_ONCHAIN_DELIVERY';
+      blockchainStatus = 'AWAITING_TX_HASH';
+    }
+
+    await prisma.$executeRaw`
+      INSERT INTO diw_otc_counter_orders (
+        id, orderCode, deskId, operatorId, customerId, customerName, customerContact,
+        direction, settlementMode, cryptoAmount, fiatAmount, fiatCurrency, quotedRate,
+        fiatPaymentMethod, customerWalletAddress, linkedDepositId, blockchainStatus,
+        status, notes, expiresAt, createdAt, updatedAt
+      ) VALUES (
+        ${id}, ${orderCode}, ${desk.id}, ${operatorId}, ${customer?.id || null},
+        ${resolvedCustomerName}, ${resolvedContact},
+        ${direction}, ${settlementMode}, ${cryptoAmtDec.toFixed(8)}, ${fiatAmtDec.toFixed(8)},
+        ${fiatCur}, ${effectiveRate.toFixed(8)}, ${fiatPaymentMethod},
+        ${cleanCustomerWallet}, ${linkedDepositId}, ${blockchainStatus},
+        ${initialStatus}, ${notesText}, ${expiresAt}, NOW(3), NOW(3)
+      )
+    `;
+
+    // Real-time notification to assigned Avora Customer
+    if (customer) {
+      const actionDesc =
+        direction === 'DESK_BUYS_USDT'
+          ? `Sell ${cryptoAmtDec.toFixed(2)} USDT for ${fiatAmtDec.toFixed(2)} ${fiatCur} (${fiatPaymentMethod})`
+          : `Buy ${cryptoAmtDec.toFixed(2)} USDT for ${fiatAmtDec.toFixed(2)} ${fiatCur} (${fiatPaymentMethod})`;
+      await prisma.userNotification
+        .create({
+          data: {
+            userId: customer.id,
+            category: 'OTC',
+            type: 'OTC_COUNTER_ORDER_CREATED',
+            severity: 'INFO',
+            title: `OTC Counter Order ${orderCode} — ${desk.deskName}`,
+            message: `${desk.deskName} created a Counter Order for you: ${actionDesc} @ ${effectiveRate.toFixed(4)} ${fiatCur}/USDT. Open to review & confirm.`,
+            referenceCode: orderCode,
+            amount: cryptoAmtDec.toFixed(2),
+            currency: 'USDT',
+            status: initialStatus,
+            actionUrl: `/exchange?counterCode=${orderCode}`,
+            actionLabel: 'Open Counter Order',
+          },
+        })
+        .catch(() => {});
+    }
+
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: orderCode,
+        userId: operatorId,
+        userEmail: desk.user?.email || null,
+        category: 'OTC',
+        action: direction === 'DESK_BUYS_USDT' ? 'SELL' : 'BUY',
+        asset: 'USDT',
+        amount: cryptoAmtDec.toFixed(2),
+        counterAsset: fiatCur,
+        counterAmount: fiatAmtDec.toFixed(2),
+        fiatValueUsd: cryptoAmtDec.toFixed(2),
+        status: 'PENDING',
+        paymentStatus: initialStatus,
+        lifecycleStage: `OTC Counter Order Created (${settlementMode})`,
+        paymentMethod: `OTC_COUNTER_${fiatPaymentMethod}`,
+        edgeCaseFlag: 'NONE',
+        summary: `Counter Order ${orderCode} (${desk.deskName}): ${direction} ${cryptoAmtDec.toFixed(2)} USDT ↔ ${fiatAmtDec.toFixed(2)} ${fiatCur} via ${settlementMode}`,
+        metadata: { orderId: id, deskId: desk.id, settlementMode },
+      })
+      .catch(() => {});
+
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders WHERE id = ${id} LIMIT 1
+    `;
+    return this.hydrateCounterOrder(rows[0], params.requestOrigin);
+  }
+
+  /**
+   * List Counter Orders for the authenticated operator or customer
+   */
+  async listMyCounterOrders(userId: string, requestOrigin?: string) {
+    await this.ensureOtcSchema();
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders
+      WHERE operatorId = ${userId} OR customerId = ${userId}
+      ORDER BY createdAt DESC
+      LIMIT 40
+    `;
+    const hydrated = await Promise.all(rows.map((r) => this.hydrateCounterOrder(r, requestOrigin)));
+    return hydrated.filter(Boolean);
+  }
+
+  /**
+   * Look up a single Counter Order by ID or orderCode (CTR-XXXXXX).
+   * Accessible by Operator, assigned Customer, Admin, or any authenticated customer scanning an open QR code.
+   */
+  async getCounterOrder(userId: string, idOrCode: string, requestOrigin?: string) {
+    await this.ensureOtcSchema();
+    const clean = String(idOrCode || '').trim();
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders
+      WHERE id = ${clean} OR UPPER(orderCode) = ${clean.toUpperCase()}
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (!row) {
+      throw new Error(`Counter Order "${clean}" was not found. Please check the Counter Code or QR.`);
+    }
+
+    const isOpenForClaim =
+      !row.customerId &&
+      row.status === 'AWAITING_CUSTOMER' &&
+      (row.settlementMode === 'AVORA_ESCROW' || row.settlementMode === 'ONCHAIN_CUSTODY_TO_AVORA');
+
+    if (row.operatorId !== userId && row.customerId !== userId && !isOpenForClaim) {
+      const actor = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+      if (actor?.role !== 'ADMIN' && actor?.role !== 'STAFF') {
+        throw new Error('Unauthorized access to this Counter Order.');
+      }
+    }
+
+    return this.hydrateCounterOrder(row, requestOrigin);
+  }
+
+  /**
+   * Customer scans Counter QR / enters Counter Code and confirms the Counter Order.
+   * - For AVORA_ESCROW: Creates & starts the live OtcTrade (locking ONLY the seller's USDT —
+   *   so on DESK_BUYS_USDT, ONLY the customer's USDT is locked; Desk can have $0.00 USDT!).
+   * - For ONCHAIN_CUSTODY_TO_AVORA (open QR): Binds the scanning Avora customer and activates
+   *   the live BSC BEP-20 custody deposit QR for the Desk Operator.
+   */
+  async acceptCounterOrder(customerId: string, idOrCode: string, requestOrigin?: string) {
+    await this.ensureOtcSchema();
+    const clean = String(idOrCode || '').trim();
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders
+      WHERE id = ${clean} OR UPPER(orderCode) = ${clean.toUpperCase()}
+      LIMIT 1
+    `;
+    const order = rows[0];
+    if (!order) {
+      throw new Error(`Counter Order "${clean}" not found.`);
+    }
+    if (order.operatorId === customerId) {
+      throw new Error('You are the Desk Operator for this Counter Order. Have the customer scan the QR or accept from their own Avora account.');
+    }
+    if (order.customerId && order.customerId !== customerId) {
+      throw new Error('This Counter Order is assigned to a different Avora Bank customer.');
+    }
+    if (order.status === 'CANCELLED' || order.status === 'COMPLETED') {
+      throw new Error(`Counter Order ${order.orderCode} is already ${order.status.toLowerCase()}.`);
+    }
+    if (order.linkedTradeId) {
+      const hydrated = await this.hydrateCounterOrder(order, requestOrigin);
+      return { order: hydrated, trade: hydrated?.linkedTrade || null };
+    }
+    if (order.expiresAt && new Date() > new Date(order.expiresAt) && order.status === 'AWAITING_CUSTOMER') {
+      await prisma.$executeRaw`
+        UPDATE diw_otc_counter_orders SET status = 'EXPIRED', updatedAt = NOW(3) WHERE id = ${order.id}
+      `;
+      throw new Error(`Counter Order ${order.orderCode} has expired. Ask the desk operator to issue a fresh Counter Order.`);
+    }
+
+    const customerUser = await prisma.user.findUnique({
+      where: { id: customerId },
+      select: { id: true, firstName: true, lastName: true, displayName: true, email: true },
+    });
+    if (!customerUser) throw new Error('Customer account not found.');
+    const custFullName = `${customerUser.firstName || ''} ${customerUser.lastName || ''}`.trim() || customerUser.email;
+
+    if (order.settlementMode === 'AVORA_ESCROW') {
+      const cryptoAmtDec = new Decimal(order.cryptoAmount.toString());
+      const fiatAmtDec = new Decimal(order.fiatAmount.toString());
+      const quotedRateDec = new Decimal(order.quotedRate.toString());
+      const commission = await this.getOtcCommissionConfig();
+      const operatorFee = cryptoAmtDec.times(new Decimal(commission.operatorFeePct).div(100));
+      const platformFee = cryptoAmtDec.times(new Decimal(commission.platformFeePct).div(100));
+      const totalFee = operatorFee.plus(platformFee);
+
+      // DESK_BUYS_USDT => customer is SELLING USDT to Desk (SELL_USDT -> locks ONLY customer's USDT, Desk can have $0 USDT!)
+      // DESK_SELLS_USDT => customer is BUYING USDT from Desk (BUY_USDT -> locks Desk's Avora USDT)
+      const tradeType: 'BUY_USDT' | 'SELL_USDT' =
+        order.direction === 'DESK_BUYS_USDT' ? 'SELL_USDT' : 'BUY_USDT';
+
+      const quote = await prisma.otcQuote.create({
+        data: {
+          quoteCode: `QTE-C${Date.now().toString().slice(-6)}${crypto.randomInt(10, 99)}`,
+          deskId: order.deskId,
+          customerId,
+          tradeType,
+          cryptoAmount: cryptoAmtDec.toFixed(8),
+          fiatAmount: fiatAmtDec.toFixed(8),
+          fiatCurrency: order.fiatCurrency,
+          quotedRate: quotedRateDec.toFixed(8),
+          operatorFee: operatorFee.toFixed(8),
+          platformFee: platformFee.toFixed(8),
+          totalFee: totalFee.toFixed(8),
+          status: 'PENDING',
+          expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        },
+      });
+
+      const trade = await this.acceptQuoteAndStartTrade(customerId, quote.id);
+
+      await prisma.$executeRaw`
+        UPDATE diw_otc_counter_orders
+        SET customerId = ${customerId},
+            customerName = ${custFullName},
+            customerContact = COALESCE(customerContact, ${customerUser.email}),
+            linkedTradeId = ${trade.id},
+            status = 'ESCROW_ACTIVE',
+            updatedAt = NOW(3)
+        WHERE id = ${order.id}
+      `;
+
+      const updatedRows = await prisma.$queryRaw<any[]>`
+        SELECT * FROM diw_otc_counter_orders WHERE id = ${order.id} LIMIT 1
+      `;
+      const hydrated = await this.hydrateCounterOrder(updatedRows[0], requestOrigin);
+      return { order: hydrated, trade: hydrated?.linkedTrade || trade };
+    }
+
+    if (order.settlementMode === 'ONCHAIN_CUSTODY_TO_AVORA') {
+      if (order.linkedDepositId) {
+        const hydrated = await this.hydrateCounterOrder(order, requestOrigin);
+        return { order: hydrated, trade: null };
+      }
+
+      const desk = await prisma.otcDesk.findUnique({ where: { id: order.deskId } });
+      const cryptoAmtDec = new Decimal(order.cryptoAmount.toString());
+      const session = await bscDepositMonitorService.createCryptoDepositSession(customerId, {
+        amount: cryptoAmtDec.toFixed(2),
+        currency: 'USDT',
+        network: 'BSC_BEP20',
+        minDepositOverride: 10,
+        forceNewSession: true,
+        otcCounterOrderCode: order.orderCode,
+        customNote: `OTC Counter Sell fulfilled on-chain by ${desk?.deskName || 'OTC Desk'} (${desk?.deskCode || ''})`,
+      });
+
+      await prisma.$executeRaw`
+        UPDATE diw_otc_counter_orders
+        SET customerId = ${customerId},
+            customerName = ${custFullName},
+            customerContact = COALESCE(customerContact, ${customerUser.email}),
+            linkedDepositId = ${session.id},
+            blockchainStatus = ${session.trackingStatus || 'AWAITING_PAYMENT'},
+            status = 'AWAITING_ONCHAIN_DEPOSIT',
+            expiresAt = ${session.expiresAt ? new Date(session.expiresAt) : new Date(Date.now() + 15 * 60 * 1000)},
+            updatedAt = NOW(3)
+        WHERE id = ${order.id}
+      `;
+
+      await prisma.userNotification
+        .create({
+          data: {
+            userId: order.operatorId,
+            category: 'OTC',
+            type: 'OTC_COUNTER_CUSTOMER_CLAIMED',
+            severity: 'INFO',
+            title: `Customer Claimed Counter Order ${order.orderCode}`,
+            message: `${custFullName} confirmed Counter Order ${order.orderCode}. Send ${session.expectedAmount} USDT (BEP-20) to the generated custody QR to auto-credit their Avora wallet.`,
+            referenceCode: order.orderCode,
+            amount: cryptoAmtDec.toFixed(2),
+            currency: 'USDT',
+            status: 'AWAITING_ONCHAIN_DEPOSIT',
+            actionUrl: `/exchange?counterCode=${order.orderCode}`,
+            actionLabel: 'Open Counter QR',
+          },
+        })
+        .catch(() => {});
+
+      const updatedRows = await prisma.$queryRaw<any[]>`
+        SELECT * FROM diw_otc_counter_orders WHERE id = ${order.id} LIMIT 1
+      `;
+      const hydrated = await this.hydrateCounterOrder(updatedRows[0], requestOrigin);
+      return { order: hydrated, trade: null };
+    }
+
+    throw new Error(`Counter Order ${order.orderCode} uses ${order.settlementMode} and does not require customer escrow acceptance.`);
+  }
+
+  /**
+   * Submit / Verify a BNB Smart Chain (BEP-20) TX Hash on an On-Chain Counter Order.
+   * - ONCHAIN_BEP20_IN & ONCHAIN_CUSTODY_TO_AVORA: Verifies against linked DepositRequest via BSC RPC.
+   * - ONCHAIN_DIRECT_BEP20: Cryptographically verifies direct BEP-20 transfer to Customer's external 0x address on BSC.
+   */
+  async verifyCounterOrderBscTx(
+    actorId: string,
+    orderId: string,
+    rawTxHash: string,
+    requestOrigin?: string
+  ) {
+    await this.ensureOtcSchema();
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders WHERE id = ${orderId} OR UPPER(orderCode) = ${String(orderId).trim().toUpperCase()} LIMIT 1
+    `;
+    const order = rows[0];
+    if (!order) throw new Error('Counter Order not found.');
+
+    if (order.operatorId !== actorId && order.customerId !== actorId) {
+      const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { role: true } });
+      if (actor?.role !== 'ADMIN') throw new Error('Unauthorized to verify this Counter Order.');
+    }
+
+    if (order.status === 'COMPLETED') {
+      return this.hydrateCounterOrder(order, requestOrigin);
+    }
+    if (order.status === 'CANCELLED') {
+      throw new Error('Cannot verify transaction on a cancelled Counter Order.');
+    }
+
+    // Custody-backed BEP-20 deposit sessions
+    if (order.linkedDepositId) {
+      const session = await bscDepositMonitorService.verifySpecificTransactionOnBsc(
+        order.linkedDepositId,
+        rawTxHash,
+        undefined,
+        true
+      );
+      await prisma.$executeRaw`
+        UPDATE diw_otc_counter_orders
+        SET blockchainTxHash = ${session.txHash || null},
+            blockchainExplorerUrl = ${session.explorerUrl || null},
+            blockchainStatus = ${session.trackingStatus || 'PAYMENT_DETECTED'},
+            blockchainConfirmations = ${Number(session.confirmations || 0)},
+            updatedAt = NOW(3)
+        WHERE id = ${order.id}
+      `;
+      if (session.trackingStatus === 'CONFIRMED' || session.status === 'APPROVED') {
+        await this.onLinkedBscDepositConfirmed({
+          depositId: order.linkedDepositId,
+          txHash: session.txHash || '',
+          amountFormatted: session.detectedAmount || session.expectedAmount,
+          confirmations: Number(session.confirmations || 12),
+          explorerUrl: session.explorerUrl || '',
+        });
+      }
+      const updatedRows = await prisma.$queryRaw<any[]>`
+        SELECT * FROM diw_otc_counter_orders WHERE id = ${order.id} LIMIT 1
+      `;
+      return this.hydrateCounterOrder(updatedRows[0], requestOrigin);
+    }
+
+    // Direct external BEP-20 delivery (Desk -> Customer's external 0x wallet)
+    if (order.settlementMode === 'ONCHAIN_DIRECT_BEP20') {
+      const verified = await bscDepositMonitorService.verifyDirectBep20TransferOnBsc({
+        txHash: rawTxHash,
+        expectedToAddress: order.customerWalletAddress,
+        expectedAmount: order.cryptoAmount.toString(),
+      });
+
+      // Prevent TX hash reuse across counter orders or deposits
+      const dupOrder = await prisma.$queryRaw<any[]>`
+        SELECT orderCode FROM diw_otc_counter_orders
+        WHERE blockchainTxHash = ${verified.txHash} AND id <> ${order.id}
+        LIMIT 1
+      `;
+      if (dupOrder.length > 0) {
+        throw new Error(`BSC transaction ${verified.txHash} is already linked to Counter Order ${dupOrder[0].orderCode}.`);
+      }
+      const dupDeposit = await prisma.depositRequest.findFirst({
+        where: { txHashOrRef: verified.txHash },
+        select: { depositCode: true },
+      });
+      if (dupDeposit) {
+        throw new Error(`BSC transaction ${verified.txHash} is already linked to deposit ${dupDeposit.depositCode}.`);
+      }
+
+      await prisma.$executeRaw`
+        UPDATE diw_otc_counter_orders
+        SET blockchainTxHash = ${verified.txHash},
+            blockchainExplorerUrl = ${verified.explorerUrl},
+            blockchainStatus = 'CONFIRMED',
+            blockchainConfirmations = ${verified.confirmations},
+            status = 'COMPLETED',
+            completedAt = NOW(3),
+            updatedAt = NOW(3)
+        WHERE id = ${order.id}
+      `;
+
+      await prisma.otcDesk
+        .update({
+          where: { id: order.deskId },
+          data: { totalTrades: { increment: 1 }, completedTrades: { increment: 1 } },
+        })
+        .catch(() => {});
+
+      const notifyUserIds = [order.operatorId, ...(order.customerId ? [order.customerId] : [])];
+      await Promise.all(
+        notifyUserIds.map((uid) =>
+          prisma.userNotification
+            .create({
+              data: {
+                userId: uid,
+                category: 'OTC',
+                type: 'OTC_COUNTER_COMPLETED',
+                severity: 'SUCCESS',
+                title: `OTC Counter Order Completed [${order.orderCode}]`,
+                message: `Verified on-chain BEP-20 delivery of ${verified.amountDecimal.toFixed(2)} USDT to ${verified.toAddress} (${verified.confirmations} confs).`,
+                referenceCode: order.orderCode,
+                amount: verified.amountDecimal.toFixed(2),
+                currency: 'USDT',
+                status: 'COMPLETED',
+                actionUrl: `/exchange?counterCode=${order.orderCode}`,
+                actionLabel: 'View Receipt',
+              },
+            })
+            .catch(() => {})
+        )
+      );
+
+      adminActivityStreamService
+        .recordEvent({
+          referenceCode: order.orderCode,
+          userId: order.operatorId,
+          category: 'OTC',
+          action: 'BUY',
+          asset: 'USDT',
+          amount: verified.amountDecimal.toFixed(2),
+          counterAsset: order.fiatCurrency,
+          counterAmount: new Decimal(order.fiatAmount.toString()).toFixed(2),
+          fiatValueUsd: verified.amountDecimal.toFixed(2),
+          status: 'COMPLETED',
+          paymentStatus: 'SETTLED',
+          lifecycleStage: 'OTC Counter Direct BEP-20 Verified & Completed',
+          txHash: verified.txHash,
+          paymentMethod: `OTC_DIRECT_BEP20_${order.fiatPaymentMethod}`,
+          edgeCaseFlag: 'NONE',
+          summary: `Counter Order ${order.orderCode} verified on BSC: ${verified.amountDecimal.toFixed(2)} USDT delivered to ${verified.toAddress}`,
+          metadata: { orderId: order.id, explorerUrl: verified.explorerUrl, confirmations: verified.confirmations },
+        })
+        .catch(() => {});
+
+      const updatedRows = await prisma.$queryRaw<any[]>`
+        SELECT * FROM diw_otc_counter_orders WHERE id = ${order.id} LIMIT 1
+      `;
+      return this.hydrateCounterOrder(updatedRows[0], requestOrigin);
+    }
+
+    throw new Error('This Counter Order settles via Avora Wallet Escrow and does not require a blockchain TX hash.');
+  }
+
+  /**
+   * Operator records fiat payment handover (Cash / UPI / Bank Transfer / UTR reference).
+   */
+  async markCounterOrderFiatPaid(
+    actorId: string,
+    orderId: string,
+    paymentRef?: string,
+    requestOrigin?: string
+  ) {
+    await this.ensureOtcSchema();
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders WHERE id = ${orderId} OR UPPER(orderCode) = ${String(orderId).trim().toUpperCase()} LIMIT 1
+    `;
+    const order = rows[0];
+    if (!order) throw new Error('Counter Order not found.');
+
+    if (order.operatorId !== actorId) {
+      const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { role: true } });
+      if (actor?.role !== 'ADMIN') {
+        throw new Error('Only the OTC Desk Operator or an Administrator can mark counter fiat settlement.');
+      }
+    }
+    if (order.status === 'CANCELLED') {
+      throw new Error('Cannot mark fiat paid on a cancelled Counter Order.');
+    }
+
+    const cleanRef = String(paymentRef || '').trim().slice(0, 180) || `${order.fiatPaymentMethod} Settled at Counter`;
+    const shouldComplete =
+      order.settlementMode === 'ONCHAIN_BEP20_IN' && order.blockchainStatus === 'CONFIRMED';
+
+    await prisma.$executeRaw`
+      UPDATE diw_otc_counter_orders
+      SET fiatPaymentRef = ${cleanRef},
+          fiatPaidAt = COALESCE(fiatPaidAt, NOW(3)),
+          status = ${shouldComplete ? 'COMPLETED' : order.status},
+          completedAt = ${shouldComplete ? new Date() : order.completedAt},
+          updatedAt = NOW(3)
+      WHERE id = ${order.id}
+    `;
+
+    // If linked to an active Avora Escrow SELL_USDT trade, also advance the trade to PAID
+    if (order.linkedTradeId && order.direction === 'DESK_BUYS_USDT') {
+      await this.markPaid(order.linkedTradeId, actorId, cleanRef).catch(() => {});
+    }
+
+    const updatedRows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders WHERE id = ${order.id} LIMIT 1
+    `;
+    return this.hydrateCounterOrder(updatedRows[0], requestOrigin);
+  }
+
+  /**
+   * Cancel an uncompleted Counter Order safely.
+   */
+  async cancelCounterOrder(
+    actorId: string,
+    orderId: string,
+    reason?: string,
+    requestOrigin?: string
+  ) {
+    await this.ensureOtcSchema();
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders WHERE id = ${orderId} OR UPPER(orderCode) = ${String(orderId).trim().toUpperCase()} LIMIT 1
+    `;
+    const order = rows[0];
+    if (!order) throw new Error('Counter Order not found.');
+
+    if (order.operatorId !== actorId && order.customerId !== actorId) {
+      const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { role: true } });
+      if (actor?.role !== 'ADMIN') throw new Error('Unauthorized to cancel this Counter Order.');
+    }
+    if (order.status === 'COMPLETED' || order.status === 'USDT_CONFIRMED') {
+      throw new Error('Cannot cancel a Counter Order whose USDT has already been confirmed and settled.');
+    }
+    if (order.status === 'CANCELLED') {
+      return this.hydrateCounterOrder(order, requestOrigin);
+    }
+
+    if (order.linkedTradeId) {
+      await this.cancelTrade(order.linkedTradeId, actorId, reason || 'Counter order cancelled').catch(() => {});
+    }
+
+    if (order.linkedDepositId) {
+      await prisma.depositRequest
+        .updateMany({
+          where: {
+            id: order.linkedDepositId,
+            status: 'PENDING',
+            trackingStatus: 'AWAITING_PAYMENT',
+          },
+          data: {
+            trackingStatus: 'EXPIRED',
+            expiresAt: new Date(),
+          },
+        })
+        .catch(() => {});
+    }
+
+    const cancelNote = reason?.trim() ? `${order.notes ? `${order.notes} | ` : ''}Cancelled: ${reason.trim()}` : order.notes;
+    await prisma.$executeRaw`
+      UPDATE diw_otc_counter_orders
+      SET status = 'CANCELLED',
+          notes = ${cancelNote || null},
+          updatedAt = NOW(3)
+      WHERE id = ${order.id}
+    `;
+
+    const updatedRows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders WHERE id = ${order.id} LIMIT 1
+    `;
+    return this.hydrateCounterOrder(updatedRows[0], requestOrigin);
+  }
+
+  /**
+   * Automatic hook invoked by BscDepositMonitorService when a Counter Order's linked
+   * BNB Smart Chain (BEP-20) USDT deposit reaches required confirmations and credits the Avora wallet.
+   */
+  async onLinkedBscDepositConfirmed(params: {
+    depositId: string;
+    txHash: string;
+    amountFormatted: string;
+    confirmations: number;
+    explorerUrl: string;
+  }) {
+    await this.ensureOtcSchema();
+    const rows = await prisma.$queryRaw<any[]>`
+      SELECT * FROM diw_otc_counter_orders WHERE linkedDepositId = ${params.depositId} LIMIT 1
+    `;
+    const order = rows[0];
+    if (!order || order.blockchainStatus === 'CONFIRMED') return;
+
+    const amtDisplay = new Decimal(params.amountFormatted || order.cryptoAmount.toString()).toFixed(2);
+    const isDeskIncoming = order.settlementMode === 'ONCHAIN_BEP20_IN';
+    const nextStatus = isDeskIncoming
+      ? order.fiatPaidAt
+        ? 'COMPLETED'
+        : 'USDT_CONFIRMED'
+      : 'COMPLETED';
+
+    await prisma.$executeRaw`
+      UPDATE diw_otc_counter_orders
+      SET blockchainTxHash = ${params.txHash || null},
+          blockchainExplorerUrl = ${params.explorerUrl || null},
+          blockchainStatus = 'CONFIRMED',
+          blockchainConfirmations = ${Number(params.confirmations || 12)},
+          status = ${nextStatus},
+          completedAt = ${nextStatus === 'COMPLETED' ? new Date() : order.completedAt},
+          updatedAt = NOW(3)
+      WHERE id = ${order.id}
+    `;
+
+    await prisma.otcDesk
+      .update({
+        where: { id: order.deskId },
+        data: { totalTrades: { increment: 1 }, completedTrades: { increment: 1 } },
+      })
+      .catch(() => {});
+
+    if (isDeskIncoming) {
+      await prisma.userNotification
+        .create({
+          data: {
+            userId: order.operatorId,
+            category: 'OTC',
+            type: 'OTC_COUNTER_USDT_CREDITED',
+            severity: 'SUCCESS',
+            title: `Counter USDT Confirmed: +${amtDisplay} USDT Credited [${order.orderCode}]`,
+            message: `${order.customerName || 'Customer'}'s on-chain BEP-20 transfer of ${amtDisplay} USDT is confirmed on BNB Smart Chain (${params.confirmations} confs) and has been automatically credited to your Avora USDT wallet. ${order.fiatPaidAt ? 'Order marked COMPLETED.' : `Please confirm ${new Decimal(order.fiatAmount.toString()).toFixed(2)} ${order.fiatCurrency} (${order.fiatPaymentMethod}) payout to complete.`}`,
+            referenceCode: order.orderCode,
+            amount: amtDisplay,
+            currency: 'USDT',
+            status: nextStatus,
+            actionUrl: `/exchange?counterCode=${order.orderCode}`,
+            actionLabel: 'Open Counter Order',
+          },
+        })
+        .catch(() => {});
+    } else {
+      await Promise.all([
+        prisma.userNotification
+          .create({
+            data: {
+              userId: order.operatorId,
+              category: 'OTC',
+              type: 'OTC_COUNTER_COMPLETED',
+              severity: 'SUCCESS',
+              title: `OTC Counter Settled [${order.orderCode}]`,
+              message: `Your on-chain BEP-20 custody deposit of ${amtDisplay} USDT confirmed on BSC and automatically credited ${order.customerName || 'the customer'}'s Avora USDT wallet.`,
+              referenceCode: order.orderCode,
+              amount: amtDisplay,
+              currency: 'USDT',
+              status: 'COMPLETED',
+              actionUrl: `/exchange?counterCode=${order.orderCode}`,
+              actionLabel: 'View Receipt',
+            },
+          })
+          .catch(() => {}),
+        order.customerId
+          ? prisma.userNotification
+              .create({
+                data: {
+                  userId: order.customerId,
+                  category: 'OTC',
+                  type: 'OTC_COUNTER_USDT_CREDITED',
+                  severity: 'SUCCESS',
+                  title: `OTC Counter Credited: +${amtDisplay} USDT [${order.orderCode}]`,
+                  message: `Your OTC counter purchase of ${amtDisplay} USDT has been confirmed on BNB Smart Chain and credited to your Avora USDT wallet.`,
+                  referenceCode: order.orderCode,
+                  amount: amtDisplay,
+                  currency: 'USDT',
+                  status: 'COMPLETED',
+                  actionUrl: `/exchange?counterCode=${order.orderCode}`,
+                  actionLabel: 'View Counter Order',
+                },
+              })
+              .catch(() => {})
+          : Promise.resolve(),
+      ]);
+    }
   }
 }
 
