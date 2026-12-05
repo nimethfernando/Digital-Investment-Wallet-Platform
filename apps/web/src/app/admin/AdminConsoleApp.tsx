@@ -1014,8 +1014,9 @@ export default function AdminPortalPage() {
       try {
         const res = await api.get('/admin/tokens');
         if (res.data?.success) setTokenHoldersData(res.data.data || null);
-      } catch (e) {
+      } catch (e: any) {
         console.error('Failed to load $AVR holders:', e);
+        showToast(e?.response?.data?.message || 'Failed to load Avora Token ($AVR) investors.', 'error');
       } finally {
         setTokenHoldersLoading(false);
       }

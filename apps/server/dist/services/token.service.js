@@ -232,10 +232,51 @@ class TokenService {
                 },
             });
         }
-        const [wallet, policy] = await Promise.all([
+        const [wallet, policy, tokenTxs] = await Promise.all([
             ledger_service_1.ledgerService.ensureWallet(userId),
             this.getTokenPolicyConfig(),
+            prisma_1.prisma.transaction
+                .findMany({
+                where: {
+                    userId,
+                    OR: [
+                        { settlementReference: { startsWith: 'AVR-' } },
+                        { transactionCode: { startsWith: 'TX-AVR-' } },
+                    ],
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 50,
+            })
+                .catch(() => []),
         ]);
+        const purchaseHistory = tokenTxs.map((tx) => {
+            const ref = tx.settlementReference || tx.transactionCode;
+            const isRedeem = tx.type === client_1.TransactionType.INVESTMENT_DISTRIBUTION ||
+                String(ref || '').startsWith('AVR-RDM-') ||
+                /Redeemed/i.test(tx.notes || '');
+            const tokMatch = (tx.notes || '').match(/(?:Purchased|Redeemed)\s+([\d,]+(?:\.\d+)?)\s+(?:Avora Token\s*\(\$AVR\)|\$AVR|AVR)/i);
+            const priceMatch = (tx.notes || '').match(/@\s*\$?([\d,]+(?:\.\d+)?)/i);
+            const amountNum = Number(new decimal_js_1.default(tx.amount.toString()).toFixed(2));
+            const unitPriceNum = priceMatch ? parseFloat(priceMatch[1].replace(/,/g, '')) : Number(policy.currentPriceUsd);
+            const tokensNum = tokMatch
+                ? parseFloat(tokMatch[1].replace(/,/g, ''))
+                : unitPriceNum > 0
+                    ? Number((amountNum / unitPriceNum).toFixed(4))
+                    : 0;
+            return {
+                id: tx.id,
+                transactionCode: tx.transactionCode,
+                referenceCode: ref,
+                action: isRedeem ? 'REDEEM' : 'BUY',
+                amount: amountNum,
+                currency: tx.currency,
+                tokens: tokensNum,
+                unitPriceUsd: Number.isFinite(unitPriceNum) ? unitPriceNum : Number(policy.currentPriceUsd),
+                status: tx.status,
+                notes: tx.notes || '',
+                createdAt: tx.createdAt,
+            };
+        });
         const balMap = { USD: 0, USDT: 0, USDC: 0 };
         for (const b of wallet.balances || []) {
             const cur = (b.currency || '').toUpperCase();
@@ -312,6 +353,7 @@ class TokenService {
                 redemptionEnabled: policy.redemptionEnabled,
                 unlockAllNow: policy.unlockAllNow,
             },
+            purchaseHistory,
         };
     }
     /**

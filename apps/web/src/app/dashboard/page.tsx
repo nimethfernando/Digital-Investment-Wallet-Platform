@@ -276,6 +276,19 @@ interface TokenStatusItem {
     notes?: string;
     createdAt?: string;
   } | null;
+  purchaseHistory?: Array<{
+    id: string;
+    transactionCode: string;
+    referenceCode: string;
+    action: 'BUY' | 'REDEEM';
+    amount: number;
+    currency: string;
+    tokens: number;
+    unitPriceUsd: number;
+    status: string;
+    notes: string;
+    createdAt: string;
+  }>;
   wallet?: {
     walletAddress?: string;
     testnetBalance?: number;
@@ -3993,6 +4006,61 @@ function DashboardContent() {
                           </Link>
                         </div>
                       </div>
+
+                      {Array.isArray(tokenStatus?.purchaseHistory) && tokenStatus.purchaseHistory.length > 0 && (
+                        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                          <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                            Bought &amp; Redemption History ({tokenStatus.purchaseHistory.length})
+                          </div>
+                          <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                            <table className="w-full text-left text-xs">
+                              <thead>
+                                <tr className="bg-slate-50 dark:bg-slate-950 text-[10px] uppercase font-mono text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                                  <th className="py-2 px-3">Date</th>
+                                  <th className="py-2 px-3">Reference</th>
+                                  <th className="py-2 px-3">Type</th>
+                                  <th className="py-2 px-3">Tokens ($AVR)</th>
+                                  <th className="py-2 px-3">Price</th>
+                                  <th className="py-2 px-3 text-right">Amount</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                                {tokenStatus.purchaseHistory.map((h) => (
+                                  <tr key={h.id}>
+                                    <td className="py-2 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                                      {new Date(h.createdAt).toLocaleDateString()}
+                                    </td>
+                                    <td className="py-2 px-3 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                                      {h.referenceCode}
+                                    </td>
+                                    <td className="py-2 px-3">
+                                      <span
+                                        className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold ${
+                                          h.action === 'REDEEM'
+                                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                        }`}
+                                      >
+                                        {h.action === 'REDEEM' ? 'REDEEMED' : 'BOUGHT'}
+                                      </span>
+                                    </td>
+                                    <td className="py-2 px-3 font-mono font-bold text-purple-600 dark:text-purple-400 whitespace-nowrap">
+                                      {h.action === 'REDEEM' ? '-' : '+'}
+                                      {Number(h.tokens || 0).toLocaleString()} AVR
+                                    </td>
+                                    <td className="py-2 px-3 font-mono text-slate-500 whitespace-nowrap">
+                                      ${Number(h.unitPriceUsd || 0).toFixed(4)}
+                                    </td>
+                                    <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                                      ${Number(h.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} {h.currency}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="p-6 text-center space-y-3">

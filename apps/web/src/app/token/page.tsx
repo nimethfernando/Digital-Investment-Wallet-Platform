@@ -857,6 +857,72 @@ export default function AvoraTokenPage() {
             </Link>
           </div>
         )}
+
+        {/* Itemized User $AVR Bought & Redemption History */}
+        {user && Array.isArray(userStatus?.purchaseHistory) && userStatus.purchaseHistory.length > 0 && (
+          <div className="pt-5 border-t border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <Coins className="w-4 h-4 text-emerald-400" />
+                <span>My Avora Token ($AVR) Purchase &amp; Redemption History ({userStatus.purchaseHistory.length})</span>
+              </h3>
+              <span className="text-[11px] font-mono text-slate-400">Immutable Ledger Records</span>
+            </div>
+            <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950/80">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800 text-[10px] uppercase font-mono text-slate-400 bg-slate-900/80">
+                    <th className="py-2.5 px-3.5">Date</th>
+                    <th className="py-2.5 px-3.5">Reference</th>
+                    <th className="py-2.5 px-3.5">Action</th>
+                    <th className="py-2.5 px-3.5">Tokens ($AVR)</th>
+                    <th className="py-2.5 px-3.5">Unit Price</th>
+                    <th className="py-2.5 px-3.5">Total Paid / Received</th>
+                    <th className="py-2.5 px-3.5 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {userStatus.purchaseHistory.map((item: any) => (
+                    <tr key={item.id} className="hover:bg-slate-900/60">
+                      <td className="py-2.5 px-3.5 text-slate-300 whitespace-nowrap font-mono text-[11px]">
+                        {new Date(item.createdAt).toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3.5 font-mono font-bold text-white whitespace-nowrap">
+                        {item.referenceCode}
+                      </td>
+                      <td className="py-2.5 px-3.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-black ${
+                            item.action === 'REDEEM'
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                              : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          }`}
+                        >
+                          {item.action === 'REDEEM' ? 'REDEEMED' : 'BOUGHT'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3.5 font-mono font-black text-emerald-400 whitespace-nowrap">
+                        {item.action === 'REDEEM' ? '-' : '+'}
+                        {Number(item.tokens || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} AVR
+                      </td>
+                      <td className="py-2.5 px-3.5 font-mono text-slate-300 whitespace-nowrap">
+                        ${Number(item.unitPriceUsd || 0).toFixed(4)}
+                      </td>
+                      <td className="py-2.5 px-3.5 font-mono font-bold text-white whitespace-nowrap">
+                        ${Number(item.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} {item.currency}
+                      </td>
+                      <td className="py-2.5 px-3.5 text-right">
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px] font-bold">
+                          {item.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Tokenomics & Roadmap Section */}

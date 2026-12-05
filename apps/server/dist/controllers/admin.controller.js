@@ -2000,20 +2000,35 @@ class AdminController {
         try {
             const { tokenService } = await Promise.resolve().then(() => __importStar(require('../services/token.service')));
             await tokenService.ensureTokenReady();
-            const allocations = await prisma_1.prisma.tokenEarlyAccess.findMany({
-                include: {
-                    user: {
-                        select: {
-                            id: true,
-                            email: true,
-                            firstName: true,
-                            lastName: true,
-                            phone: true,
-                        },
-                    },
-                },
+            const rawAllocations = await prisma_1.prisma.tokenEarlyAccess.findMany({
                 orderBy: { createdAt: 'desc' },
             });
+            const userIds = Array.from(new Set(rawAllocations.map((a) => a.userId).filter(Boolean)));
+            const users = userIds.length > 0
+                ? await prisma_1.prisma.user.findMany({
+                    where: { id: { in: userIds } },
+                    select: {
+                        id: true,
+                        email: true,
+                        firstName: true,
+                        lastName: true,
+                        phone: true,
+                    },
+                })
+                : [];
+            const userMap = new Map(users.map((u) => [u.id, u]));
+            const allocations = rawAllocations
+                .filter((a) => userMap.has(a.userId) || Number(a.tokensAllocated || 0) > 0 || Number(a.paidAllocationUsd || 0) > 0)
+                .map((a) => ({
+                ...a,
+                user: userMap.get(a.userId) || {
+                    id: a.userId,
+                    email: 'deleted-user@avorabank.com',
+                    firstName: 'Deleted',
+                    lastName: 'Account',
+                    phone: null,
+                },
+            }));
             res.json({ success: true, data: { allocations } });
         }
         catch (err) {
@@ -3710,26 +3725,52 @@ class AdminController {
      */
     async getTokenHolders(req, res, next) {
         try {
+            await token_service_1.tokenService.ensureTokenReady();
             const policy = await token_service_1.tokenService.getTokenPolicyConfig();
             const livePriceUsd = Number(policy.currentPriceUsd.toString());
             const now = new Date();
-            const records = await prisma_1.prisma.tokenEarlyAccess.findMany({
-                include: {
-                    user: {
-                        select: {
-                            id: true,
-                            firstName: true,
-                            lastName: true,
-                            email: true,
-                            displayName: true,
-                            country: true,
-                            status: true,
-                            kycStatus: true,
-                        },
-                    },
-                },
+            // Fetch TokenEarlyAccess rows WITHOUT required Prisma relation include so orphaned rows
+            // from previously deleted accounts NEVER crash the Admin Token tab with a 500 error.
+            const rawRecords = await prisma_1.prisma.tokenEarlyAccess.findMany({
                 orderBy: [{ paidAllocationUsd: 'desc' }, { createdAt: 'desc' }],
             });
+            const userIds = Array.from(new Set(rawRecords.map((r) => r.userId).filter(Boolean)));
+            const users = userIds.length > 0
+                ? await prisma_1.prisma.user.findMany({
+                    where: { id: { in: userIds } },
+                    select: {
+                        id: true,
+                        firstName: true,
+                        lastName: true,
+                        email: true,
+                        displayName: true,
+                        country: true,
+                        status: true,
+                        kycStatus: true,
+                    },
+                })
+                : [];
+            const userMap = new Map(users.map((u) => [u.id, u]));
+            // Exclude empty orphaned rows (deleted user with 0 tokens & $0 paid); preserve any row with real user OR paid tokens
+            const records = rawRecords
+                .filter((r) => {
+                const hasUser = userMap.has(r.userId);
+                const hasTokensOrCapital = Number(r.tokensAllocated || 0) > 0 || Number(r.paidAllocationUsd || 0) > 0;
+                return hasUser || hasTokensOrCapital;
+            })
+                .map((r) => ({
+                ...r,
+                user: userMap.get(r.userId) || {
+                    id: r.userId,
+                    firstName: 'Deleted',
+                    lastName: 'Account',
+                    email: 'deleted-account@avorabank.com',
+                    displayName: null,
+                    country: null,
+                    status: 'DELETED',
+                    kycStatus: 'NONE',
+                },
+            }));
             let paidHoldersCount = 0;
             let whitelistOnlyCount = 0;
             let unlockedHoldersCount = 0;
