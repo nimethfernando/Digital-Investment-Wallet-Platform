@@ -468,6 +468,28 @@ class OtcController {
         }
     }
     /**
+     * POST /api/v1/otc/orders/onchain
+     * Customer-Initiated Order-Specific External Wallet BEP-20 OTC Order (Avora Escrow + Auto Commission)
+     */
+    async createCustomerOnChainOrder(req, res, next) {
+        try {
+            const customerId = req.user?.id || req.user?.userId;
+            const requestOrigin = req.headers.origin || undefined;
+            const data = await otc_service_1.otcService.createCustomerOnChainOrder(customerId, {
+                ...req.body,
+                requestOrigin,
+            });
+            res.status(201).json({
+                success: true,
+                message: `OTC Order ${data?.orderCode || ''} registered! Order-specific Avora BEP-20 deposit QR is active and counter address is now unlocked.`,
+                data,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
      * POST /api/v1/otc/counter-orders
      * Desk Operator Counter Terminal: Create Counter Order & Scannable QR Code
      */
@@ -582,6 +604,26 @@ class OtcController {
             res.json({
                 success: true,
                 message: 'Counter fiat settlement recorded.',
+                data,
+            });
+        }
+        catch (err) {
+            next(err);
+        }
+    }
+    /**
+     * POST /api/v1/otc/counter-orders/:id/complete
+     * Complete an escrowed on-chain OTC order: atomically deducts OTC commissions & releases net USDT
+     */
+    async completeCounterOrderSettlement(req, res, next) {
+        try {
+            const actorId = req.user?.id || req.user?.userId;
+            const orderId = Array.isArray(req.params.id) ? req.params.id[0] : String(req.params.id);
+            const requestOrigin = req.headers.origin || undefined;
+            const data = await otc_service_1.otcService.completeCounterOrderSettlement(actorId, orderId, requestOrigin);
+            res.json({
+                success: true,
+                message: 'OTC order completed! Platform & broker commissions deducted and net USDT credited.',
                 data,
             });
         }

@@ -20,6 +20,9 @@ import {
   Ban,
   MessageSquare,
   Sparkles,
+  MapPin,
+  Navigation,
+  Lock,
 } from 'lucide-react';
 
 export interface OtcCounterOrder {
@@ -37,6 +40,10 @@ export interface OtcCounterOrder {
     | 'ONCHAIN_CUSTODY_TO_AVORA'
     | 'ONCHAIN_DIRECT_BEP20';
   cryptoAmount: string;
+  operatorFee?: string;
+  platformFee?: string;
+  totalFee?: string;
+  netCryptoAmount?: string;
   fiatAmount: string;
   fiatCurrency: string;
   quotedRate: string;
@@ -50,6 +57,11 @@ export interface OtcCounterOrder {
   blockchainExplorerUrl: string | null;
   blockchainStatus: string | null;
   blockchainConfirmations: number;
+  escrowStatus?: string;
+  commissionCollected?: boolean;
+  commissionCollectedAt?: string | null;
+  customerConfirmedAt?: string | null;
+  locationUnlocked?: boolean;
   status: string;
   notes: string | null;
   expiresAt: string | null;
@@ -148,6 +160,7 @@ export default function OtcCounterTerminalModal({
   const [verifyingTx, setVerifyingTx] = useState(false);
   const [fiatRefInput, setFiatRefInput] = useState('');
   const [markingFiat, setMarkingFiat] = useState(false);
+  const [completingOrder, setCompletingOrder] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // Sync props when modal opens
@@ -189,18 +202,14 @@ export default function OtcCounterTerminalModal({
     prefillCustomerName,
   ]);
 
-  // Keep settlementMode compatible with direction (Avora Escrow Reservation default, plus On-Chain BEP-20 options)
+  // Keep settlementMode strictly within Avora-controlled, commission-enforced rails (no direct wallet bypass!)
   useEffect(() => {
     if (direction === 'DESK_BUYS_USDT') {
       if (settlementMode !== 'AVORA_ESCROW' && settlementMode !== 'ONCHAIN_BEP20_IN') {
         setSettlementMode('AVORA_ESCROW');
       }
     } else {
-      if (
-        settlementMode !== 'AVORA_ESCROW' &&
-        settlementMode !== 'ONCHAIN_DIRECT_BEP20' &&
-        settlementMode !== 'ONCHAIN_CUSTODY_TO_AVORA'
-      ) {
+      if (settlementMode !== 'AVORA_ESCROW' && settlementMode !== 'ONCHAIN_CUSTODY_TO_AVORA') {
         setSettlementMode(availableUsdt <= 0 ? 'ONCHAIN_CUSTODY_TO_AVORA' : 'AVORA_ESCROW');
       }
     }
@@ -389,12 +398,47 @@ export default function OtcCounterTerminalModal({
         setActiveOrder(fresh);
         onOrderUpdated(fresh);
         setFiatRefInput('');
-        setSuccessMsg('Fiat settlement recorded on Counter Order.');
+        setSuccessMsg(
+          fresh.status === 'COMPLETED'
+            ? 'Fiat settled & OTC commissions automatically collected! Order COMPLETED.'
+            : 'Fiat settlement recorded on OTC Order.'
+        );
+        if (fresh.status === 'COMPLETED') onBalancesChanged();
       }
     } catch (err: any) {
       setError(extractErrorMessage(err, 'Failed to record fiat handover.'));
     } finally {
       setMarkingFiat(false);
+    }
+  };
+
+  const handleCompleteEscrowSettlement = async () => {
+    if (!activeOrder) return;
+    if (
+      !window.confirm(
+        `Confirm fiat settlement received and complete OTC Order ${activeOrder.orderCode}? Avora Bank will deduct OTC platform & broker commissions and release the net USDT immediately.`
+      )
+    ) {
+      return;
+    }
+    setCompletingOrder(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await api.post(`/otc/counter-orders/${activeOrder.id}/complete`);
+      if (res.data?.success && res.data?.data) {
+        const fresh: OtcCounterOrder = res.data.data;
+        setActiveOrder(fresh);
+        onOrderUpdated(fresh);
+        onBalancesChanged();
+        setSuccessMsg(
+          `OTC Order ${fresh.orderCode} COMPLETED! Commission automatically collected and net USDT credited.`
+        );
+      }
+    } catch (err: any) {
+      setError(extractErrorMessage(err, 'Failed to complete OTC settlement.'));
+    } finally {
+      setCompletingOrder(false);
     }
   };
 
@@ -635,29 +679,6 @@ export default function OtcCounterTerminalModal({
 
                     <button
                       type="button"
-                      onClick={() => setSettlementMode('ONCHAIN_DIRECT_BEP20')}
-                      className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
-                        settlementMode === 'ONCHAIN_DIRECT_BEP20'
-                          ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-500 text-sky-900 dark:text-sky-100'
-                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold flex items-center gap-1.5">
-                          <Link2 className="w-4 h-4 text-sky-500" />
-                          <span>Direct On-Chain BEP-20 → Customer External 0x Wallet</span>
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-black">
-                          $0 Avora USDT OK
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                        Receive {fiatCurrency} at counter → Send USDT directly from your external wallet to the customer&apos;s BEP-20 0x address and verify on BSC.
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => setSettlementMode('ONCHAIN_CUSTODY_TO_AVORA')}
                       className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                         settlementMode === 'ONCHAIN_CUSTODY_TO_AVORA'
@@ -668,14 +689,14 @@ export default function OtcCounterTerminalModal({
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold flex items-center gap-1.5">
                           <QrCode className="w-4 h-4 text-sky-500" />
-                          <span>On-Chain Custody QR → Auto-Credits Customer Avora Account</span>
+                          <span>Order-Specific Avora Custody BEP-20 QR (Escrow + Auto Comm)</span>
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-black">
                           $0 Avora USDT OK
                         </span>
                       </div>
                       <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
-                        Send BEP-20 USDT from your external wallet to the generated custody QR — auto-credits customer&apos;s Avora USDT balance on BSC confirmation.
+                        Send BEP-20 USDT from your external wallet to Avora&apos;s order-specific custody QR → locks in Avora OTC Escrow → deducts OTC commission &amp; credits customer on fiat confirmation.
                       </p>
                     </button>
                   </div>
@@ -784,25 +805,27 @@ export default function OtcCounterTerminalModal({
                 </div>
               </div>
 
-              {/* Customer Details */}
+              {/* Registered Avora Customer Details (Required so every OTC order originates & confirms inside Avora) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 dark:text-slate-300">
-                    Customer Avora Email or @Handle{' '}
-                    <span className="text-slate-400 font-normal">(Optional — leave blank for Walk-In / Open QR)</span>
+                    Customer Avora Email or @Handle <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
+                    required
                     placeholder="e.g. demo@avorabank.com or @nimit"
                     value={customerIdentifier}
                     onChange={(e) => setCustomerIdentifier(e.target.value)}
-                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                    className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none focus:border-emerald-500"
                   />
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Required — customer must confirm this order inside Avora to unlock counter location &amp; custody QR.
+                  </p>
                 </div>
                 <div>
                   <label className="font-bold text-slate-700 dark:text-slate-300">
-                    Walk-In Customer Name{' '}
-                    <span className="text-slate-400 font-normal">(e.g. Nimit)</span>
+                    Customer Reference Name <span className="text-slate-400 font-normal">(Optional)</span>
                   </label>
                   <input
                     type="text"
@@ -813,22 +836,6 @@ export default function OtcCounterTerminalModal({
                   />
                 </div>
               </div>
-
-              {settlementMode === 'ONCHAIN_DIRECT_BEP20' && (
-                <div>
-                  <label className="font-bold text-slate-700 dark:text-slate-300">
-                    Customer External BEP-20 Wallet Address (BSC) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="0x..."
-                    value={customerWalletAddress}
-                    onChange={(e) => setCustomerWalletAddress(e.target.value)}
-                    className="w-full mt-1 px-3.5 py-2.5 rounded-xl font-mono text-xs border border-sky-300 dark:border-sky-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none focus:border-sky-500"
-                  />
-                </div>
-              )}
 
               <div>
                 <label className="font-bold text-slate-700 dark:text-slate-300">
@@ -937,6 +944,73 @@ export default function OtcCounterTerminalModal({
                     <strong>Customer:</strong> {activeOrder.customerName}
                   </span>
                 </div>
+
+                {/* Transparent OTC Commission & Net Settlement Strip */}
+                {(activeOrder.operatorFee || activeOrder.platformFee) && (
+                  <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] font-mono flex flex-wrap items-center justify-between gap-2 text-slate-200">
+                    <span>
+                      Broker Comm:{' '}
+                      <strong className="text-emerald-400">
+                        {Number(activeOrder.operatorFee || 0).toFixed(2)} USDT
+                      </strong>{' '}
+                      • Avora Platform Fee:{' '}
+                      <strong className="text-sky-300">
+                        {Number(activeOrder.platformFee || 0).toFixed(2)} USDT
+                      </strong>{' '}
+                      • Net Credited:{' '}
+                      <strong className="text-white">
+                        {Number(activeOrder.netCryptoAmount || activeOrder.cryptoAmount).toFixed(2)} USDT
+                      </strong>
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
+                        activeOrder.commissionCollected || activeOrder.status === 'COMPLETED'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {activeOrder.commissionCollected || activeOrder.status === 'COMPLETED'
+                        ? 'Commission Collected ✓'
+                        : 'Collected on Settlement'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Gated Physical Counter Location (Unlocked ONLY after Customer Confirms OTC Order) */}
+                {activeOrder.desk && (
+                  activeOrder.locationUnlocked ? (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-500/30 text-[11px] space-y-1">
+                      <div className="flex items-start gap-1.5 text-emerald-900 dark:text-emerald-200 font-semibold">
+                        <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                        <span>
+                          Counter Unlocked: {activeOrder.desk.locationAddress}
+                          {activeOrder.desk.landmark ? ` (Landmark: ${activeOrder.desk.landmark})` : ''}
+                        </span>
+                      </div>
+                      {activeOrder.desk.googleMapsUrl && (
+                        <div className="pl-5">
+                          <a
+                            href={activeOrder.desk.googleMapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
+                          >
+                            <Navigation className="w-3 h-3" />
+                            <span>Open Verified Counter Pin in Google Maps</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span>
+                        Exact counter address &amp; Google Maps pin unlock immediately once customer confirms this OTC order inside Avora.
+                      </span>
+                    </div>
+                  )
+                )}
 
                 {/* 2-Step Walk-In On-Chain Settlement Checklist (shown for On-Chain BEP-20 modes) */}
                 {activeOrder.settlementMode !== 'AVORA_ESCROW' && (
@@ -1133,16 +1207,17 @@ export default function OtcCounterTerminalModal({
                 </div>
               )}
 
-              {/* CUSTOMER ACTION: Confirm & Reserve USDT in Escrow (AVORA_ESCROW) OR Claim Custody QR */}
+              {/* CUSTOMER ACTION: Confirm OTC Order (Activates Avora Escrow OR Order-Specific BEP-20 Custody QR & Unlocks Counter Pin) */}
               {isCustomerOnOrder &&
                 activeOrder.status === 'AWAITING_CUSTOMER' &&
                 (activeOrder.settlementMode === 'AVORA_ESCROW' ||
+                  activeOrder.settlementMode === 'ONCHAIN_BEP20_IN' ||
                   activeOrder.settlementMode === 'ONCHAIN_CUSTODY_TO_AVORA') && (
                   <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
                     <div className="font-bold text-emerald-800 dark:text-emerald-200">
                       {activeOrder.settlementMode === 'AVORA_ESCROW'
-                        ? 'Ready to Confirm & Reserve USDT in OTC Escrow?'
-                        : 'Claim This On-Chain Counter Order to Activate Your Avora Credit QR'}
+                        ? 'Confirm OTC Order to Reserve USDT in Escrow & Unlock Counter Address'
+                        : 'Confirm OTC Order to Activate Order-Specific Avora BEP-20 Escrow QR & Unlock Counter Address'}
                     </div>
                     <button
                       type="button"
@@ -1158,9 +1233,49 @@ export default function OtcCounterTerminalModal({
                       <span>
                         {activeOrder.settlementMode === 'AVORA_ESCROW'
                           ? activeOrder.direction === 'DESK_BUYS_USDT'
-                            ? `Confirm & Reserve ${activeOrder.cryptoAmount} USDT in Escrow (Receive ${activeOrder.fiatAmount} ${activeOrder.fiatCurrency})`
-                            : `Confirm Counter Order & Start OTC Escrow (${activeOrder.cryptoAmount} USDT)`
-                          : 'Claim Order & Activate Desk On-Chain BEP-20 QR'}
+                            ? `Confirm & Reserve ${activeOrder.cryptoAmount} USDT in Avora Escrow (Receive ${activeOrder.fiatAmount} ${activeOrder.fiatCurrency})`
+                            : `Confirm OTC Order & Start Avora Escrow (${activeOrder.cryptoAmount} USDT)`
+                          : `Confirm OTC Order & Generate Order-Specific Avora BEP-20 QR (${activeOrder.cryptoAmount} USDT)`}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+              {/* COMPLETE ESCROWED ON-CHAIN OTC ORDER (DEDUCTS COMMISSION ATOMICALLY & RELEASES NET USDT) */}
+              {activeOrder.settlementMode !== 'AVORA_ESCROW' &&
+                !activeOrder.linkedTrade &&
+                activeOrder.status !== 'COMPLETED' &&
+                activeOrder.status !== 'CANCELLED' &&
+                activeOrder.escrowStatus === 'ESCROWED' &&
+                activeOrder.fiatPaidAt &&
+                ((activeOrder.direction === 'DESK_BUYS_USDT' && isCustomerOnOrder) ||
+                  (activeOrder.direction === 'DESK_SELLS_USDT' && isOperatorOnOrder) ||
+                  user?.role === 'ADMIN') && (
+                  <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 space-y-2.5">
+                    <div className="font-black text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <span>
+                        Fiat Settled &amp; On-Chain USDT Locked in Avora Escrow — Ready to Complete
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      Clicking below verifies receipt of {activeOrder.fiatAmount} {activeOrder.fiatCurrency} ({activeOrder.fiatPaymentMethod}), automatically collects OTC commissions ({Number(activeOrder.platformFee || 0).toFixed(2)} Avora + {Number(activeOrder.operatorFee || 0).toFixed(2)} Broker), and credits net USDT to the recipient.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleCompleteEscrowSettlement}
+                      disabled={completingOrder}
+                      className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-black text-xs shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      {completingOrder ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-4 h-4" />
+                      )}
+                      <span>
+                        {completingOrder
+                          ? 'Collecting Commission & Releasing Escrow...'
+                          : 'Confirm Fiat Received & Complete OTC Settlement'}
                       </span>
                     </button>
                   </div>
@@ -1284,6 +1399,10 @@ export default function OtcCounterTerminalModal({
 
                 {activeOrder.status !== 'COMPLETED' &&
                   activeOrder.status !== 'USDT_CONFIRMED' &&
+                  activeOrder.status !== 'USDT_ESCROWED' &&
+                  activeOrder.status !== 'FIAT_PAID_AWAITING_RELEASE' &&
+                  activeOrder.escrowStatus !== 'ESCROWED' &&
+                  activeOrder.blockchainStatus !== 'CONFIRMED' &&
                   activeOrder.status !== 'CANCELLED' && (
                     <button
                       type="button"

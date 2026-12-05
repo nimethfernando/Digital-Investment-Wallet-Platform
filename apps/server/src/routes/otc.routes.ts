@@ -63,13 +63,15 @@ router.get('/inquiries', requireOtcHistory, (req, res, next) => otcController.ge
 router.get('/inquiries/:id', requireOtcHistory, (req, res, next) => otcController.getInquiry(req, res, next));
 router.post('/inquiries/:id/messages', requireOtcSettlement, (req, res, next) => otcController.sendInquiryMessage(req, res, next));
 
-// Independent Counter-Based OTC Terminal (Desk Operator Counter Orders & QR Codes)
+// Independent Counter-Based OTC Terminal (Avora-Controlled Escrow & Order-Specific Custody QR)
+router.post('/orders/onchain', requireOtcCreateRequest, (req, res, next) => otcController.createCustomerOnChainOrder(req, res, next));
 router.post('/counter-orders', requireOtcCreateRequest, (req, res, next) => otcController.createCounterOrder(req, res, next));
 router.get('/counter-orders', requireOtcHistory, (req, res, next) => otcController.listMyCounterOrders(req, res, next));
 router.get('/counter-orders/:idOrCode', requireOtcHistory, (req, res, next) => otcController.getCounterOrder(req, res, next));
 router.post('/counter-orders/:idOrCode/accept', requireOtcSettlement, (req, res, next) => otcController.acceptCounterOrder(req, res, next));
 router.post('/counter-orders/:id/verify-tx', requireOtcSettlement, (req, res, next) => otcController.verifyCounterOrderBscTx(req, res, next));
 router.post('/counter-orders/:id/mark-fiat-paid', requireOtcSettlement, (req, res, next) => otcController.markCounterOrderFiatPaid(req, res, next));
+router.post('/counter-orders/:id/complete', requireOtcSettlement, (req, res, next) => otcController.completeCounterOrderSettlement(req, res, next));
 router.post('/counter-orders/:id/cancel', requireOtcSettlement, (req, res, next) => otcController.cancelCounterOrder(req, res, next));
 
 export default router;

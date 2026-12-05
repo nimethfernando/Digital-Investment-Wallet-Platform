@@ -71,6 +71,7 @@ interface OtcDeskItem {
   countryCode: string;
   city: string;
   locationAddress: string;
+  locationUnlocked?: boolean;
   landmark?: string | null;
   googleMapsUrl?: string | null;
   latitude?: number | null;
@@ -337,8 +338,10 @@ export default function ExchangeDeskPage() {
   // Quote & Chat Modal State
   const [chatModalOpen, setChatModalOpen] = useState<boolean>(false);
   const [activeDeskForQuote, setActiveDeskForQuote] = useState<OtcDeskItem | null>(null);
-  const [chatTradeType, setChatTradeType] = useState<'BUY_USDT' | 'SELL_USDT'>('BUY_USDT');
-  const [chatCryptoAmount, setChatCryptoAmount] = useState<string>('1000');
+  const [chatTradeType, setChatTradeType] = useState<'BUY_USDT' | 'SELL_USDT'>('SELL_USDT');
+  const [chatFundingSource, setChatFundingSource] = useState<'AVORA_WALLET' | 'EXTERNAL_BEP20_QR'>('AVORA_WALLET');
+  const [chatFiatPaymentMethod, setChatFiatPaymentMethod] = useState<string>('Physical Cash');
+  const [chatCryptoAmount, setChatCryptoAmount] = useState<string>('100');
   const [chatFiatCurrency, setChatFiatCurrency] = useState<string>('USD');
   const [activeQuote, setActiveQuote] = useState<any>(null);
   const [quoteLoading, setQuoteLoading] = useState<boolean>(false);
@@ -1222,6 +1225,9 @@ export default function ExchangeDeskPage() {
     }
     setActiveDeskForQuote(desk);
     setChatTradeType('SELL_USDT');
+    setChatFundingSource('AVORA_WALLET');
+    const methods = Array.isArray(desk.settlementMethods) ? desk.settlementMethods : [];
+    setChatFiatPaymentMethod(methods[0] || 'Physical Cash');
     if (numericCalcAmount > 0) {
       setChatCryptoAmount(String(numericCalcAmount));
     }
@@ -1361,7 +1367,7 @@ export default function ExchangeDeskPage() {
     }
   };
 
-  // Accept Quote and Start Live Escrow Trade
+  // Accept Quote and Start Live Escrow Trade (unlocks counter address & Google Maps pin!)
   const handleAcceptQuote = async () => {
     if (!activeQuote) return;
     setQuoteLoading(true);
@@ -1370,21 +1376,71 @@ export default function ExchangeDeskPage() {
     try {
       const res = await api.post('/otc/trades/accept-quote', { quoteId: activeQuote.id });
       if (res.data.success) {
-        setActiveTrade(res.data.data);
+        const created = res.data.data;
+        setActiveTrade(created);
         setMessages([
           {
             id: 'sys-1',
             senderName: 'Avora Security Escrow',
-            message: `Trade ${res.data.data.tradeCode} started. Escrow locked by Avora Bank. Commission: ${otcCommission.operatorFeePct}% OTC Broker, ${otcCommission.platformFeePct}% Avora Bank. You may now message the operator.`,
+            message: `Trade ${created.tradeCode} started. Escrow locked by Avora Bank. Commission: ${otcCommission.operatorFeePct}% OTC Broker, ${otcCommission.platformFeePct}% Avora Bank. Exact counter address & Google Maps pin are now unlocked above.`,
             createdAt: new Date().toISOString(),
           },
         ]);
+        // Fetch hydrated trade so unlocked counter address, landmark & Google Maps pin populate immediately
+        api
+          .get(`/otc/trades/${created.id}`)
+          .then((trRes) => {
+            if (trRes.data?.success && trRes.data?.data) {
+              setActiveTrade(trRes.data.data);
+              if (trRes.data.data.desk) setActiveDeskForQuote(trRes.data.data.desk);
+              if (Array.isArray(trRes.data.data.messages)) setMessages(trRes.data.data.messages);
+            }
+          })
+          .catch(() => {});
         fetchMyTrades();
         fetchWalletBalances();
         notifyBalanceUpdated();
       }
     } catch (err: any) {
       setQuoteError(extractErrorMessage(err, 'Failed to initiate escrow trade. Check balance.'));
+    } finally {
+      setQuoteLoading(false);
+    }
+  };
+
+  // Customer-Initiated Order-Specific External Wallet BEP-20 OTC Order (Avora Escrow + Auto Commission)
+  const handleCreateCustomerOnChainOrder = async () => {
+    if (!activeDeskForQuote) return;
+    if (!user) {
+      router.push('/login?redirect=/exchange');
+      return;
+    }
+    const amt = parseFloat(chatCryptoAmount || '0');
+    if (!Number.isFinite(amt) || amt < 10) {
+      setQuoteError('Minimum order-specific BEP-20 OTC amount is 10 USDT.');
+      return;
+    }
+    setQuoteLoading(true);
+    setQuoteError(null);
+    try {
+      const res = await api.post('/otc/orders/onchain', {
+        deskId: activeDeskForQuote.id,
+        tradeType: chatTradeType,
+        cryptoAmount: amt,
+        fiatCurrency: chatFiatCurrency,
+        fiatPaymentMethod: chatFiatPaymentMethod,
+      });
+      if (res.data?.success && res.data?.data) {
+        const createdOrder: OtcCounterOrder = res.data.data;
+        setCounterOrders((prev) => [createdOrder, ...prev.filter((o) => o.id !== createdOrder.id)]);
+        closeChatModal();
+        setActiveCounterOrder(createdOrder);
+        setCounterModalOpen(true);
+      }
+    } catch (err: any) {
+      setQuoteError(
+        extractErrorMessage(err, 'Failed to register Order-Specific Avora BEP-20 OTC Order.')
+      );
     } finally {
       setQuoteLoading(false);
     }
@@ -2121,7 +2177,7 @@ export default function ExchangeDeskPage() {
                       </div>
                     </div>
 
-                    {/* Desk Title & Location */}
+                    {/* Desk Title & Gated Location (Exact Address & Google Maps Pin unlock ONLY after OTC order confirmation) */}
                     <div className="space-y-1.5">
                       <h3 className="text-lg font-black text-slate-900 dark:text-white">
                         {desk.deskName}
@@ -2131,31 +2187,48 @@ export default function ExchangeDeskPage() {
                           Operator: @{desk.operatorDisplayName}
                         </div>
                       )}
-                      <div className="flex items-start gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                        <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                        <span>
-                          {desk.city}, {desk.country} • {desk.locationAddress}
-                        </span>
-                      </div>
-
-                      {desk.landmark && (
-                        <div className="text-[11px] px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-300 font-medium">
-                          Landmark: {desk.landmark}
-                        </div>
+                      {desk.locationUnlocked || (myDesk && desk.id === myDesk.id) ? (
+                        <>
+                          <div className="flex items-start gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                            <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                            <span>
+                              {desk.city}, {desk.country} • {myDesk && desk.id === myDesk.id ? myDesk.locationAddress : desk.locationAddress}
+                            </span>
+                          </div>
+                          {(myDesk && desk.id === myDesk.id ? myDesk.landmark : desk.landmark) && (
+                            <div className="text-[11px] px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-300 font-medium">
+                              Landmark: {myDesk && desk.id === myDesk.id ? myDesk.landmark : desk.landmark}
+                            </div>
+                          )}
+                          <div>
+                            <a
+                              href={myDesk && desk.id === myDesk.id ? getDeskGoogleMapsHref(myDesk) : mapsHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
+                            >
+                              <Navigation className="w-3 h-3" />
+                              <span>View Pin on Google Maps</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex items-start gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-semibold">
+                            <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                            <span>
+                              {desk.city}, {desk.country}
+                            </span>
+                          </div>
+                          <div className="text-[11px] px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                            <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                            <span>
+                              Exact counter address &amp; Google Maps pin unlock after confirming an OTC order
+                            </span>
+                          </div>
+                        </>
                       )}
-
-                      <div>
-                        <a
-                          href={mapsHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
-                        >
-                          <Navigation className="w-3 h-3" />
-                          <span>View Pin on Google Maps</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
                     </div>
 
                     {/* Security Deposit Badge */}
@@ -3311,29 +3384,46 @@ export default function ExchangeDeskPage() {
               {/* Desk Location, Landmark & Google Maps Card */}
               <OutsideSystemDisclaimer compact />
 
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
-                <div className="flex items-start gap-1.5 text-slate-700 dark:text-slate-300">
-                  <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                  <span className="font-medium">{activeDeskForQuote.locationAddress}</span>
-                </div>
-                {activeDeskForQuote.landmark && (
-                  <div className="text-[11px] text-amber-700 dark:text-amber-300 pl-5">
-                    Landmark: {activeDeskForQuote.landmark}
+              {/* Gated Desk Location Card — Unlocked ONLY after OTC Order Confirmation */}
+              {activeTrade || activeDeskForQuote.locationUnlocked ? (
+                <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-500/30 text-xs space-y-1.5">
+                  <div className="flex items-start gap-1.5 text-emerald-900 dark:text-emerald-200">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                    <span className="font-semibold">
+                      Verified Counter Unlocked: {activeTrade?.desk?.locationAddress || activeDeskForQuote.locationAddress}
+                    </span>
                   </div>
-                )}
-                <div className="pl-5">
-                  <a
-                    href={getDeskGoogleMapsHref(activeDeskForQuote)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
-                  >
-                    <Navigation className="w-3 h-3" />
-                    <span>Open Desk Counter in Google Maps</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
+                  {(activeTrade?.desk?.landmark || activeDeskForQuote.landmark) && (
+                    <div className="text-[11px] text-amber-700 dark:text-amber-300 pl-5">
+                      Landmark: {activeTrade?.desk?.landmark || activeDeskForQuote.landmark}
+                    </div>
+                  )}
+                  <div className="pl-5">
+                    <a
+                      href={getDeskGoogleMapsHref(activeTrade?.desk || activeDeskForQuote)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
+                    >
+                      <Navigation className="w-3 h-3" />
+                      <span>Open Desk Counter in Google Maps</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs flex items-start gap-2 text-slate-600 dark:text-slate-300">
+                  <Lock className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold text-slate-800 dark:text-slate-100">
+                      Counter City: {activeDeskForQuote.city}, {activeDeskForQuote.country}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Exact street address, landmark, and Google Maps pin unlock automatically once you confirm your OTC order inside Avora.
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {quoteError && (
                 <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
@@ -3342,8 +3432,58 @@ export default function ExchangeDeskPage() {
               )}
 
               {!activeTrade ? (
-                /* Step 1: Request and View Quote */
+                /* Step 1: Choose Funding Rail (Avora Wallet Escrow OR Order-Specific Avora BEP-20 QR) & Confirm Order */
                 <div className="space-y-4">
+                  {/* Funding Source Selector */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      USDT Funding &amp; Escrow Method (Avora Commission Protected)
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChatFundingSource('AVORA_WALLET');
+                          setQuoteError(null);
+                        }}
+                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                          chatFundingSource === 'AVORA_WALLET'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-900 dark:text-emerald-100'
+                            : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <div className="font-black text-xs flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                          <span>Avora Wallet Escrow</span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Reserve USDT from your Avora wallet → instant escrow + {otcCommission.totalFeePct}% auto commission.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChatFundingSource('EXTERNAL_BEP20_QR');
+                          setActiveQuote(null);
+                          setQuoteError(null);
+                        }}
+                        className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                          chatFundingSource === 'EXTERNAL_BEP20_QR'
+                            ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-500 text-teal-900 dark:text-teal-100'
+                            : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <div className="font-black text-xs flex items-center gap-1.5">
+                          <QrCode className="w-4 h-4 text-teal-500 shrink-0" />
+                          <span>External Wallet (Avora BEP-20 QR)</span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Send USDT from Trust Wallet/Binance to order-specific Avora custody QR → locks in Avora Escrow + {otcCommission.totalFeePct}% auto commission.
+                        </p>
+                      </button>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
@@ -3481,23 +3621,82 @@ export default function ExchangeDeskPage() {
                       </div>
                     )}
 
-                    {/* Insufficient or Extend Limit alert */}
-                    {chatTradeType === 'SELL_USDT' && user && (walletBalances['USDT'] ?? 0) < (parseFloat(chatCryptoAmount || '0') || 0) && (
+                    {/* Insufficient alert only applies to Avora Wallet funding source */}
+                    {chatFundingSource === 'AVORA_WALLET' && chatTradeType === 'SELL_USDT' && user && (walletBalances['USDT'] ?? 0) < (parseFloat(chatCryptoAmount || '0') || 0) && (
                       <div className="mt-2.5 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-800 dark:text-amber-200 space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span>Insufficient USDT in wallet</span>
+                          <span>Insufficient USDT in Avora wallet</span>
                           <span className="font-mono font-bold">USD: ${(walletBalances['USD'] ?? 0).toFixed(2)}</span>
                         </div>
-                        <div className="flex items-center gap-2 pt-1 border-t border-amber-500/20 text-[10px]">
+                        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-amber-500/20 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => setChatFundingSource('EXTERNAL_BEP20_QR')}
+                            className="underline font-bold text-teal-600 dark:text-teal-400 cursor-pointer"
+                          >
+                            Switch to External Wallet (Avora BEP-20 QR) →
+                          </button>
+                          <span>•</span>
                           <Link href="/dashboard?tab=swap" className="underline font-bold text-emerald-600 dark:text-emerald-400">
-                            ⇄ Swap USD to USDT to extend limit →
+                            ⇄ Swap USD to USDT →
                           </Link>
                         </div>
                       </div>
                     )}
                   </div>
 
-                  {!activeQuote ? (
+                  {chatFundingSource === 'EXTERNAL_BEP20_QR' ? (
+                    <div className="space-y-3 p-4 rounded-2xl bg-teal-50/70 dark:bg-teal-950/35 border border-teal-500/35 text-xs">
+                      <div>
+                        <label className="font-bold text-slate-700 dark:text-slate-200 block mb-1">
+                          Preferred Fiat Settlement Rail ({chatFiatCurrency})
+                        </label>
+                        <select
+                          value={chatFiatPaymentMethod}
+                          onChange={(e) => setChatFiatPaymentMethod(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none"
+                        >
+                          {Array.from(
+                            new Set([
+                              ...(activeDeskForQuote.settlementMethods || []),
+                              'Physical Cash',
+                              'UPI',
+                              'Bank Transfer',
+                            ])
+                          ).map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                        <div>
+                          • <strong>Order-Specific Avora Custody QR:</strong> Send BEP-20 USDT from Trust Wallet / Binance into Avora&apos;s verified custody wallet (never direct to a personal wallet).
+                        </div>
+                        <div>
+                          • <strong>Avora Escrow &amp; Auto Commission:</strong> Verified USDT locks in Avora OTC Escrow until Cash / UPI / Bank handover is confirmed, then <strong>{otcCommission.operatorFeePct}% Broker + {otcCommission.platformFeePct}% Avora Bank</strong> commission is collected automatically.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCreateCustomerOnChainOrder}
+                        disabled={quoteLoading}
+                        className="w-full py-3 rounded-xl font-black text-xs bg-teal-600 hover:bg-teal-500 text-white disabled:opacity-50 shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        {quoteLoading ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <QrCode className="w-4 h-4" />
+                        )}
+                        <span>
+                          {quoteLoading
+                            ? 'Registering OTC Order & Generating Avora QR...'
+                            : `Confirm OTC Order & Generate Avora BEP-20 QR (${chatCryptoAmount || '0'} USDT)`}
+                        </span>
+                      </button>
+                    </div>
+                  ) : !activeQuote ? (
                     <button
                       onClick={handleRequestQuote}
                       disabled={quoteLoading}
@@ -4413,21 +4612,26 @@ export default function ExchangeDeskPage() {
                     <div ref={inquiryMessagesEndRef} />
                   </div>
 
-                  <form onSubmit={handleSendInquiryReply} className="flex gap-2">
-                    <input
-                      type="text"
-                      placeholder="Coordinate amount, Cash/UPI/Bank method, or counter visit..."
-                      value={inquiryReplyInput}
-                      onChange={(e) => setInquiryReplyInput(e.target.value)}
-                      className="w-full px-4 py-2.5 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={inquiryLoading || !inquiryReplyInput.trim()}
-                      className="px-4 py-2.5 rounded-xl font-bold text-xs bg-sky-600 hover:bg-sky-500 text-white shrink-0 disabled:opacity-50 cursor-pointer"
-                    >
-                      <Send className="w-4 h-4" />
-                    </button>
+                  <form onSubmit={handleSendInquiryReply} className="space-y-1.5">
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Coordinate amount, Cash/UPI/Bank method, or availability (no phone/email/0x wallet)..."
+                        value={inquiryReplyInput}
+                        onChange={(e) => setInquiryReplyInput(e.target.value)}
+                        className="w-full px-4 py-2.5 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={inquiryLoading || !inquiryReplyInput.trim()}
+                        className="px-4 py-2.5 rounded-xl font-bold text-xs bg-sky-600 hover:bg-sky-500 text-white shrink-0 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-amber-700 dark:text-amber-300/90 px-1">
+                      Off-platform protection: Phone numbers, emails, WhatsApp/Telegram links, and external wallet addresses are blocked before OTC order confirmation. Exact counter address &amp; Google Maps pin unlock automatically once your Avora OTC order is confirmed.
+                    </p>
                   </form>
                 </>
               )}

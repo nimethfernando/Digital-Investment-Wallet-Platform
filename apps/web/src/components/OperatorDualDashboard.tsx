@@ -707,8 +707,10 @@ export default function OperatorDualDashboard({
                                   className={`px-2 py-0.5 rounded font-mono text-[10px] font-black ${
                                     tx.status === 'COMPLETED'
                                       ? 'bg-emerald-500/20 text-emerald-300'
-                                      : tx.status === 'USDT_CONFIRMED'
+                                      : tx.status === 'USDT_ESCROWED' || tx.status === 'USDT_CONFIRMED'
                                       ? 'bg-teal-500/20 text-teal-300'
+                                      : tx.status === 'FIAT_PAID_AWAITING_RELEASE'
+                                      ? 'bg-sky-500/20 text-sky-300'
                                       : tx.status === 'CANCELLED'
                                       ? 'bg-rose-500/20 text-rose-300'
                                       : 'bg-amber-500/20 text-amber-300'
@@ -778,8 +780,22 @@ export default function OperatorDualDashboard({
                             <td className="px-3.5 py-2.5 font-mono text-slate-300">
                               {Number(h.fiatAmount).toLocaleString()} {h.fiatCurrency}
                             </td>
-                            <td className="px-3.5 py-2.5 font-mono text-[10px] font-bold text-amber-300">
-                              {String(h.status).replace(/_/g, ' ')}
+                            <td className="px-3.5 py-2.5 font-mono text-[10px] font-bold">
+                              <span
+                                className={`px-2 py-0.5 rounded ${
+                                  h.status === 'COMPLETED'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : h.status === 'USDT_ESCROWED' || h.status === 'USDT_CONFIRMED'
+                                    ? 'bg-teal-500/20 text-teal-300'
+                                    : h.status === 'FIAT_PAID_AWAITING_RELEASE'
+                                    ? 'bg-sky-500/20 text-sky-300'
+                                    : h.status === 'CANCELLED'
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {String(h.status).replace(/_/g, ' ')}
+                              </span>
                             </td>
                           </tr>
                         ))

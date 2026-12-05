@@ -913,8 +913,33 @@ class BscDepositMonitorService {
                 .catch(() => { });
             return false;
         }
-        // Case D: Required confirmations reached -> Automatically confirm & credit user wallet balance!
+        // Case D: Required confirmations reached -> Route linked OTC deposits into Avora OTC Escrow
+        // (commission-enforced!), or auto-credit regular user deposits via ledgerService.
         const creditAmountStr = event.amountDecimal.toFixed(8);
+        // Check whether this BEP-20 deposit belongs to an Order-Specific OTC Counter Order
+        let linkedOtcOrder = null;
+        try {
+            const otcRows = await prisma_1.prisma.$queryRaw `
+        SELECT id, orderCode FROM diw_otc_counter_orders WHERE linkedDepositId = ${deposit.id} LIMIT 1
+      `;
+            linkedOtcOrder = otcRows?.[0] || null;
+        }
+        catch {
+            linkedOtcOrder = null;
+        }
+        if (linkedOtcOrder) {
+            const { otcService } = await Promise.resolve().then(() => __importStar(require('./otc.service')));
+            await otcService.onLinkedBscDepositConfirmed({
+                depositId: deposit.id,
+                txHash: event.txHash,
+                amountFormatted: creditAmountStr,
+                confirmations: event.confirmations,
+                explorerUrl,
+                blockNumber: event.blockNumber,
+                fromAddress: event.fromAddress,
+            });
+            return true;
+        }
         await prisma_1.prisma.depositRequest.update({
             where: { id: deposit.id },
             data: {
@@ -987,15 +1012,6 @@ class BscDepositMonitorService {
             summary: `BEP-20 deposit ${deposit.depositCode} auto-confirmed & credited: +${event.amountDecimal.toFixed(2)} USDT (New Balance: ${approval.balanceAfter})`,
             metadata: { confirmations: event.confirmations, explorerUrl },
         })
-            .catch(() => { });
-        // Sync any linked OTC Counter Order automatically when BSC deposit confirms
-        Promise.resolve().then(() => __importStar(require('./otc.service'))).then(({ otcService }) => otcService.onLinkedBscDepositConfirmed({
-            depositId: deposit.id,
-            txHash: event.txHash,
-            amountFormatted: event.amountDecimal.toFixed(8),
-            confirmations: event.confirmations,
-            explorerUrl,
-        }))
             .catch(() => { });
         return true;
     }
