@@ -1835,6 +1835,8 @@ class P2PService {
                 promotionBadgeLabel: isActiveSponsored ? (activeTierSpec?.badgeLabel || 'Sponsored') : null,
                 promotedUntil: isActiveSponsored && o.promotedUntil ? new Date(o.promotedUntil).toISOString() : null,
                 status: o.status,
+                isOnline: isPriorityDesk ? true : o.user.isAvailable !== false,
+                isOffline: isPriorityDesk ? false : o.user.isAvailable === false,
                 trader: {
                     id: o.user.id,
                     name: traderName,
@@ -1845,8 +1847,8 @@ class P2PService {
                     isP2pMerchant: isPriorityDesk ? true : Boolean(o.user.isP2pMerchant),
                     isInstitutional: isPriorityDesk ? true : (0, p2p_helpers_1.isInstitutionalDeskEmail)(o.user.email),
                     isPriorityDesk,
-                    isOnline: true,
-                    isOffline: false,
+                    isOnline: isPriorityDesk ? true : o.user.isAvailable !== false,
+                    isOffline: isPriorityDesk ? false : o.user.isAvailable === false,
                     availabilityUpdatedAt: o.user.availabilityUpdatedAt || null,
                     credibilityLevel: isPriorityDesk ? 'TITANIUM' : (o.user.credibilityLevel || stats?.credibilityLevel || 'BRONZE'),
                     memberSince: isPriorityDesk ? 'Member since 3 years' : (o.user.customMemberSince || stats?.memberSince || (0, p2p_helpers_1.computeHumanTenure)(o.user.createdAt)),
@@ -2640,6 +2642,9 @@ class P2PService {
         }
         if (offer.user.status !== 'ACTIVE' || offer.user.p2pBlocked) {
             throw makeP2PValidationError('This trader is currently unavailable on the P2P desk', 400, 'P2P_TRADER_UNAVAILABLE');
+        }
+        if (!(0, p2p_helpers_1.isInstitutionalDeskEmail)(offer.user.email) && offer.user.isAvailable === false) {
+            throw makeP2PValidationError('This P2P merchant is currently OFFLINE (closed for new P2P orders). Please choose an online merchant.', 400, 'P2P_TRADER_OFFLINE');
         }
         // Strict Country / Corridor Availability Enforcement
         const [corridorsForOrder, priorityConfigsForOrder] = await Promise.all([

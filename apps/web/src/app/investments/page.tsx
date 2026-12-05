@@ -8,6 +8,7 @@ import { useWalletBalance, notifyBalanceUpdated } from '../../context/WalletBala
 import { AvailableBalanceBanner } from '../../components/AvailableBalanceBanner';
 import { api, extractErrorMessage, resolveMediaUrl } from '../../lib/api';
 import { useScrollToTopOnChange } from '../../lib/scrollUtils';
+import InvestorPortfolioTrackingPanel from '../../components/InvestorPortfolioTrackingPanel';
 import {
   TrendingUp,
   ShieldCheck,
@@ -3300,7 +3301,7 @@ export default function InvestmentsMarketplacePage() {
       {/* ========================================================================= */}
       {dashboardOpen && investorData && (
         <div className="fixed inset-0 z-[100] flex items-center justify-end bg-slate-950/70 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-2xl h-full p-6 sm:p-8 border-l border-slate-200 dark:border-slate-800 shadow-2xl relative space-y-6 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-4xl h-full p-6 sm:p-8 border-l border-slate-200 dark:border-slate-800 shadow-2xl relative space-y-6 overflow-y-auto">
             <button
               onClick={() => setDashboardOpen(false)}
               className="absolute right-5 top-5 p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white"
@@ -3357,6 +3358,8 @@ export default function InvestmentsMarketplacePage() {
                 <div className="text-[11px] text-emerald-700/80">Available for withdrawal</div>
               </div>
             </div>
+
+            <InvestorPortfolioTrackingPanel />
 
             {/* Commitments Table */}
             <div className="space-y-3">

@@ -538,7 +538,7 @@ export const Header: React.FC = () => {
                     className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 ${
                       user.isAvailable === false ? 'bg-slate-400' : 'bg-emerald-500'
                     }`}
-                    title={user.isAvailable === false ? 'Offline across P2P & OTC' : 'Online across P2P & OTC'}
+                    title={user.isAvailable === false ? 'P2P Marketplace Offline' : 'P2P Marketplace Online'}
                   />
                 </div>
                 <span className="hidden md:inline font-semibold truncate max-w-[74px] min-[1440px]:max-w-[92px] min-[1620px]:max-w-[115px]">

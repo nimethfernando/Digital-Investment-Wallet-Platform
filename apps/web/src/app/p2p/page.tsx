@@ -1734,13 +1734,16 @@ function P2PPageContent() {
     }
   };
 
+  const fetchOffersRef = useRef(fetchOffers);
+  fetchOffersRef.current = fetchOffers;
+
   useEffect(() => {
     fetchOffers();
   }, [marketSide, selectedCountry, marketCryptoFilter, marketPaymentFilter, marketAmountFilter, marketMinCompletion, marketLocationFilter, marketSortBy]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onAvail = () => fetchOffers();
+    const onAvail = () => fetchOffersRef.current();
     window.addEventListener('avora-availability-updated', onAvail);
     return () => window.removeEventListener('avora-availability-updated', onAvail);
   }, []);
@@ -1802,15 +1805,19 @@ function P2PPageContent() {
       };
     });
 
-    let combined: P2POfferItem[] = offers.map((o) => ({
-      ...o,
-      isOffline: Boolean(o.trader?.isOffline || o.trader?.isOnline === false),
-      lastSeen: o.trader?.isOffline || o.trader?.isOnline === false ? 'Unavailable' : undefined,
-    }));
+    const normalizedOffers: P2POfferItem[] = offers.map((o) => {
+      const offline = Boolean(o.isOffline || o.trader?.isOffline || o.trader?.isOnline === false);
+      return {
+        ...o,
+        isOffline: offline,
+        lastSeen: offline ? 'Merchant Offline' : undefined,
+      };
+    });
+    let combined: P2POfferItem[] = normalizedOffers;
     if (marketMinCompletion === 'ALL' && !marketLocationFilter.trim() && !marketAmountFilter.trim()) {
-      combined = [...offers, ...curatedOfflineListings];
+      combined = [...normalizedOffers, ...curatedOfflineListings];
     } else if (!marketAmountFilter.trim() && !marketLocationFilter.trim()) {
-      combined = [...offers];
+      combined = [...normalizedOffers];
     }
 
     if (marketPaymentFilter && marketPaymentFilter !== 'ALL') {
@@ -4224,18 +4231,26 @@ function P2PPageContent() {
                             )}
                             <button
                               type="button"
+                              disabled={Boolean(offer.isOffline)}
                               onClick={() => {
+                                if (offer.isOffline) return;
                                 setTradeError(null);
                                 setTradeSelectedMethod(offer.paymentMethods?.[0] || 'Bank Transfer');
                                 setSelectedOfferForTrade(offer);
                               }}
-                              className={`px-5 py-2.5 rounded-xl font-bold text-xs text-white shadow-md transition-all cursor-pointer ${
-                                marketSide === 'BUY'
-                                  ? 'bg-emerald-600 hover:bg-emerald-500'
-                                  : 'bg-rose-600 hover:bg-rose-500'
+                              className={`px-5 py-2.5 rounded-xl font-bold text-xs shadow-md transition-all ${
+                                offer.isOffline
+                                  ? 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed shadow-none border border-slate-300 dark:border-slate-700'
+                                  : marketSide === 'BUY'
+                                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
+                                  : 'bg-rose-600 hover:bg-rose-500 text-white cursor-pointer'
                               }`}
                             >
-                              {marketSide === 'BUY' ? `Buy ${offer.cryptoCurrency}` : `Sell ${offer.cryptoCurrency}`}
+                              {offer.isOffline
+                                ? 'Merchant Offline'
+                                : marketSide === 'BUY'
+                                ? `Buy ${offer.cryptoCurrency}`
+                                : `Sell ${offer.cryptoCurrency}`}
                             </button>
                           </>
                         )}

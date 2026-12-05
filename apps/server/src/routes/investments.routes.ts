@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { investmentsController } from '../controllers/investments.controller';
 import { ventureMatchmakingController } from '../controllers/ventureMatchmaking.controller';
+import { investorManagementController } from '../controllers/investorManagement.controller';
 import { authenticateToken, optionalAuthenticateToken } from '../middleware/auth';
 import { featureControlService } from '../services/featureControl.service';
 
@@ -47,6 +48,12 @@ router.post(
 router.post('/watchlist/toggle', requireVentureRead, (req, res, next) => investmentsController.toggleWatchlist(req, res, next));
 router.post('/inquiries', requireVentureRead, (req, res, next) => investmentsController.submitInquiry(req, res, next));
 router.get('/dashboard', featureControlService.requireFeature('VENTURE_INVESTMENTS', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) => investmentsController.getDashboard(req, res, next));
+router.get('/investor-tracking', featureControlService.requireFeature('VENTURE_INVESTMENTS', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) =>
+  investorManagementController.getMyInvestorTracking(req, res, next)
+);
+router.get('/investor-tracking/statement.csv', featureControlService.requireFeature('VENTURE_INVESTMENTS', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) =>
+  investorManagementController.downloadMyStatementCsv(req, res, next)
+);
 router.get('/commitments/:id/exit-quote', featureControlService.requireFeature('VENTURE_INVESTMENTS', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) =>
   investmentsController.getCommitmentExitQuote(req, res, next)
 );

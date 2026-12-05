@@ -487,6 +487,7 @@ export default function AdminOtcTab({
   });
 
   const pendingApprovalDesks = desks.filter((d) => d.status === 'UNDER_REVIEW');
+  const pendingSettlementTrades = trades.filter((t) => ['IN_PROGRESS', 'PAID', 'DISPUTED'].includes(t.status));
 
   const handleRejectPendingDesk = async (desk: any) => {
     const reason = window.prompt(
@@ -504,7 +505,11 @@ export default function AdminOtcTab({
   const tradeDateFilter = useDateRangeFilter(trades, (t) => t.createdAt);
 
   const filteredTrades = tradeDateFilter.filteredItems.filter((t) => {
-    if (tradeStatusFilter !== 'ALL' && t.status !== tradeStatusFilter) return false;
+    if (tradeStatusFilter === 'PENDING_ALL') {
+      if (!['IN_PROGRESS', 'PAID', 'DISPUTED'].includes(t.status)) return false;
+    } else if (tradeStatusFilter !== 'ALL' && t.status !== tradeStatusFilter) {
+      return false;
+    }
     if (!q) return true;
     return `${t.tradeCode || ''} ${t.fiatCurrency || ''} ${t.desk?.deskName || ''} ${t.desk?.city || ''} ${t.customer?.email || ''} ${t.operator?.email || ''}`
       .toLowerCase()
@@ -758,6 +763,34 @@ export default function AdminOtcTab({
         </div>
       )}
 
+      {/* Pending OTC Escrow Settlements Alert Banner */}
+      {pendingSettlementTrades.length > 0 && (
+        <div className="p-4 rounded-2xl bg-blue-950/40 border border-blue-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5 text-blue-100">
+            <Scale className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold text-blue-300">
+                {pendingSettlementTrades.length} Pending OTC Escrow Settlement(s) Awaiting Completion or Admin Ruling
+              </p>
+              <p className="text-[11px] text-blue-200/80">
+                These trades hold user/operator USDT in &ldquo;In Settlement&rdquo; escrow ({pendingSettlementTrades.slice(0, 3).map((t) => `${t.tradeCode} · ${t.desk?.deskName || 'OTC'}`).join(', ')}
+                {pendingSettlementTrades.length > 3 ? ` +${pendingSettlementTrades.length - 3} more` : ''}). Use Settle / Resolve to release or refund escrow.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab('TRADES');
+              setTradeStatusFilter('PENDING_ALL');
+            }}
+            className="px-3.5 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-slate-950 font-black text-xs shrink-0 cursor-pointer"
+          >
+            Settle Pending OTC ({pendingSettlementTrades.length})
+          </button>
+        </div>
+      )}
+
       {/* Independent Platform-Wide OTC Risk Limits (strictly isolated from P2P) */}
       <AdminPlatformRiskLimitsCard
         channel="OTC"
@@ -849,7 +882,9 @@ export default function AdminOtcTab({
             className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-200 outline-none focus:border-emerald-500"
           >
             <option value="ALL">All Trade Statuses</option>
+            <option value="PENDING_ALL">PENDING SETTLEMENT (Open / Paid / Disputed)</option>
             <option value="DISPUTED">DISPUTED ONLY</option>
+            <option value="PAID">PAID (Awaiting Release)</option>
             <option value="IN_PROGRESS">IN PROGRESS (Escrow Locked)</option>
             <option value="COMPLETED">COMPLETED</option>
             <option value="CANCELLED">CANCELLED</option>

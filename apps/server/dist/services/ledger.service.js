@@ -836,7 +836,7 @@ class LedgerService {
      */
     async getUserWalletSummary(userId) {
         const wallet = await this.ensureWallet(userId);
-        const [balances, liveRates, returnsAgg, activePackages, activeCommitments, tokenAccess, creditedReturnsList, p2pOrders, otcTradesAgg, ventureDistAgg,] = await Promise.all([
+        const [balances, liveRates, returnsAgg, activePackages, activeCommitments, tokenAccess, creditedReturnsList, p2pOrders, otcTradesAgg, ventureDistAgg, openOtcTrades, openWithdrawals, openRemittances,] = await Promise.all([
             prisma_1.prisma.walletBalance.findMany({
                 where: { walletId: wallet.id },
             }),
@@ -903,6 +903,33 @@ class LedgerService {
                 where: { investorUserId: userId },
                 _sum: { netDistributedProfit: true, realizedProceeds: true },
             }).catch(() => ({ _sum: { netDistributedProfit: null, realizedProceeds: null } })),
+            prisma_1.prisma.otcTrade.findMany({
+                where: {
+                    OR: [{ customerId: userId }, { operatorId: userId }],
+                    status: { in: ['IN_PROGRESS', 'PAID', 'DISPUTED'] },
+                },
+                include: {
+                    desk: { select: { deskName: true, city: true, deskCode: true } },
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 30,
+            }).catch(() => []),
+            prisma_1.prisma.withdrawalRequest.findMany({
+                where: {
+                    userId,
+                    status: { in: ['REQUESTED', 'UNDER_REVIEW', 'APPROVED'] },
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 30,
+            }).catch(() => []),
+            prisma_1.prisma.globalTransfer.findMany({
+                where: {
+                    userId,
+                    status: { notIn: ['COMPLETED', 'REJECTED', 'REFUNDED', 'CANCELLED', 'FAILED'] },
+                },
+                orderBy: { createdAt: 'desc' },
+                take: 30,
+            }).catch(() => []),
         ]);
         const toUsd = (amt, currency) => {
             const upper = (currency || 'USD').toUpperCase();
@@ -1107,6 +1134,59 @@ class LedgerService {
                 portfolioSharePct: pct,
             };
         });
+        const pendingSettlementDetails = [];
+        for (const t of openOtcTrades) {
+            const sellerId = t.tradeType === 'SELL_USDT' ? t.customerId : t.operatorId;
+            const holdsUserEscrow = sellerId === userId;
+            const cAmt = new decimal_js_1.default(t.cryptoAmount?.toString() || '0');
+            const usdVal = toUsd(cAmt, 'USDT');
+            pendingSettlementDetails.push({
+                id: t.id,
+                referenceCode: t.tradeCode,
+                channel: 'OTC_ESCROW',
+                title: `${t.desk?.deskName || 'OTC Desk'}${t.desk?.city ? ` (${t.desk.city})` : ''} • ${t.tradeType}`,
+                subtitle: holdsUserEscrow
+                    ? 'Your USDT is held in OTC escrow awaiting fiat settlement / Admin resolution'
+                    : 'Counterparty USDT in OTC escrow awaiting your fiat settlement',
+                amount: cAmt.toFixed(2),
+                currency: 'USDT',
+                usdValue: usdVal.toFixed(2),
+                status: t.status,
+                createdAt: t.createdAt ? new Date(t.createdAt).toISOString() : new Date().toISOString(),
+            });
+        }
+        for (const w of openWithdrawals) {
+            const amtDec = new decimal_js_1.default(w.amount?.toString() || '0');
+            const cur = (w.currency || 'USD').toUpperCase();
+            pendingSettlementDetails.push({
+                id: w.id,
+                referenceCode: w.requestCode,
+                channel: 'WITHDRAWAL',
+                title: `${w.payoutMethod || 'Withdrawal'} Payout`,
+                subtitle: 'Queued in Admin Settlement Queue',
+                amount: amtDec.toFixed(2),
+                currency: cur,
+                usdValue: toUsd(amtDec, cur).toFixed(2),
+                status: w.status,
+                createdAt: w.createdAt ? new Date(w.createdAt).toISOString() : new Date().toISOString(),
+            });
+        }
+        for (const r of openRemittances) {
+            const amtDec = new decimal_js_1.default(r.totalPaidAmount?.toString() || r.sendingAmount?.toString() || '0');
+            const cur = (r.sendingCurrency || 'USD').toUpperCase();
+            pendingSettlementDetails.push({
+                id: r.id,
+                referenceCode: r.transferCode || r.id,
+                channel: 'REMITTANCE',
+                title: `Remittance → ${r.destinationCountry || 'Global'}`,
+                subtitle: 'In-flight cross-border wire settlement',
+                amount: amtDec.toFixed(2),
+                currency: cur,
+                usdValue: toUsd(amtDec, cur).toFixed(2),
+                status: r.status,
+                createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
+            });
+        }
         return {
             walletId: wallet.id,
             baseCurrency: 'USD',
@@ -1134,6 +1214,7 @@ class LedgerService {
                 activeInvestmentsUsd: locked.plus(ventureTotalUsd).toFixed(2),
                 items: formattedItems,
                 activeBalances: formattedItems.filter((i) => i.hasBalance),
+                pendingSettlementDetails,
                 fixedDeposits: {
                     count: activePackages.length,
                     packages: fdPackagesList,

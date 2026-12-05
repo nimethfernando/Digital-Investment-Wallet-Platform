@@ -16,6 +16,7 @@ import { DepositModal } from '../../components/DepositModal';
 import { ChooseSendMethodModal } from '../../components/ChooseSendMethodModal';
 import { BankAccountsModule, UserBankAccount } from '../../components/BankAccountsModule';
 import OperatorDualDashboard from '../../components/OperatorDualDashboard';
+import InvestorPortfolioTrackingPanel from '../../components/InvestorPortfolioTrackingPanel';
 import { InvestmentInfoTip } from '../../components/InvestmentInfoTip';
 import PaginationControls, { usePagination } from '../../components/PaginationControls';
 import ListingDateFilterAndExport from '../../components/ListingDateFilterAndExport';
@@ -3649,6 +3650,8 @@ function DashboardContent() {
                     </div>
                   );
                 })()}
+
+                <InvestorPortfolioTrackingPanel />
 
                 {startupInvestments.length === 0 ? (
                   <div className="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">

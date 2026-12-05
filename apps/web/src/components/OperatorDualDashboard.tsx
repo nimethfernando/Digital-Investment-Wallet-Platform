@@ -115,6 +115,23 @@ export default function OperatorDualDashboard({
     fetchP2pDashboard();
   }, [fetchOtcDashboard, fetchP2pDashboard]);
 
+  // Keep Section A (OTC Counter) & Section B (P2P Online/Offline) 100% synced with top banners & Navbar pills
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOtcSync = () => {
+      fetchOtcDashboard();
+    };
+    const onP2pSync = () => {
+      fetchP2pDashboard();
+    };
+    window.addEventListener('avora-otc-desk-updated', onOtcSync);
+    window.addEventListener('avora-availability-updated', onP2pSync);
+    return () => {
+      window.removeEventListener('avora-otc-desk-updated', onOtcSync);
+      window.removeEventListener('avora-availability-updated', onP2pSync);
+    };
+  }, [fetchOtcDashboard, fetchP2pDashboard]);
+
   // Independent OTC Counter Open/Closed Toggle (NEVER touches P2P Online/Offline!)
   const handleToggleOtcCounter = async () => {
     if (!otcData?.desk) return;
@@ -129,6 +146,9 @@ export default function OperatorDualDashboard({
           text: `OTC Counter is now ${nextOpen ? 'OPEN' : 'CLOSED'} (your P2P Marketplace status was not changed).`,
         });
         await fetchOtcDashboard();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('avora-otc-desk-updated'));
+        }
       }
     } catch (err: any) {
       setFeedback({ type: 'error', text: extractErrorMessage(err, 'Failed to toggle OTC Counter status.') });
@@ -216,6 +236,9 @@ export default function OperatorDualDashboard({
         });
         setEditOtcLimitsOpen(false);
         await fetchOtcDashboard();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('avora-otc-desk-updated'));
+        }
       }
     } catch (err: any) {
       setFeedback({ type: 'error', text: extractErrorMessage(err, 'Failed to save OTC Counter controls.') });

@@ -432,6 +432,64 @@ export const PortfolioBreakdownModal: React.FC<PortfolioBreakdownModalProps> = (
               </div>
             )}
 
+            {/* In-Settlement / Escrow Breakdown (when funds sit in pendingSettlement) */}
+            {Array.isArray(pb?.pendingSettlementDetails) && pb.pendingSettlementDetails.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-blue-300 uppercase tracking-wider flex items-center gap-2">
+                    <Clock className="w-3.5 h-3.5 text-blue-400" />
+                    <span>In-Settlement &amp; Pending OTC / Withdrawal Queue ({pb.pendingSettlementDetails.length})</span>
+                  </h4>
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    Total in Settlement: ${Number(pendingSettlement).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="border border-blue-500/30 rounded-2xl overflow-hidden bg-slate-950">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-blue-950/30 border-b border-slate-800 text-[11px] font-bold text-slate-400 uppercase">
+                          <th className="py-2.5 px-4">Ref Code</th>
+                          <th className="py-2.5 px-3">Desk / Channel</th>
+                          <th className="py-2.5 px-3">Amount</th>
+                          <th className="py-2.5 px-3">USD Eqv.</th>
+                          <th className="py-2.5 px-4 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-850">
+                        {pb.pendingSettlementDetails.map((row: any) => (
+                          <tr key={`${row.channel}-${row.id}`} className="hover:bg-slate-900/50">
+                            <td className="py-2.5 px-4 font-mono font-bold text-blue-300">{row.referenceCode}</td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-white">{row.title}</div>
+                              <div className="text-[10px] text-slate-400">{row.subtitle}</div>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-slate-200">
+                              {Number(row.amount).toLocaleString()} {row.currency}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-blue-300">
+                              ${Number(row.usdValue).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td className="py-2.5 px-4 text-right">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  row.status === 'DISPUTED'
+                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                    : 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                                }`}
+                              >
+                                {row.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Active Fixed Deposits (if category is ALL or INVESTMENTS) */}
             {(activeCategory === 'ALL' || activeCategory === 'INVESTMENTS') && fdPackages.length > 0 && (
               <div className="space-y-3">

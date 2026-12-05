@@ -834,8 +834,19 @@ export default function ExchangeDeskPage() {
     try {
       const res = await api.patch('/otc/my-desk', { isOnline: nextOpen });
       if (res.data?.success && res.data?.data) {
-        setMyDesk(res.data.data);
+        const updatedDesk = res.data.data;
+        setMyDesk(updatedDesk);
+        setDesks((prev) =>
+          prev.map((d) =>
+            d.id === updatedDesk.id
+              ? { ...d, isOnline: Boolean(updatedDesk.isOnline), counterStatus: updatedDesk.isOnline ? 'OPEN' : 'CLOSED' }
+              : d
+          )
+        );
         fetchDesks();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('avora-otc-desk-updated'));
+        }
       }
     } catch {
       // ignore transient errors
@@ -896,6 +907,9 @@ export default function ExchangeDeskPage() {
         setManageSuccess('Your OTC Desk rates, fiat liquidity & payment methods have been updated live!');
         fetchDesks();
         refreshUser();
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('avora-otc-desk-updated'));
+        }
       }
     } catch (err: any) {
       setManageError(extractErrorMessage(err, 'Failed to update OTC Desk rates.'));
@@ -952,12 +966,16 @@ export default function ExchangeDeskPage() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onAvail = () => {
+    const onSync = () => {
       fetchDesks();
       fetchMyDesk();
     };
-    window.addEventListener('avora-availability-updated', onAvail);
-    return () => window.removeEventListener('avora-availability-updated', onAvail);
+    window.addEventListener('avora-availability-updated', onSync);
+    window.addEventListener('avora-otc-desk-updated', onSync);
+    return () => {
+      window.removeEventListener('avora-availability-updated', onSync);
+      window.removeEventListener('avora-otc-desk-updated', onSync);
+    };
   }, [user]);
 
   const openDeepLinkTargets = useCallback(
@@ -1800,8 +1818,14 @@ export default function ExchangeDeskPage() {
                     OTC Desk • CLOSED / DECLINED
                   </span>
                 ) : (
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase tracking-wider border border-emerald-500/30">
-                    My OTC Provider Desk • {myDesk.isOnline ? 'OPEN' : 'CLOSED'}
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                      myDesk.isOnline
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                        : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                    }`}
+                  >
+                    My OTC Provider Desk • {myDesk.isOnline ? 'COUNTER OPEN' : 'COUNTER CLOSED'}
                   </span>
                 )}
                 <span className="font-mono text-xs text-slate-400">{myDesk.deskCode}</span>
@@ -2145,15 +2169,15 @@ export default function ExchangeDeskPage() {
                       <div className="flex items-center gap-2">
                         <span
                           className={`w-2.5 h-2.5 rounded-full ${
-                            desk.isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                            desk.isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
                           }`}
                         />
                         <span
                           className={`text-xs font-bold uppercase tracking-wider ${
-                            desk.isOnline ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                            desk.isOnline ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'
                           }`}
                         >
-                          {desk.isOnline ? 'Online Now' : 'Offline'}
+                          {desk.isOnline ? 'Counter Open' : 'Counter Closed'}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -2384,11 +2408,16 @@ export default function ExchangeDeskPage() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => handleOpenQuoteModal(desk)}
-                          className="w-full py-3 px-3 rounded-2xl font-black text-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                          disabled={!desk.isOnline}
+                          onClick={() => desk.isOnline && handleOpenQuoteModal(desk)}
+                          className={`w-full py-3 px-3 rounded-2xl font-black text-xs shadow-md flex items-center justify-center gap-1.5 transition-all ${
+                            desk.isOnline
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
+                              : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed shadow-none border border-slate-300 dark:border-slate-700'
+                          }`}
                         >
                           <ArrowRightLeft className="w-4 h-4 shrink-0" />
-                          <span>Start OTC Trade</span>
+                          <span>{desk.isOnline ? 'Start OTC Trade' : 'Counter Closed'}</span>
                         </button>
                         <button
                           type="button"

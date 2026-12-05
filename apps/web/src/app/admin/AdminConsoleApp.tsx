@@ -11,6 +11,7 @@ import AdminLiveActivityTab from './components/AdminLiveActivityTab';
 import AdminUsersTab from './components/AdminUsersTab';
 import AdminRemittanceTab from './components/AdminRemittanceTab';
 import AdminStartupsTab from './components/AdminStartupsTab';
+import AdminInvestorManagementTab from './components/AdminInvestorManagementTab';
 import AdminTokenTab from './components/AdminTokenTab';
 import AdminNewsletterTab from './components/AdminNewsletterTab';
 import AdminP2PTab from './components/AdminP2PTab';
@@ -109,7 +110,7 @@ export default function AdminPortalPage() {
   const { user, token, isAdmin, isLoading } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'live' | 'alerts' | 'users' | 'liquidity' | 'features' | 'packages' | 'remittance' | 'investments' | 'token' | 'newsletter' | 'p2p' | 'otc' | 'deposits' | 'withdrawals' | 'kyc' | 'treasury' | 'addresses' | 'config' | 'system' | 'audit' | 'disputes' | 'content'
+    'overview' | 'live' | 'alerts' | 'users' | 'liquidity' | 'features' | 'packages' | 'remittance' | 'investments' | 'investorManagement' | 'token' | 'newsletter' | 'p2p' | 'otc' | 'deposits' | 'withdrawals' | 'kyc' | 'treasury' | 'addresses' | 'config' | 'system' | 'audit' | 'disputes' | 'content'
   >('overview');
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
@@ -674,7 +675,7 @@ export default function AdminPortalPage() {
     if (typeof window === 'undefined') return;
     const validTabs = new Set([
       'overview', 'live', 'alerts', 'users', 'liquidity', 'features', 'packages',
-      'remittance', 'investments', 'token', 'newsletter', 'p2p', 'otc', 'deposits',
+      'remittance', 'investments', 'investorManagement', 'token', 'newsletter', 'p2p', 'otc', 'deposits',
       'withdrawals', 'kyc', 'treasury', 'addresses', 'config', 'system', 'audit',
       'disputes', 'content',
     ]);
@@ -1009,6 +1010,16 @@ export default function AdminPortalPage() {
       } finally {
         setInvestmentsLoading(false);
       }
+    } else if (activeTab === 'investorManagement') {
+      if (users.length === 0) {
+        api
+          .get('/admin/users?limit=1000')
+          .then((usersRes) => {
+            const userList = usersRes.data?.data?.users || usersRes.data?.users || usersRes.data?.data;
+            if (Array.isArray(userList)) setUsers(userList);
+          })
+          .catch(() => {});
+      }
     } else if (activeTab === 'token') {
       setTokenHoldersLoading(true);
       try {
@@ -1058,8 +1069,13 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'withdrawals') {
       setWithdrawalsLoading(true);
       try {
-        const res = await api.get('/admin/withdrawals?limit=1000');
-        if (res.data?.success) setWithdrawals(res.data.data?.withdrawals || res.data.data || []);
+        const [wdRes, otcTradesRes] = await Promise.all([
+          api.get('/admin/withdrawals?limit=1000'),
+          api.get('/admin/otc/trades').catch(() => ({ data: { trades: [] } })),
+        ]);
+        if (wdRes.data?.success) setWithdrawals(wdRes.data.data?.withdrawals || wdRes.data.data || []);
+        const otcTradeList = otcTradesRes.data?.trades || otcTradesRes.data?.data || [];
+        setOtcTrades(Array.isArray(otcTradeList) ? otcTradeList : []);
       } catch (e) {
         console.error('Failed to load withdrawals:', e);
       } finally {
@@ -2995,6 +3011,7 @@ export default function AdminPortalPage() {
             { id: 'packages', label: `Packages & Yields (${tabBadgeCounts.packages})${(commandCenterSummary?.yieldDueCount ?? 0) > 0 ? ` • 🔔 ${commandCenterSummary.yieldDueCount} Due` : ''}`, icon: Package },
             { id: 'remittance', label: `Remittance Orders (${tabBadgeCounts.remittance})`, icon: Globe },
             { id: 'investments', label: `Startup Portfolios (${tabBadgeCounts.investments})`, icon: Building },
+            { id: 'investorManagement', label: 'Investor Management & Tracking', icon: ShieldCheck },
             { id: 'token', label: `Avora Token ($AVR) (${overviewAnalytics?.sectionMetrics?.token?.paidHoldersCount ?? 0})`, icon: Coins },
             { id: 'p2p', label: `P2P Escrow (${tabBadgeCounts.p2p})`, icon: TrendingUp },
             { id: 'otc', label: `OTC Desks & Trades (${tabBadgeCounts.otc})`, icon: Building2 },
@@ -8004,6 +8021,15 @@ export default function AdminPortalPage() {
           />
         )}
 
+        {/* TAB 1.55: INVESTOR MANAGEMENT & STARTUP TRACKING */}
+        {activeTab === 'investorManagement' && (
+          <AdminInvestorManagementTab
+            users={users}
+            onRefresh={loadData}
+            onFeedback={setFeedback}
+          />
+        )}
+
         {/* TAB 1.6: AVORA TOKEN ($AVR) BUYERS & HOLDERS */}
         {activeTab === 'token' && (
           <AdminTokenTab
@@ -8833,6 +8859,143 @@ export default function AdminPortalPage() {
               onPrintPdf={handlePrintWithdrawalsPdf}
               itemLabel="settlement requests"
             />
+
+            {/* Pending OTC Escrow Settlements (included here because OTC escrowed USDT sits in "In Settlement") */}
+            {(() => {
+              const pendingOtcTrades = otcTrades.filter((t) =>
+                ['IN_PROGRESS', 'PAID', 'DISPUTED'].includes(String(t.status || '').toUpperCase())
+              );
+              const qWd = withdrawalSearch.trim().toLowerCase();
+              const matchingOtcTrades = qWd
+                ? pendingOtcTrades.filter((t) =>
+                    `${t.tradeCode || ''} ${t.desk?.deskName || ''} ${t.desk?.city || ''} ${t.customer?.email || ''} ${t.operator?.email || ''} ${t.fiatCurrency || ''}`
+                      .toLowerCase()
+                      .includes(qWd)
+                  )
+                : pendingOtcTrades;
+              if (matchingOtcTrades.length === 0) return null;
+              return (
+                <div className="p-4 sm:p-5 rounded-3xl bg-blue-950/25 border border-blue-500/35 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h4 className="font-extrabold text-sm text-blue-300 flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-blue-400" />
+                        <span>OTC Desk Pending Escrow Settlements ({matchingOtcTrades.length})</span>
+                      </h4>
+                      <p className="text-[11px] text-slate-400">
+                        User/operator USDT locked in these OTC escrow trades counts toward their wallet &ldquo;In Settlement&rdquo; balance until released or refunded.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('otc')}
+                      className="px-3 py-1.5 rounded-xl bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 text-xs font-bold border border-blue-500/30 cursor-pointer shrink-0"
+                    >
+                      Open OTC Desks &amp; Trades →
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-800 rounded-2xl bg-slate-950/70">
+                    <table className="w-full text-left text-xs text-slate-300">
+                      <thead className="bg-slate-900/80 border-b border-slate-800 text-[10px] font-bold text-slate-400 uppercase">
+                        <tr>
+                          <th className="py-2.5 px-3.5">Trade &amp; Desk</th>
+                          <th className="py-2.5 px-3">Customer ↔ Operator</th>
+                          <th className="py-2.5 px-3">Escrow / Fiat</th>
+                          <th className="py-2.5 px-3">Status</th>
+                          <th className="py-2.5 px-3.5 text-right">Admin Settlement</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {matchingOtcTrades.map((t) => (
+                          <tr key={t.id} className="hover:bg-slate-900/50">
+                            <td className="py-2.5 px-3.5">
+                              <div className="font-mono font-bold text-white">{t.tradeCode}</div>
+                              <div className="text-[11px] text-emerald-400 font-semibold">
+                                {t.desk?.deskName || 'OTC Desk'} {t.desk?.city ? `(${t.desk.city})` : ''}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-[11px]">
+                              <div>Customer: <span className="text-white font-semibold">{t.customer?.email || t.customerId}</span></div>
+                              <div>Operator: <span className="text-slate-300">{t.operator?.email || t.operatorId}</span></div>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono">
+                              <div className="font-bold text-blue-300">{parseFloat(t.cryptoAmount).toFixed(2)} USDT</div>
+                              <div className="text-[10px] text-slate-400">
+                                {parseFloat(t.fiatAmount).toLocaleString(undefined, { maximumFractionDigits: 2 })} {t.fiatCurrency} ({t.tradeType})
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                                t.status === 'DISPUTED'
+                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                              }`}>
+                                {t.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right whitespace-nowrap space-x-1.5">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const reason = window.prompt(
+                                    `Settle ${t.tradeCode} (${parseFloat(t.cryptoAmount).toFixed(2)} USDT at ${t.desk?.deskName || 'OTC Desk'}) via RELEASE TO BUYER? Enter compliance note:`,
+                                    'Verified fiat settlement completed — Admin release to buyer'
+                                  );
+                                  if (!reason || reason.trim().length < 3) return;
+                                  try {
+                                    const res = await api.post(
+                                      `/admin/otc/trades/${t.id}/resolve`,
+                                      { resolution: 'RELEASE_TO_BUYER', reason: reason.trim() },
+                                      admin2FaCode ? { headers: { 'x-admin-2fa': admin2FaCode } } : undefined
+                                    );
+                                    if (res.data?.success) {
+                                      showToast(res.data.message || `OTC Trade ${t.tradeCode} released to buyer!`, 'success');
+                                      loadData();
+                                    }
+                                  } catch (err: any) {
+                                    showToast(err?.response?.data?.message || 'Failed to release OTC escrow (check 2FA code if enabled).', 'error');
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer"
+                              >
+                                Release to Buyer
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const reason = window.prompt(
+                                    `Refund ${t.tradeCode} (${parseFloat(t.cryptoAmount).toFixed(2)} USDT) back to seller's available balance? Enter compliance note:`,
+                                    'Cancelled / unsettled OTC escrow refunded to seller'
+                                  );
+                                  if (!reason || reason.trim().length < 3) return;
+                                  try {
+                                    const res = await api.post(
+                                      `/admin/otc/trades/${t.id}/resolve`,
+                                      { resolution: 'REFUND_TO_SELLER', reason: reason.trim() },
+                                      admin2FaCode ? { headers: { 'x-admin-2fa': admin2FaCode } } : undefined
+                                    );
+                                    if (res.data?.success) {
+                                      showToast(res.data.message || `OTC Trade ${t.tradeCode} refunded to seller!`, 'success');
+                                      loadData();
+                                    }
+                                  } catch (err: any) {
+                                    showToast(err?.response?.data?.message || 'Failed to refund OTC escrow (check 2FA code if enabled).', 'error');
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 text-[10px] font-bold cursor-pointer"
+                              >
+                                Refund Seller
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
 
             {withdrawalsLoading ? (
               <div className="p-12 text-center text-slate-500">

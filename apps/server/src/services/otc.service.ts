@@ -175,7 +175,7 @@ export const DEFAULT_OTC_PLATFORM_RISK_LIMITS: OtcPlatformRiskLimits = {
   maxPerTxUsdt: 250000,
   maxDailyVolumePerDeskUsdt: 1000000,
   allowWalkInOnChainBep20: true,
-  requireDeskOnlineForCounterOrders: false,
+  requireDeskOnlineForCounterOrders: true,
 };
 
 export type OtcCounterDirection = 'DESK_BUYS_USDT' | 'DESK_SELLS_USDT';
@@ -1374,6 +1374,11 @@ export class OtcService {
     if (!desk || desk.status !== 'ACTIVE') {
       throw new Error('This OTC Desk is currently inactive or unavailable.');
     }
+    if (!desk.isOnline) {
+      throw new Error(
+        `OTC Counter "${desk.deskName}" is currently CLOSED by the operator. Send an availability inquiry or try again when the counter reopens.`
+      );
+    }
 
     if (desk.userId === customerId) {
       throw new Error('You cannot request an OTC quote from your own desk.');
@@ -1390,11 +1395,15 @@ export class OtcService {
       this.getOtcDailyVolumeUsdt(desk.id),
     ]);
 
+    // Always block new customer quotes when the OTC operator explicitly closed their counter
+    if (!desk.isOnline) {
+      throw new Error(
+        `OTC Counter "${desk.deskName}" is currently CLOSED by the operator. Send an availability inquiry or try again when the counter reopens.`
+      );
+    }
+
     // Enforce strictly independent OTC Platform Risk Limits (never coupled to P2P)
     if (platformOtcRisk.enabled) {
-      if (platformOtcRisk.requireDeskOnlineForCounterOrders && !desk.isOnline) {
-        throw new Error(`OTC Desk "${desk.deskName}" is currently CLOSED. Please try when the counter is open.`);
-      }
       if (cryptoAmtDec.lessThan(platformOtcRisk.minPerTxUsdt)) {
         throw new Error(
           `OTC amount (${cryptoAmtDec.toFixed(2)} USDT) is below the platform OTC minimum (${platformOtcRisk.minPerTxUsdt} USDT).`
@@ -4550,6 +4559,11 @@ export class OtcService {
     });
     if (!desk || desk.status !== 'ACTIVE') {
       throw new Error('This OTC Desk is currently inactive or unavailable.');
+    }
+    if (!desk.isOnline) {
+      throw new Error(
+        `OTC Counter "${desk.deskName}" is currently CLOSED by the operator. Send an availability inquiry or try again when the counter reopens.`
+      );
     }
     if (desk.userId === customerId) {
       throw new Error('You cannot initiate a customer OTC order against your own desk.');

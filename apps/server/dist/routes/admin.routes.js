@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const admin_controller_1 = require("../controllers/admin.controller");
 const ventureMatchmaking_controller_1 = require("../controllers/ventureMatchmaking.controller");
+const investorManagement_controller_1 = require("../controllers/investorManagement.controller");
 const fdEarlyRedemption_service_1 = require("../services/fdEarlyRedemption.service");
 const auth_1 = require("../middleware/auth");
 const rate_limiter_1 = require("../middleware/rate-limiter");
@@ -150,6 +151,19 @@ router.post('/investments/commitments', (0, auth_1.requireRole)([client_1.Role.A
 router.delete('/investments/commitments/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.deleteMockInvestmentCommitment(req, res, next));
 router.post('/investments/commitments/:id/restore', (0, auth_1.requireRole)([client_1.Role.ADMIN]), auth_1.requireAdmin2FA, (req, res, next) => admin_controller_1.adminController.restoreInvestmentCommitment(req, res, next));
 router.post('/investments/inquiries/:id/reply', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => admin_controller_1.adminController.replyStartupInquiry(req, res, next));
+// Investor Management & Startup Investment Tracking Module
+router.get('/investor-management/overview', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.getAdminOverview(req, res, next));
+router.get('/investor-management/export.csv', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.exportAdminCsv(req, res, next));
+router.post('/investor-management/records', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.createRecord(req, res, next));
+router.put('/investor-management/records/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.updateRecord(req, res, next));
+router.post('/investor-management/startups/:listingId/progress', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.createProgressUpdate(req, res, next));
+router.put('/investor-management/progress/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.updateProgressUpdate(req, res, next));
+router.post('/investor-management/progress/:id/publish', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.publishProgressUpdate(req, res, next));
+router.delete('/investor-management/progress/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => investorManagement_controller_1.investorManagementController.deleteProgressUpdate(req, res, next));
+router.post('/investor-management/startups/:listingId/financials', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.createFinancialReport(req, res, next));
+router.put('/investor-management/financials/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.updateFinancialReport(req, res, next));
+router.post('/investor-management/financials/:id/publish', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => investorManagement_controller_1.investorManagementController.publishFinancialReport(req, res, next));
+router.delete('/investor-management/financials/:id', (0, auth_1.requireRole)([client_1.Role.ADMIN]), (req, res, next) => investorManagement_controller_1.investorManagementController.deleteFinancialReport(req, res, next));
 // Venture Fund Dealflow & Capital Matchmaking Desk
 router.get('/dealflow/opportunities', (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminListOpportunities(req, res, next));
 router.post('/dealflow/opportunities', (0, auth_1.requireRole)([client_1.Role.ADMIN, client_1.Role.STAFF]), (req, res, next) => ventureMatchmaking_controller_1.ventureMatchmakingController.adminCreateOpportunity(req, res, next));

@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const investments_controller_1 = require("../controllers/investments.controller");
 const ventureMatchmaking_controller_1 = require("../controllers/ventureMatchmaking.controller");
+const investorManagement_controller_1 = require("../controllers/investorManagement.controller");
 const auth_1 = require("../middleware/auth");
 const featureControl_service_1 = require("../services/featureControl.service");
 const router = (0, express_1.Router)();
@@ -26,6 +27,8 @@ router.post('/apply', featureControl_service_1.featureControlService.requireFeat
 router.post('/watchlist/toggle', requireVentureRead, (req, res, next) => investments_controller_1.investmentsController.toggleWatchlist(req, res, next));
 router.post('/inquiries', requireVentureRead, (req, res, next) => investments_controller_1.investmentsController.submitInquiry(req, res, next));
 router.get('/dashboard', featureControl_service_1.featureControlService.requireFeature('VENTURE_INVESTMENTS', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) => investments_controller_1.investmentsController.getDashboard(req, res, next));
+router.get('/investor-tracking', featureControl_service_1.featureControlService.requireFeature('VENTURE_INVESTMENTS', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) => investorManagement_controller_1.investorManagementController.getMyInvestorTracking(req, res, next));
+router.get('/investor-tracking/statement.csv', featureControl_service_1.featureControlService.requireFeature('VENTURE_INVESTMENTS', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) => investorManagement_controller_1.investorManagementController.downloadMyStatementCsv(req, res, next));
 router.get('/commitments/:id/exit-quote', featureControl_service_1.featureControlService.requireFeature('VENTURE_INVESTMENTS', undefined, { skipComplianceCheck: true, isExistingPendingSettlement: true }), (req, res, next) => investments_controller_1.investmentsController.getCommitmentExitQuote(req, res, next));
 router.post('/commitments/:id/redeem', featureControl_service_1.featureControlService.requireFeature('VENTURE_INVESTMENTS', undefined, { isExistingPendingSettlement: true }), (req, res, next) => investments_controller_1.investmentsController.redeemCommitment(req, res, next));
 router.patch('/listings/:id/profile', featureControl_service_1.featureControlService.requireFeature('STARTUP_APPLICATIONS', undefined, { skipComplianceCheck: true }), (req, res, next) => investments_controller_1.investmentsController.updateStartupProfile(req, res, next));
