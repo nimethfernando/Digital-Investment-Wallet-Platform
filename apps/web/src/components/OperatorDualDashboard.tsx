@@ -437,7 +437,7 @@ export default function OperatorDualDashboard({
                   </span>
                 )}
                 <span className="text-[10px] font-mono text-slate-400">
-                  Independent of P2P Limits &amp; Inventory
+                  Walk-In On-Chain BEP-20 • Zero Internal Escrow • Independent of P2P
                 </span>
               </div>
               <h3 className="text-lg font-black text-white mt-1 flex items-center gap-2">
@@ -758,7 +758,18 @@ export default function OperatorDualDashboard({
                       ) : (
                         (otcData.otcHistory || []).slice(0, 15).map((h: any) => (
                           <tr key={h.id} className="hover:bg-slate-900/50">
-                            <td className="px-3.5 py-2.5 font-mono font-bold text-white">{h.transactionId}</td>
+                            <td className="px-3.5 py-2.5 font-mono font-bold text-white">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const matched = (otcData.counterOrders || []).find((c: any) => c.id === h.id);
+                                  if (matched && onOpenCounterOrder) onOpenCounterOrder(matched);
+                                }}
+                                className="hover:text-emerald-400 cursor-pointer"
+                              >
+                                {h.transactionId}
+                              </button>
+                            </td>
                             <td className="px-3.5 py-2.5 text-[11px] text-slate-300">
                               {h.direction === 'DESK_BUYS_USDT' ? 'Counter Buy USDT' : 'Counter Sell USDT'}
                             </td>

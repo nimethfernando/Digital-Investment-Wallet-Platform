@@ -98,6 +98,15 @@ interface OtcDeskItem {
   operatorName?: string;
   operatorDisplayName?: string | null;
   adminNotes?: string | null;
+  counterStats?: {
+    totalCounterOrders: number;
+    completedCounterOrders: number;
+    activeCounterOrders: number;
+    fiatPendingCount: number;
+    onChainUsdtReceived: string;
+    completedVolumeUsdt: string;
+    pendingVolumeUsdt: string;
+  };
   commissionStats?: {
     earnedCommissionUsdt: string;
     pendingCommissionUsdt: string;
@@ -433,10 +442,15 @@ export default function ExchangeDeskPage() {
   const deepLinkInquiryHandledRef = useRef<string | null>(null);
   const inquiryMessagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Independent Counter-Based OTC Terminal (Desk Operator Orders & QR Codes)
+  // Independent Counter-Based OTC Terminal (Walk-In On-Chain BEP-20 Orders & QR Codes)
   const [counterOrders, setCounterOrders] = useState<OtcCounterOrder[]>([]);
   const [counterModalOpen, setCounterModalOpen] = useState<boolean>(false);
   const [activeCounterOrder, setActiveCounterOrder] = useState<OtcCounterOrder | null>(null);
+  const [counterPrefill, setCounterPrefill] = useState<{
+    customerIdentifier?: string;
+    customerName?: string;
+    inquiryId?: string;
+  } | null>(null);
   const [counterCodeLookup, setCounterCodeLookup] = useState<string>('');
   const [counterLookupLoading, setCounterLookupLoading] = useState<boolean>(false);
   const [counterLookupError, setCounterLookupError] = useState<string | null>(null);
@@ -476,6 +490,7 @@ export default function ExchangeDeskPage() {
 
   const closeCounterModal = useCallback(() => {
     setCounterModalOpen(false);
+    setCounterPrefill(null);
     deepLinkCounterHandledRef.current = null;
     clearDeepLinkQueryParam('counterCode');
   }, [clearDeepLinkQueryParam]);
@@ -1564,24 +1579,26 @@ export default function ExchangeDeskPage() {
       <div className="text-center max-w-4xl mx-auto space-y-3">
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-sm">
           <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
-          <span>Global OTC &amp; P2P Exchange Desk Network</span>
+          <span>City-Based Walk-In OTC Counter Network • On-Chain BEP-20 + Cash / Bank / UPI</span>
         </div>
 
         <h1 className="text-3xl sm:text-5xl font-black text-slate-900 dark:text-white tracking-tight">
-          Avora <span className="text-emerald-600 dark:text-emerald-400">OTC Desk &amp; Remote Liquidity</span>
+          Avora <span className="text-emerald-600 dark:text-emerald-400">Physical OTC Counter Desks</span>
         </h1>
 
         <p className="text-slate-600 dark:text-slate-400 text-sm sm:text-base leading-relaxed max-w-3xl mx-auto">
-          Connect with verified OTC desk operators worldwide. Exchange USDT for local fiat currencies (LKR, AED, GEL, USD, EUR, INR) with guaranteed escrow protection, verified Google Maps locations, direct operator chat, and a transparent {otcCommission.totalFeePct}% commission split ({otcCommission.operatorFeePct}% OTC Broker + {otcCommission.platformFeePct}% Avora Bank).
+          Locate verified city-based OTC counters worldwide with Google Maps pins and local fiat liquidity (INR, LKR, AED, GEL, USD, EUR). OTC operates strictly via <strong>On-Chain BEP-20 QR + Cash / UPI / Bank handover</strong>—completely independent of P2P trading limits and zero internal escrow lock.
         </p>
 
-        {/* OTC Infrastructure Expansion Notice */}
-        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-start gap-3 text-left max-w-2xl mx-auto shadow-sm">
-          <AlertCircle className="w-5 h-5 shrink-0 text-amber-500 mt-0.5" />
+        {/* How Walk-In On-Chain OTC Works */}
+        <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-slate-700 dark:text-slate-200 text-xs flex flex-col sm:flex-row items-start gap-3 text-left max-w-3xl mx-auto shadow-sm">
+          <QrCode className="w-5 h-5 shrink-0 text-emerald-500 mt-0.5" />
           <div className="space-y-1">
-            <h5 className="font-bold text-slate-900 dark:text-white">OTC Infrastructure Staging Notice</h5>
+            <h5 className="font-bold text-slate-900 dark:text-white">How Walk-In On-Chain OTC Works (Zero Internal Escrow)</h5>
             <p className="leading-relaxed text-slate-600 dark:text-slate-300">
-              Direct instant OTC fulfillment and physical exchange counters are currently being established across our initial 3–4 international hubs. Location-based OTC desks will be activated once regional custody and settlement infrastructure are finalized. For active peer trades, please visit the <Link href="/p2p" className="underline font-bold text-emerald-600 dark:text-emerald-400">P2P Marketplace</Link>.
+              <strong>1. Find &amp; Message a Local Counter</strong> → confirm fiat availability &amp; visit time.{' '}
+              <strong>2. Operator Issues Live On-Chain BEP-20 QR (`CTR-...`)</strong> from the Counter Terminal (works even at $0 Desk USDT).{' '}
+              <strong>3. Blockchain Confirms &amp; Fiat Handover Completes</strong> → USDT auto-credits on BSC confirmation and Cash / UPI / Bank is confirmed at the counter. For remote internal-escrow trading, use the <Link href="/p2p" className="underline font-bold text-emerald-600 dark:text-emerald-400">P2P Marketplace</Link>.
             </p>
           </div>
         </div>
@@ -1767,6 +1784,7 @@ export default function ExchangeDeskPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    setCounterPrefill(null);
                     setActiveCounterOrder(null);
                     setCounterModalOpen(true);
                   }}
@@ -1887,34 +1905,37 @@ export default function ExchangeDeskPage() {
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                   <div className="p-3.5 rounded-2xl bg-emerald-950/60 border border-emerald-500/30 space-y-1 min-w-0">
                     <div className="text-[11px] text-emerald-300 font-bold uppercase tracking-wide">
-                      Your Earned ({otcCommission.operatorFeePct}%)
+                      On-Chain USDT Received
                     </div>
                     <div className="text-base sm:text-lg font-black font-mono text-emerald-400 whitespace-nowrap">
-                      +{myDesk.commissionStats?.earnedCommissionUsdt || '0.00'} USDT
+                      +{myDesk.counterStats?.onChainUsdtReceived || '0.00'} USDT
                     </div>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-amber-950/40 border border-amber-500/30 space-y-1 min-w-0">
                     <div className="text-[11px] text-amber-300 font-bold uppercase tracking-wide">
-                      Pending in Escrow
+                      Active Counter Orders
                     </div>
                     <div className="text-base sm:text-lg font-black font-mono text-amber-300 whitespace-nowrap">
-                      {myDesk.commissionStats?.pendingCommissionUsdt || '0.00'} USDT
+                      {myDesk.counterStats?.activeCounterOrders ?? 0} Open
+                      {(myDesk.counterStats?.fiatPendingCount ?? 0) > 0
+                        ? ` (${myDesk.counterStats?.fiatPendingCount} Fiat Due)`
+                        : ''}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-700/80 space-y-1 min-w-0">
                     <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wide">
-                      Avora Fee ({otcCommission.platformFeePct}%)
+                      Completed Counter Orders
                     </div>
                     <div className="text-base sm:text-lg font-black font-mono text-white whitespace-nowrap">
-                      {myDesk.commissionStats?.platformFeeGeneratedUsdt || '0.00'} USDT
+                      {myDesk.counterStats?.completedCounterOrders ?? 0} Settled
                     </div>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-700/80 space-y-1 min-w-0">
                     <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wide">
-                      Settled Volume
+                      On-Chain Counter Volume
                     </div>
                     <div className="text-base sm:text-lg font-black font-mono text-sky-300 whitespace-nowrap">
-                      {myDesk.commissionStats?.completedVolumeUsdt || '0.00'} USDT
+                      {myDesk.counterStats?.completedVolumeUsdt || '0.00'} USDT
                     </div>
                   </div>
                 </div>
@@ -1929,6 +1950,7 @@ export default function ExchangeDeskPage() {
         <OperatorDualDashboard
           mode="OTC_ONLY"
           onOpenCounterTerminal={() => {
+            setCounterPrefill(null);
             setActiveCounterOrder(null);
             setCounterModalOpen(true);
           }}
@@ -2265,6 +2287,7 @@ export default function ExchangeDeskPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          setCounterPrefill(null);
                           setActiveCounterOrder(null);
                           setCounterModalOpen(true);
                         }}
@@ -2290,10 +2313,10 @@ export default function ExchangeDeskPage() {
                         className="w-full py-3 px-4 rounded-2xl font-bold text-xs bg-slate-900 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
                       >
                         <MessageSquare className="w-4 h-4" />
-                        <span>Contact Counter &amp; Check Liquidity</span>
+                        <span>Message Counter &amp; Request Walk-In QR</span>
                       </button>
                       <p className="text-[10px] text-center text-slate-400">
-                        Counter orders &amp; QR codes are generated by the Desk Operator upon confirmation
+                        Walk-In On-Chain BEP-20 Counter • Operator issues your live QR (`CTR-...`) &amp; confirms Cash / UPI / Bank
                       </p>
                     </div>
                   )}
@@ -2388,6 +2411,7 @@ export default function ExchangeDeskPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    setCounterPrefill(null);
                     setActiveCounterOrder(null);
                     setCounterModalOpen(true);
                   }}
@@ -2464,16 +2488,16 @@ export default function ExchangeDeskPage() {
         </div>
       )}
 
-      {/* My Active / Recent OTC Escrow Trades (Positioned cleanly below Available OTC Desks by Location) */}
+      {/* Legacy OTC Escrow Trades (Only shown if pre-existing legacy TRD-... records exist so users can settle/cancel cleanly) */}
       {user && myTrades.length > 0 && (
-        <div id="otc-active-trades" className="p-5 rounded-3xl bg-slate-900/90 border border-emerald-500/30 text-white space-y-3 shadow-lg scroll-mt-20">
+        <div id="otc-active-trades" className="p-5 rounded-3xl bg-slate-900/90 border border-slate-700/80 text-white space-y-3 shadow-lg scroll-mt-20">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-black flex items-center gap-2 text-emerald-400">
-              <MessageSquare className="w-4 h-4" />
-              <span>Your Active &amp; Recent OTC Escrow Trades ({myTrades.length})</span>
+            <h2 className="text-sm font-black flex items-center gap-2 text-slate-300">
+              <MessageSquare className="w-4 h-4 text-amber-400" />
+              <span>Legacy OTC Escrow Trades ({myTrades.length} — Settle or Cancel Open Records)</span>
             </h2>
             <span className="text-[11px] text-slate-400 font-mono">
-              Live auto-syncing incoming messages every 6s
+              New OTC orders run strictly via On-Chain BEP-20 Counter Terminal above
             </span>
           </div>
           <div className="max-h-72 scrollable-panel pr-1">
@@ -4231,7 +4255,7 @@ export default function ExchangeDeskPage() {
                     <textarea
                       rows={4}
                       required
-                      placeholder="Example: Hi, are you available today and do you have 300,000 LKR / cash available before I visit your desk?"
+                      placeholder="Example: Hi, I want to sell 2,000 USDT for INR (UPI/Cash) at your counter today. Are you available to issue an On-Chain BEP-20 QR?"
                       value={inquiryInitialMsg}
                       onChange={(e) => setInquiryInitialMsg(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none focus:border-sky-500"
@@ -4243,12 +4267,96 @@ export default function ExchangeDeskPage() {
                     className="w-full py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
                   >
                     <Send className="w-4 h-4" />
-                    <span>{inquiryLoading ? 'Sending to Desk...' : 'Send Question to Desk'}</span>
+                    <span>{inquiryLoading ? 'Sending to Desk...' : 'Send Walk-In Inquiry to Desk'}</span>
                   </button>
                 </form>
               ) : (
                 <>
-                  <div className="h-60 overflow-y-auto overscroll-contain p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                  {/* OPERATOR 1-CLICK ACTION: Issue On-Chain BEP-20 Counter Order & QR directly from this Inquiry Chat */}
+                  {user && user.id === activeInquiry.operatorId && (
+                    <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="text-xs min-w-0">
+                        <div className="font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                          <QrCode className="w-4 h-4 shrink-0" />
+                          <span>Ready to Transact with {activeInquiry.customer?.firstName || 'Customer'}?</span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                          Issue a live On-Chain BEP-20 Counter Order &amp; QR (`CTR-...`) — automatically shared in this chat &amp; their Notifications.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const custFullName = `${activeInquiry.customer?.firstName || ''} ${activeInquiry.customer?.lastName || ''}`.trim();
+                          setCounterPrefill({
+                            customerIdentifier: activeInquiry.customer?.email || activeInquiry.customer?.displayName || '',
+                            customerName: custFullName || activeInquiry.customer?.email || '',
+                            inquiryId: activeInquiry.id,
+                          });
+                          setActiveCounterOrder(null);
+                          closeInquiryModal();
+                          setCounterModalOpen(true);
+                        }}
+                        className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        <span>Issue On-Chain QR Order</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* LIVE COUNTER ORDERS LINKED TO THIS DESK & CUSTOMER (1-click Open QR inside chat!) */}
+                  {(() => {
+                    const relatedOrders = counterOrders.filter(
+                      (co) =>
+                        co.deskId === activeInquiry.deskId &&
+                        (co.customerId === activeInquiry.customerId ||
+                          (user?.id === activeInquiry.operatorId && co.operatorId === user.id))
+                    );
+                    if (relatedOrders.length === 0) return null;
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-teal-600 dark:text-teal-300 flex items-center gap-1.5">
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Live On-Chain Counter Orders ({relatedOrders.length})</span>
+                        </div>
+                        <div className="space-y-1.5 max-h-32 overflow-y-auto pr-0.5">
+                          {relatedOrders.slice(0, 4).map((co) => (
+                            <div
+                              key={co.id}
+                              className="p-2.5 rounded-xl bg-teal-500/10 border border-teal-500/35 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-mono font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                  <span>{co.orderCode}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-700 dark:text-teal-300 text-[9px] font-black">
+                                    {co.status.replace(/_/g, ' ')}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate">
+                                  {co.cryptoAmount} USDT ↔ {Number(co.fiatAmount).toLocaleString()} {co.fiatCurrency} ({co.fiatPaymentMethod})
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  closeInquiryModal();
+                                  setActiveCounterOrder(co);
+                                  setCounterModalOpen(true);
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold text-[11px] shrink-0 cursor-pointer flex items-center gap-1"
+                              >
+                                <QrCode className="w-3 h-3" />
+                                <span>Open Live QR</span>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="h-56 overflow-y-auto overscroll-contain p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
                     {(activeInquiry.messages || []).map((m: any) => (
                       <div
                         key={m.id}
@@ -4270,7 +4378,7 @@ export default function ExchangeDeskPage() {
                   <form onSubmit={handleSendInquiryReply} className="flex gap-2">
                     <input
                       type="text"
-                      placeholder="Reply to OTC desk..."
+                      placeholder="Coordinate amount, Cash/UPI/Bank method, or counter visit..."
                       value={inquiryReplyInput}
                       onChange={(e) => setInquiryReplyInput(e.target.value)}
                       className="w-full px-4 py-2.5 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
@@ -4287,12 +4395,15 @@ export default function ExchangeDeskPage() {
               )}
 
               <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-[11px] text-emerald-800 dark:text-emerald-300 space-y-1">
-                <div className="font-bold">Where your message appears:</div>
+                <div className="font-bold">How Walk-In On-Chain OTC Proceeds From Here:</div>
                 <div>
-                  • <strong>Desk Operator:</strong> Top header <strong>Notification Bell → OTC Desk</strong> &amp; <strong>/exchange → Pre-Trade OTC Desk Questions</strong>.
+                  • <strong>Step 1 (Confirm Liquidity):</strong> Confirm available INR/fiat &amp; payment method (Cash, UPI, Bank) in this chat.
                 </div>
                 <div>
-                  • <strong>Official Desks (e.g. Colombo Central OTC Desk) &amp; Admin:</strong> <strong>Admin Control → OTC Desks &amp; Trades → Pre-Trade Inquiries</strong> &amp; <strong>Alerts Queue</strong>.
+                  • <strong>Step 2 (Operator Generates QR):</strong> Desk Operator clicks <strong>Issue On-Chain QR Order</strong> to generate a live BEP-20 QR (`CTR-...`), which immediately appears above and in your Notifications.
+                </div>
+                <div>
+                  • <strong>Step 3 (On-Chain + Fiat Handover):</strong> Send/verify BEP-20 USDT on BNB Smart Chain and complete Cash / UPI / Bank handover at the counter.
                 </div>
               </div>
             </div>
@@ -4406,16 +4517,19 @@ export default function ExchangeDeskPage() {
           </div>
         </div>
       )}
-      {/* INDEPENDENT OTC COUNTER TERMINAL & QR SETTLEMENT MODAL */}
+      {/* INDEPENDENT WALK-IN ON-CHAIN OTC COUNTER TERMINAL & QR SETTLEMENT MODAL */}
       <OtcCounterTerminalModal
         open={counterModalOpen}
         onClose={closeCounterModal}
         user={user}
         myDesk={myDesk}
         initialOrder={activeCounterOrder}
-        initialDirection={calcDirection === 'SELL' ? 'DESK_BUYS_USDT' : 'DESK_SELLS_USDT'}
+        initialDirection="DESK_BUYS_USDT"
         initialFiatCurrency={calcFiatCurrency}
         initialAmount={calcAmount}
+        prefillCustomerIdentifier={counterPrefill?.customerIdentifier}
+        prefillCustomerName={counterPrefill?.customerName}
+        prefillInquiryId={counterPrefill?.inquiryId}
         baseRates={baseRates}
         availableUsdt={walletBalances['USDT'] ?? 0}
         onOrderUpdated={(updated) => {
@@ -4424,7 +4538,8 @@ export default function ExchangeDeskPage() {
             const exists = prev.some((o) => o.id === updated.id);
             return exists ? prev.map((o) => (o.id === updated.id ? updated : o)) : [updated, ...prev];
           });
-          fetchMyTrades();
+          fetchMyInquiries();
+          fetchMyDesk();
         }}
         onOpenLinkedTrade={(trade) => {
           handleOpenExistingTrade(trade);
