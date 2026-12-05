@@ -1214,10 +1214,14 @@ export default function ExchangeDeskPage() {
     }
   };
 
-  // Open Chat & Request Quote Modal
+  // Open Chat & Request Quote Modal (defaults to SELL_USDT so customers converting USDT -> INR never get blocked by Desk USDT balance)
   const handleOpenQuoteModal = (desk: OtcDeskItem) => {
+    if (!user) {
+      router.push('/login?redirect=/exchange');
+      return;
+    }
     setActiveDeskForQuote(desk);
-    setChatTradeType(calcDirection === 'SELL' ? 'SELL_USDT' : 'BUY_USDT');
+    setChatTradeType('SELL_USDT');
     if (numericCalcAmount > 0) {
       setChatCryptoAmount(String(numericCalcAmount));
     }
@@ -1579,7 +1583,7 @@ export default function ExchangeDeskPage() {
       <div className="text-center max-w-4xl mx-auto space-y-3">
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-sm">
           <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
-          <span>City-Based Walk-In OTC Counter Network • On-Chain BEP-20 + Cash / Bank / UPI</span>
+          <span>City-Based OTC Counter Network • Independent of P2P Limits &amp; Inventory</span>
         </div>
 
         <h1 className="text-3xl sm:text-5xl font-black text-slate-900 dark:text-white tracking-tight">
@@ -1587,18 +1591,18 @@ export default function ExchangeDeskPage() {
         </h1>
 
         <p className="text-slate-600 dark:text-slate-400 text-sm sm:text-base leading-relaxed max-w-3xl mx-auto">
-          Locate verified city-based OTC counters worldwide with Google Maps pins and local fiat liquidity (INR, LKR, AED, GEL, USD, EUR). OTC operates strictly via <strong>On-Chain BEP-20 QR + Cash / UPI / Bank handover</strong>—completely independent of P2P trading limits and zero internal escrow lock.
+          Exchange USDT for local fiat currencies (INR, LKR, AED, GEL, USD, EUR) at verified city-based OTC counters with Google Maps pins, atomic USDT reservation in escrow, automatic {otcCommission.totalFeePct}% commission split ({otcCommission.operatorFeePct}% OTC Broker + {otcCommission.platformFeePct}% Avora Bank), and completely separate limits from P2P.
         </p>
 
-        {/* How Walk-In On-Chain OTC Works */}
+        {/* How OTC Works */}
         <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-slate-700 dark:text-slate-200 text-xs flex flex-col sm:flex-row items-start gap-3 text-left max-w-3xl mx-auto shadow-sm">
-          <QrCode className="w-5 h-5 shrink-0 text-emerald-500 mt-0.5" />
+          <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-500 mt-0.5" />
           <div className="space-y-1">
-            <h5 className="font-bold text-slate-900 dark:text-white">How Walk-In On-Chain OTC Works (Zero Internal Escrow)</h5>
+            <h5 className="font-bold text-slate-900 dark:text-white">How OTC Counter Settlement Works (Independent of P2P)</h5>
             <p className="leading-relaxed text-slate-600 dark:text-slate-300">
-              <strong>1. Find &amp; Message a Local Counter</strong> → confirm fiat availability &amp; visit time.{' '}
-              <strong>2. Operator Issues Live On-Chain BEP-20 QR (`CTR-...`)</strong> from the Counter Terminal (works even at $0 Desk USDT).{' '}
-              <strong>3. Blockchain Confirms &amp; Fiat Handover Completes</strong> → USDT auto-credits on BSC confirmation and Cash / UPI / Bank is confirmed at the counter. For remote internal-escrow trading, use the <Link href="/p2p" className="underline font-bold text-emerald-600 dark:text-emerald-400">P2P Marketplace</Link>.
+              <strong>1. Pick a City Counter</strong> &amp; check INR/fiat liquidity (zero P2P limit restrictions).{' '}
+              <strong>2. Reserve USDT in Escrow</strong> — click <em>Start OTC Trade</em> to lock USDT (selling your USDT works even when the desk has $0 USDT).{' '}
+              <strong>3. Handover Fiat &amp; Complete</strong> — once Cash / UPI / Bank transfer is confirmed, USDT releases to the buyer with automatic {otcCommission.operatorFeePct}% broker + {otcCommission.platformFeePct}% platform commission deduction. Walk-in external wallets can also use On-Chain BEP-20 QR in the Counter Terminal.
             </p>
           </div>
         </div>
@@ -1905,37 +1909,34 @@ export default function ExchangeDeskPage() {
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                   <div className="p-3.5 rounded-2xl bg-emerald-950/60 border border-emerald-500/30 space-y-1 min-w-0">
                     <div className="text-[11px] text-emerald-300 font-bold uppercase tracking-wide">
-                      On-Chain USDT Received
+                      Your Earned ({otcCommission.operatorFeePct}%)
                     </div>
                     <div className="text-base sm:text-lg font-black font-mono text-emerald-400 whitespace-nowrap">
-                      +{myDesk.counterStats?.onChainUsdtReceived || '0.00'} USDT
+                      +{myDesk.commissionStats?.earnedCommissionUsdt || '0.00'} USDT
                     </div>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-amber-950/40 border border-amber-500/30 space-y-1 min-w-0">
                     <div className="text-[11px] text-amber-300 font-bold uppercase tracking-wide">
-                      Active Counter Orders
+                      Pending in Escrow
                     </div>
                     <div className="text-base sm:text-lg font-black font-mono text-amber-300 whitespace-nowrap">
-                      {myDesk.counterStats?.activeCounterOrders ?? 0} Open
-                      {(myDesk.counterStats?.fiatPendingCount ?? 0) > 0
-                        ? ` (${myDesk.counterStats?.fiatPendingCount} Fiat Due)`
-                        : ''}
+                      {myDesk.commissionStats?.pendingCommissionUsdt || '0.00'} USDT
                     </div>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-700/80 space-y-1 min-w-0">
                     <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wide">
-                      Completed Counter Orders
+                      Avora Fee ({otcCommission.platformFeePct}%)
                     </div>
                     <div className="text-base sm:text-lg font-black font-mono text-white whitespace-nowrap">
-                      {myDesk.counterStats?.completedCounterOrders ?? 0} Settled
+                      {myDesk.commissionStats?.platformFeeGeneratedUsdt || '0.00'} USDT
                     </div>
                   </div>
                   <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-700/80 space-y-1 min-w-0">
                     <div className="text-[11px] text-slate-400 font-bold uppercase tracking-wide">
-                      On-Chain Counter Volume
+                      Settled Volume
                     </div>
                     <div className="text-base sm:text-lg font-black font-mono text-sky-300 whitespace-nowrap">
-                      {myDesk.counterStats?.completedVolumeUsdt || '0.00'} USDT
+                      {myDesk.commissionStats?.completedVolumeUsdt || '0.00'} USDT
                     </div>
                   </div>
                 </div>
@@ -2306,17 +2307,27 @@ export default function ExchangeDeskPage() {
                       </button>
                     </div>
                   ) : (
-                    <div className="space-y-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenInquiryModal(desk)}
-                        className="w-full py-3 px-4 rounded-2xl font-bold text-xs bg-slate-900 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
-                      >
-                        <MessageSquare className="w-4 h-4" />
-                        <span>Message Counter &amp; Request Walk-In QR</span>
-                      </button>
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenQuoteModal(desk)}
+                          className="w-full py-3 px-3 rounded-2xl font-black text-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                        >
+                          <ArrowRightLeft className="w-4 h-4 shrink-0" />
+                          <span>Start OTC Trade</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenInquiryModal(desk)}
+                          className="w-full py-3 px-3 rounded-2xl font-bold text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                        >
+                          <MessageSquare className="w-4 h-4 shrink-0 text-sky-500" />
+                          <span>Ask Desk / Chat</span>
+                        </button>
+                      </div>
                       <p className="text-[10px] text-center text-slate-400">
-                        Walk-In On-Chain BEP-20 Counter • Operator issues your live QR (`CTR-...`) &amp; confirms Cash / UPI / Bank
+                        Reserve USDT in OTC Escrow ({otcCommission.totalFeePct}% comm) • Independent of P2P limits
                       </p>
                     </div>
                   )}
@@ -2488,16 +2499,16 @@ export default function ExchangeDeskPage() {
         </div>
       )}
 
-      {/* Legacy OTC Escrow Trades (Only shown if pre-existing legacy TRD-... records exist so users can settle/cancel cleanly) */}
+      {/* My Active / Recent OTC Escrow Trades (Positioned cleanly below Available OTC Desks by Location) */}
       {user && myTrades.length > 0 && (
-        <div id="otc-active-trades" className="p-5 rounded-3xl bg-slate-900/90 border border-slate-700/80 text-white space-y-3 shadow-lg scroll-mt-20">
+        <div id="otc-active-trades" className="p-5 rounded-3xl bg-slate-900/90 border border-emerald-500/30 text-white space-y-3 shadow-lg scroll-mt-20">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-black flex items-center gap-2 text-slate-300">
-              <MessageSquare className="w-4 h-4 text-amber-400" />
-              <span>Legacy OTC Escrow Trades ({myTrades.length} — Settle or Cancel Open Records)</span>
+            <h2 className="text-sm font-black flex items-center gap-2 text-emerald-400">
+              <MessageSquare className="w-4 h-4" />
+              <span>Your Active &amp; Recent OTC Escrow Trades ({myTrades.length})</span>
             </h2>
             <span className="text-[11px] text-slate-400 font-mono">
-              New OTC orders run strictly via On-Chain BEP-20 Counter Terminal above
+              Live auto-syncing incoming messages &amp; escrow status every 6s
             </span>
           </div>
           <div className="max-h-72 scrollable-panel pr-1">
@@ -3346,8 +3357,8 @@ export default function ExchangeDeskPage() {
                         }}
                         className="w-full mt-1 px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
                       >
-                        <option value="BUY_USDT">Buy USDT with {chatFiatCurrency} (Desk sends you USDT)</option>
-                        <option value="SELL_USDT">Sell USDT for {chatFiatCurrency} (You send Desk USDT)</option>
+                        <option value="SELL_USDT">Sell USDT for {chatFiatCurrency} (Reserve Your USDT — $0 Desk USDT OK)</option>
+                        <option value="BUY_USDT">Buy USDT with {chatFiatCurrency} (Desk reserves &amp; sends you USDT)</option>
                       </select>
                     </div>
 
@@ -3537,8 +3548,8 @@ export default function ExchangeDeskPage() {
                         className="w-full py-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 shadow-md cursor-pointer"
                       >
                         {quoteLoading
-                          ? 'Securing Escrow...'
-                          : 'Accept Quote & Open Live Chat'}
+                          ? 'Reserving USDT in OTC Escrow...'
+                          : `Accept Quote & Reserve ${activeQuote.cryptoAmount} USDT in Escrow`}
                       </button>
                     </div>
                   )}
@@ -4272,7 +4283,34 @@ export default function ExchangeDeskPage() {
                 </form>
               ) : (
                 <>
-                  {/* OPERATOR 1-CLICK ACTION: Issue On-Chain BEP-20 Counter Order & QR directly from this Inquiry Chat */}
+                  {/* CUSTOMER 1-CLICK ACTION: Start OTC Trade & Reserve USDT directly from Inquiry Chat */}
+                  {user && user.id === activeInquiry.customerId && (activeInquiry.desk || inquiryDesk) && (
+                    <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="text-xs min-w-0">
+                        <div className="font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 shrink-0" />
+                          <span>Operator Confirmed Availability? Start Your OTC Trade</span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                          Reserve your USDT in OTC Escrow ({otcCommission.totalFeePct}% auto commission), receive Cash / UPI / Bank, then confirm to transfer USDT.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetDesk = activeInquiry.desk || inquiryDesk;
+                          closeInquiryModal();
+                          if (targetDesk) handleOpenQuoteModal(targetDesk);
+                        }}
+                        className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                      >
+                        <ArrowRightLeft className="w-4 h-4" />
+                        <span>Start OTC Trade &amp; Reserve USDT</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* OPERATOR 1-CLICK ACTION: Issue Counter Order directly from this Inquiry Chat */}
                   {user && user.id === activeInquiry.operatorId && (
                     <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <div className="text-xs min-w-0">
@@ -4281,7 +4319,7 @@ export default function ExchangeDeskPage() {
                           <span>Ready to Transact with {activeInquiry.customer?.firstName || 'Customer'}?</span>
                         </div>
                         <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
-                          Issue a live On-Chain BEP-20 Counter Order &amp; QR (`CTR-...`) — automatically shared in this chat &amp; their Notifications.
+                          Issue a Counter Order (`CTR-...`) with Avora Escrow USDT reservation + automatic commission deduction (or On-Chain BEP-20 QR).
                         </p>
                       </div>
                       <button
@@ -4300,7 +4338,7 @@ export default function ExchangeDeskPage() {
                         className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md flex items-center justify-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
                       >
                         <QrCode className="w-4 h-4" />
-                        <span>Issue On-Chain QR Order</span>
+                        <span>Issue Counter Order</span>
                       </button>
                     </div>
                   )}
@@ -4395,15 +4433,15 @@ export default function ExchangeDeskPage() {
               )}
 
               <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-[11px] text-emerald-800 dark:text-emerald-300 space-y-1">
-                <div className="font-bold">How Walk-In On-Chain OTC Proceeds From Here:</div>
+                <div className="font-bold">How OTC Settlement Works From Here:</div>
                 <div>
-                  • <strong>Step 1 (Confirm Liquidity):</strong> Confirm available INR/fiat &amp; payment method (Cash, UPI, Bank) in this chat.
+                  • <strong>Step 1 (Confirm INR / Fiat Liquidity):</strong> Confirm Cash / UPI / Bank availability with the counter in this chat.
                 </div>
                 <div>
-                  • <strong>Step 2 (Operator Generates QR):</strong> Desk Operator clicks <strong>Issue On-Chain QR Order</strong> to generate a live BEP-20 QR (`CTR-...`), which immediately appears above and in your Notifications.
+                  • <strong>Step 2 (Reserve USDT in Escrow):</strong> Customer clicks <strong>Start OTC Trade &amp; Reserve USDT</strong> (or Operator clicks <strong>Issue Counter Order</strong>) to lock the USDT safely — zero P2P limit interference.
                 </div>
                 <div>
-                  • <strong>Step 3 (On-Chain + Fiat Handover):</strong> Send/verify BEP-20 USDT on BNB Smart Chain and complete Cash / UPI / Bank handover at the counter.
+                  • <strong>Step 3 (Pay INR &amp; Complete):</strong> Once fiat is paid &amp; confirmed, the reserved USDT transfers to the recipient with automatic {otcCommission.operatorFeePct}% OTC Broker + {otcCommission.platformFeePct}% Avora Bank commission deduction.
                 </div>
               </div>
             </div>

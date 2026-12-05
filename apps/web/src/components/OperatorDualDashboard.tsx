@@ -437,7 +437,7 @@ export default function OperatorDualDashboard({
                   </span>
                 )}
                 <span className="text-[10px] font-mono text-slate-400">
-                  Walk-In On-Chain BEP-20 • Zero Internal Escrow • Independent of P2P
+                  Independent of P2P Limits &amp; Inventory • OTC Escrow + On-Chain BEP-20
                 </span>
               </div>
               <h3 className="text-lg font-black text-white mt-1 flex items-center gap-2">

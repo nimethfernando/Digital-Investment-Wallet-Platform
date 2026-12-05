@@ -1278,32 +1278,438 @@ export class OtcService {
 
   /**
    * Request / Generate an OTC Quote
+   * Enforces ONLY independent OTC limits (desk.otcLimits + platform OTC risk limits) — NEVER P2P limits.
    * Commission Structure (Admin-configurable, Default 2.0% Total):
    *  - 1.5% allocated to OTC Broker/Provider
    *  - 0.5% allocated to Avora Bank Platform Treasury
    */
   async requestQuote(
-    _customerId: string,
-    _params: {
+    customerId: string,
+    params: {
       deskId: string;
       tradeType: 'BUY_USDT' | 'SELL_USDT';
       cryptoAmount: number | string;
       fiatCurrency: string;
     }
   ) {
-    throw new Error(
-      'Internal Avora escrow quotes are disabled for OTC. OTC operates strictly as a Walk-In On-Chain BEP-20 Counter system via the Desk Operator Counter Terminal. For internal wallet escrow trades, please use the P2P Marketplace.'
-    );
+    const desk = await prisma.otcDesk.findFirst({
+      where: {
+        OR: [{ id: params.deskId }, { deskCode: params.deskId }],
+      },
+      include: { user: true },
+    });
+
+    if (!desk || desk.status !== 'ACTIVE') {
+      throw new Error('This OTC Desk is currently inactive or unavailable.');
+    }
+
+    if (desk.userId === customerId) {
+      throw new Error('You cannot request an OTC quote from your own desk.');
+    }
+
+    const cryptoAmtDec = new Decimal(params.cryptoAmount.toString());
+    if (!cryptoAmtDec.isFinite() || cryptoAmtDec.lessThanOrEqualTo(0)) {
+      throw new Error('Exchange amount must be greater than 0.');
+    }
+
+    const meta = this.parseDeskLocationMeta(desk);
+    const [platformOtcRisk, dailyVolDec] = await Promise.all([
+      this.getOtcPlatformRiskLimits(),
+      this.getOtcDailyVolumeUsdt(desk.id),
+    ]);
+
+    // Enforce strictly independent OTC Platform Risk Limits (never coupled to P2P)
+    if (platformOtcRisk.enabled) {
+      if (platformOtcRisk.requireDeskOnlineForCounterOrders && !desk.isOnline) {
+        throw new Error(`OTC Desk "${desk.deskName}" is currently CLOSED. Please try when the counter is open.`);
+      }
+      if (cryptoAmtDec.lessThan(platformOtcRisk.minPerTxUsdt)) {
+        throw new Error(
+          `OTC amount (${cryptoAmtDec.toFixed(2)} USDT) is below the platform OTC minimum (${platformOtcRisk.minPerTxUsdt} USDT).`
+        );
+      }
+      if (cryptoAmtDec.greaterThan(platformOtcRisk.maxPerTxUsdt)) {
+        throw new Error(
+          `OTC amount (${cryptoAmtDec.toFixed(2)} USDT) exceeds the platform OTC single-transaction limit (${platformOtcRisk.maxPerTxUsdt.toLocaleString()} USDT).`
+        );
+      }
+      if (dailyVolDec.plus(cryptoAmtDec).greaterThan(platformOtcRisk.maxDailyVolumePerDeskUsdt)) {
+        const rem = Decimal.max(0, new Decimal(platformOtcRisk.maxDailyVolumePerDeskUsdt).minus(dailyVolDec));
+        throw new Error(
+          `Desk "${desk.deskName}" has reached the platform daily OTC volume limit. Remaining today: ${rem.toFixed(2)} USDT.`
+        );
+      }
+    }
+
+    // Enforce strictly independent OTC Desk Limits (never coupled to P2P limits or P2P inventory)
+    const deskLimits = meta.otcLimits || {};
+    if (deskLimits.minTransactionUsdt && cryptoAmtDec.lessThan(deskLimits.minTransactionUsdt)) {
+      throw new Error(
+        `Amount (${cryptoAmtDec.toFixed(2)} USDT) is below ${desk.deskName}'s OTC minimum (${deskLimits.minTransactionUsdt.toLocaleString()} USDT).`
+      );
+    }
+    if (deskLimits.maxTransactionUsdt && cryptoAmtDec.greaterThan(deskLimits.maxTransactionUsdt)) {
+      throw new Error(
+        `Amount (${cryptoAmtDec.toFixed(2)} USDT) exceeds ${desk.deskName}'s OTC maximum per transaction (${deskLimits.maxTransactionUsdt.toLocaleString()} USDT).`
+      );
+    }
+    if (
+      params.tradeType === 'SELL_USDT' &&
+      deskLimits.incomingUsdtCapacity &&
+      cryptoAmtDec.greaterThan(deskLimits.incomingUsdtCapacity)
+    ) {
+      throw new Error(
+        `Amount (${cryptoAmtDec.toFixed(2)} USDT) exceeds ${desk.deskName}'s incoming OTC USDT capacity (${deskLimits.incomingUsdtCapacity.toLocaleString()} USDT).`
+      );
+    }
+    if (deskLimits.dailyUsdtLimit && dailyVolDec.plus(cryptoAmtDec).greaterThan(deskLimits.dailyUsdtLimit)) {
+      const rem = Decimal.max(0, new Decimal(deskLimits.dailyUsdtLimit).minus(dailyVolDec));
+      throw new Error(
+        `Amount exceeds ${desk.deskName}'s daily OTC limit (${deskLimits.dailyUsdtLimit.toLocaleString()} USDT). Remaining today: ${rem.toFixed(2)} USDT.`
+      );
+    }
+
+    const fiatCur = params.fiatCurrency.toUpperCase();
+    const [benchmarkRate, commission] = await Promise.all([
+      rateService.getRate(fiatCur),
+      this.getOtcCommissionConfig(),
+    ]);
+
+    const customEntry = meta.customRates?.[fiatCur];
+    const explicitCustomRate =
+      params.tradeType === 'BUY_USDT' ? customEntry?.buyRate : customEntry?.sellRate;
+
+    const marginPct =
+      params.tradeType === 'BUY_USDT'
+        ? new Decimal(desk.buyRateMarginPct.toString())
+        : new Decimal(desk.sellRateMarginPct.toString());
+
+    let rateMode: 'CUSTOM_PROVIDER_RATE' | 'MARKET_MARGIN' = 'MARKET_MARGIN';
+    let effectiveRate: Decimal;
+
+    if (explicitCustomRate && Number.isFinite(explicitCustomRate) && explicitCustomRate > 0) {
+      effectiveRate = new Decimal(explicitCustomRate);
+      rateMode = 'CUSTOM_PROVIDER_RATE';
+    } else {
+      effectiveRate =
+        params.tradeType === 'BUY_USDT'
+          ? new Decimal(benchmarkRate).times(new Decimal(1).plus(marginPct.div(100)))
+          : new Decimal(benchmarkRate).times(new Decimal(1).minus(marginPct.div(100)));
+    }
+
+    const rawFiatAmount = cryptoAmtDec.times(effectiveRate);
+    const operatorFee = cryptoAmtDec.times(new Decimal(commission.operatorFeePct).div(100));
+    const platformFee = cryptoAmtDec.times(new Decimal(commission.platformFeePct).div(100));
+    const totalFee = operatorFee.plus(platformFee);
+
+    const quoteCode = `QTE-${Date.now().toString().slice(-6)}`;
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    const quote = await prisma.otcQuote.create({
+      data: {
+        quoteCode,
+        deskId: desk.id,
+        customerId,
+        tradeType: params.tradeType,
+        cryptoAmount: cryptoAmtDec.toFixed(8),
+        fiatAmount: rawFiatAmount.toFixed(8),
+        fiatCurrency: fiatCur,
+        quotedRate: effectiveRate.toFixed(8),
+        operatorFee: operatorFee.toFixed(8),
+        platformFee: platformFee.toFixed(8),
+        totalFee: totalFee.toFixed(8),
+        status: 'PENDING',
+        expiresAt,
+      },
+    });
+
+    return {
+      id: quote.id,
+      quoteCode: quote.quoteCode,
+      deskName: desk.deskName,
+      location: `${desk.city}, ${desk.country}`,
+      locationAddress: desk.locationAddress,
+      landmark: meta.landmark,
+      googleMapsUrl: meta.googleMapsUrl,
+      tradeType: quote.tradeType,
+      rateMode,
+      benchmarkRate: new Decimal(benchmarkRate).toFixed(4),
+      cryptoAmount: new Decimal(quote.cryptoAmount.toString()).toFixed(2),
+      fiatAmount: new Decimal(quote.fiatAmount.toString()).toFixed(2),
+      fiatCurrency: quote.fiatCurrency,
+      quotedRate: new Decimal(quote.quotedRate.toString()).toFixed(4),
+      operatorFee: new Decimal(quote.operatorFee.toString()).toFixed(4),
+      platformFee: new Decimal(quote.platformFee.toString()).toFixed(4),
+      totalFee: new Decimal(quote.totalFee.toString()).toFixed(4),
+      operatorFeePct: commission.operatorFeePct,
+      platformFeePct: commission.platformFeePct,
+      totalFeePct: commission.totalFeePct,
+      feeBreakdown: `${commission.operatorFeePct}% OTC Broker/Provider + ${commission.platformFeePct}% Avora Bank Platform (${commission.totalFeePct}% Total)`,
+      expiresAt: quote.expiresAt,
+    };
   }
 
   /**
-   * Legacy internal OTC escrow creation disabled (Walk-In On-Chain Counter model only).
-   * Existing legacy TRD-... trades remain settleable/cancellable via markPaid/releaseEscrow/cancelTrade.
+   * Accept Quote and Reserve Seller USDT in Escrow atomically under row lock.
+   * - On SELL_USDT (Customer sells USDT -> Desk pays Cash/UPI/Bank): reserves ONLY Customer's USDT (works even at $0 Desk USDT!).
+   * - On BUY_USDT (Customer pays Fiat -> Desk delivers USDT): reserves Desk's USDT.
+   * - Enforces ONLY independent OTC limits (never P2P limits or P2P inventory).
    */
-  async acceptQuoteAndStartTrade(_customerId: string, _quoteId: string) {
-    throw new Error(
-      'Internal Avora escrow trades are disabled for OTC. Ask the OTC Desk Operator to generate an On-Chain BEP-20 Counter Order (CTR-...) at the counter, or use the P2P Marketplace for internal escrow trading.'
+  async acceptQuoteAndStartTrade(customerId: string, quoteId: string) {
+    const quote = await prisma.otcQuote.findUnique({
+      where: { id: quoteId },
+      include: {
+        desk: { include: { user: true } },
+      },
+    });
+
+    if (!quote) throw new Error('Quote not found');
+    if (quote.customerId !== customerId) throw new Error('Unauthorized quote access');
+    if (quote.desk.status !== 'ACTIVE') {
+      throw new Error('This OTC Desk is no longer active.');
+    }
+
+    const cryptoAmountDec = new Decimal(quote.cryptoAmount.toString());
+
+    // Re-validate independent OTC limits right before locking escrow
+    const meta = this.parseDeskLocationMeta(quote.desk);
+    const [platformOtcRisk, dailyVolDec] = await Promise.all([
+      this.getOtcPlatformRiskLimits(),
+      this.getOtcDailyVolumeUsdt(quote.desk.id),
+    ]);
+    if (platformOtcRisk.enabled) {
+      if (cryptoAmountDec.lessThan(platformOtcRisk.minPerTxUsdt)) {
+        throw new Error(`OTC amount is below platform minimum (${platformOtcRisk.minPerTxUsdt} USDT).`);
+      }
+      if (cryptoAmountDec.greaterThan(platformOtcRisk.maxPerTxUsdt)) {
+        throw new Error(`OTC amount exceeds platform OTC maximum (${platformOtcRisk.maxPerTxUsdt.toLocaleString()} USDT).`);
+      }
+      if (dailyVolDec.plus(cryptoAmountDec).greaterThan(platformOtcRisk.maxDailyVolumePerDeskUsdt)) {
+        throw new Error(`Desk "${quote.desk.deskName}" has reached the platform daily OTC volume limit.`);
+      }
+    }
+    const deskLimits = meta.otcLimits || {};
+    if (deskLimits.minTransactionUsdt && cryptoAmountDec.lessThan(deskLimits.minTransactionUsdt)) {
+      throw new Error(`Amount is below ${quote.desk.deskName}'s OTC minimum (${deskLimits.minTransactionUsdt.toLocaleString()} USDT).`);
+    }
+    if (deskLimits.maxTransactionUsdt && cryptoAmountDec.greaterThan(deskLimits.maxTransactionUsdt)) {
+      throw new Error(`Amount exceeds ${quote.desk.deskName}'s OTC maximum (${deskLimits.maxTransactionUsdt.toLocaleString()} USDT).`);
+    }
+    if (
+      quote.tradeType === 'SELL_USDT' &&
+      deskLimits.incomingUsdtCapacity &&
+      cryptoAmountDec.greaterThan(deskLimits.incomingUsdtCapacity)
+    ) {
+      throw new Error(
+        `Amount exceeds ${quote.desk.deskName}'s incoming OTC USDT capacity (${deskLimits.incomingUsdtCapacity.toLocaleString()} USDT).`
+      );
+    }
+    if (deskLimits.dailyUsdtLimit && dailyVolDec.plus(cryptoAmountDec).greaterThan(deskLimits.dailyUsdtLimit)) {
+      throw new Error(`Amount exceeds ${quote.desk.deskName}'s daily OTC limit (${deskLimits.dailyUsdtLimit.toLocaleString()} USDT).`);
+    }
+
+    const tradeCode = `TRD-${Date.now().toString().slice(-6)}`;
+    const sellerUserId = quote.tradeType === 'SELL_USDT' ? customerId : quote.desk.userId;
+    const sellerWallet = await ledgerService.ensureWallet(sellerUserId);
+    const isHouseDesk = Boolean(quote.desk.user?.email?.toLowerCase().endsWith('@avorabank.com'));
+
+    const trade = await prisma.$transaction(
+      async (tx) => {
+        // Lock ONLY the seller's USDT row (for SELL_USDT, this is the Customer — Desk can have $0.00 USDT!)
+        const sellerUsdt = await ledgerService.lockWalletBalance(tx, sellerWallet.id, 'USDT');
+
+        // Re-verify quote status inside transaction to prevent double-accept replay
+        const freshQuote = await tx.otcQuote.findUnique({ where: { id: quoteId } });
+        if (!freshQuote) throw new Error('Quote not found');
+        if (freshQuote.status !== 'PENDING') {
+          throw new Error(`Quote has already been ${freshQuote.status.toLowerCase()}`);
+        }
+        if (new Date() > freshQuote.expiresAt) {
+          await tx.otcQuote.update({ where: { id: quoteId }, data: { status: 'EXPIRED' } });
+          throw new Error('Quote has expired. Please request a fresh quote.');
+        }
+
+        let usdtAvail = new Decimal(sellerUsdt.availableBalance?.toString() || '0');
+        if (usdtAvail.lessThan(cryptoAmountDec) && quote.tradeType === 'BUY_USDT' && isHouseDesk) {
+          const replenished = cryptoAmountDec.plus(100000);
+          await tx.walletBalance.update({
+            where: { id: sellerUsdt.id },
+            data: { availableBalance: replenished.toFixed(8) },
+          });
+          usdtAvail = replenished;
+        }
+
+        if (usdtAvail.lessThan(cryptoAmountDec)) {
+          throw new Error(
+            quote.tradeType === 'SELL_USDT'
+              ? `Your Avora wallet does not have enough available USDT to reserve. Required: ${cryptoAmountDec.toFixed(2)} USDT, Your Available: ${usdtAvail.toFixed(2)} USDT.`
+              : `Desk "${quote.desk.deskName}" has ${usdtAvail.toFixed(2)} USDT available in its Avora wallet (Required: ${cryptoAmountDec.toFixed(2)} USDT). If you are selling YOUR USDT to receive ${quote.fiatCurrency} from the counter, switch Trade Type to "Sell USDT for ${quote.fiatCurrency}" (works even when the desk has $0 USDT).`
+          );
+        }
+
+        const nextAvail = usdtAvail.minus(cryptoAmountDec);
+        const nextPending = new Decimal(sellerUsdt.pendingSettlement?.toString() || '0').plus(
+          cryptoAmountDec
+        );
+
+        await tx.walletBalance.update({
+          where: { id: sellerUsdt.id },
+          data: {
+            availableBalance: nextAvail.toFixed(8),
+            pendingSettlement: nextPending.toFixed(8),
+          },
+        });
+
+        await ledgerService.recordJournal(tx, {
+          idempotencyKey: `OTC-LOCK-${tradeCode}`,
+          referenceType: JournalReferenceType.OTC_TRADE_SETTLEMENT,
+          referenceId: tradeCode,
+          notes: `OTC trade ${tradeCode} funds reserved in escrow (${cryptoAmountDec.toFixed(4)} USDT)`,
+          createdBy: customerId,
+          entries: [
+            {
+              accountId: 'USER_AVAILABLE_USDT',
+              userId: sellerUserId,
+              direction: 'DEBIT',
+              amount: cryptoAmountDec.toFixed(8),
+              currency: 'USDT',
+            },
+            {
+              accountId: 'PENDING_SETTLEMENT_TRANSIT_USDT',
+              userId: sellerUserId,
+              direction: 'CREDIT',
+              amount: cryptoAmountDec.toFixed(8),
+              currency: 'USDT',
+            },
+          ],
+        });
+
+        await tx.otcQuote.update({
+          where: { id: quote.id },
+          data: { status: 'ACCEPTED' },
+        });
+
+        const createdTrade = await tx.otcTrade.create({
+          data: {
+            tradeCode,
+            quoteId: quote.id,
+            deskId: quote.deskId,
+            customerId,
+            operatorId: quote.desk.userId,
+            tradeType: quote.tradeType,
+            cryptoAmount: quote.cryptoAmount,
+            fiatAmount: quote.fiatAmount,
+            fiatCurrency: quote.fiatCurrency,
+            quotedRate: quote.quotedRate,
+            operatorFee: quote.operatorFee,
+            platformFee: quote.platformFee,
+            escrowLocked: true,
+            status: 'IN_PROGRESS',
+          },
+        });
+
+        // Record Seller's escrow reservation in Transaction History
+        await tx.transaction.create({
+          data: {
+            transactionCode: `OTCL-${tradeCode}`,
+            userId: sellerUserId,
+            type: TransactionType.OTC_TRADE,
+            amount: cryptoAmountDec.toFixed(8),
+            currency: 'USDT',
+            status: TransactionStatus.PENDING,
+            balanceBefore: usdtAvail.toFixed(8),
+            balanceAfter: nextAvail.toFixed(8),
+            settlementReference: tradeCode,
+            notes: `OTC trade ${tradeCode} (${quote.tradeType.replace('_', ' ')}) reserved: -${cryptoAmountDec.toFixed(2)} USDT moved from Available to Pending Settlement until release`,
+          },
+        });
+
+        const opPctLabel = cryptoAmountDec.greaterThan(0)
+          ? new Decimal(quote.operatorFee.toString()).div(cryptoAmountDec).times(100).toFixed(2)
+          : '1.50';
+        const platPctLabel = cryptoAmountDec.greaterThan(0)
+          ? new Decimal(quote.platformFee.toString()).div(cryptoAmountDec).times(100).toFixed(2)
+          : '0.50';
+        const totalPctLabel = (parseFloat(opPctLabel) + parseFloat(platPctLabel)).toFixed(2);
+
+        await tx.otcMessage.create({
+          data: {
+            tradeId: createdTrade.id,
+            senderId: 'SYSTEM',
+            senderName: 'Avora Security Escrow',
+            message: `${cryptoAmountDec.toFixed(2)} USDT has been reserved in Avora Bank OTC Escrow. Both parties may now coordinate Cash / UPI / Bank settlement. Automatic Commission on completion: ${totalPctLabel}% (${opPctLabel}% OTC Broker, ${platPctLabel}% Avora Bank).`,
+          },
+        });
+
+        return createdTrade;
+      },
+      { timeout: 30000, maxWait: 10000 }
     );
+
+    const customerUser = await prisma.user
+      .findUnique({
+        where: { id: customerId },
+        select: { firstName: true, lastName: true, displayName: true, email: true },
+      })
+      .catch(() => null);
+    const custLabel = customerUser?.displayName
+      ? `@${customerUser.displayName}`
+      : `${customerUser?.firstName || ''} ${customerUser?.lastName || ''}`.trim() || 'Client';
+
+    await prisma.userNotification
+      .create({
+        data: {
+          userId: quote.desk.userId,
+          category: 'OTC',
+          type: 'OTC_TRADE_STARTED',
+          severity: 'INFO',
+          title: `New OTC Trade ${trade.tradeCode} — ${quote.desk.deskName}`,
+          message: `${custLabel} reserved ${cryptoAmountDec.toFixed(2)} USDT (${quote.tradeType.replace('_', ' ')} for ${new Decimal(quote.fiatAmount.toString()).toFixed(2)} ${quote.fiatCurrency}). Open the OTC trade room to settle.`,
+          referenceCode: trade.tradeCode,
+          amount: cryptoAmountDec.toFixed(2),
+          currency: 'USDT',
+          status: 'IN_PROGRESS',
+          actionUrl: `/exchange?tradeId=${trade.id}`,
+          actionLabel: 'Open OTC Trade',
+        },
+      })
+      .catch(() => {});
+
+    if (quote.desk.user?.email) {
+      notificationService
+        .sendEmail({
+          to: quote.desk.user.email,
+          subject: `New OTC Trade Started (${trade.tradeCode}) — ${quote.desk.deskName}`,
+          html: `<p><strong>${custLabel}</strong> opened OTC Trade <strong>${trade.tradeCode}</strong> for ${cryptoAmountDec.toFixed(2)} USDT (${new Decimal(quote.fiatAmount.toString()).toFixed(2)} ${quote.fiatCurrency}). Visit your <strong>OTC Exchange</strong> page to coordinate and complete settlement.</p>`,
+        })
+        .catch(() => {});
+    }
+
+    adminActivityStreamService
+      .recordEvent({
+        referenceCode: trade.tradeCode,
+        userId: customerId,
+        userName: custLabel,
+        userEmail: customerUser?.email || null,
+        category: 'OTC',
+        action: quote.tradeType === 'BUY_USDT' ? 'BUY' : 'SELL',
+        asset: 'USDT',
+        amount: cryptoAmountDec.toFixed(2),
+        counterAsset: quote.fiatCurrency,
+        counterAmount: new Decimal(quote.fiatAmount.toString()).toFixed(2),
+        fiatValueUsd: cryptoAmountDec.toFixed(2),
+        status: 'PENDING',
+        paymentStatus: 'ESCROW_LOCKED',
+        lifecycleStage: '1/3 OTC Funds Reserved — Settlement In Progress',
+        balanceDelta: `-${cryptoAmountDec.toFixed(2)} USDT (Reserved)`,
+        paymentMethod: `OTC_${quote.desk.deskName}`,
+        edgeCaseFlag: 'PENDING',
+        summary: `OTC ${quote.tradeType.replace('_', ' ')} ${trade.tradeCode}: ${cryptoAmountDec.toFixed(2)} USDT (${new Decimal(quote.fiatAmount.toString()).toFixed(2)} ${quote.fiatCurrency}) via ${quote.desk.deskName}`,
+        metadata: { tradeId: trade.id, deskId: quote.deskId },
+      })
+      .catch(() => {});
+
+    return trade;
   }
 
   /**
@@ -4025,19 +4431,11 @@ export class OtcService {
     }
 
     const rawMode = String(params.settlementMode || '').trim().toUpperCase();
-    if (rawMode === 'AVORA_ESCROW') {
-      throw new Error(
-        'Internal Avora wallet escrow is disabled for OTC. OTC operates strictly on Walk-In On-Chain BEP-20 settlement (use P2P Marketplace for internal escrow trading).'
-      );
-    }
-
-    const settlementMode = (
-      rawMode || (direction === 'DESK_BUYS_USDT' ? 'ONCHAIN_BEP20_IN' : 'ONCHAIN_DIRECT_BEP20')
-    ) as OtcCounterSettlementMode;
+    const settlementMode = (rawMode || 'AVORA_ESCROW') as OtcCounterSettlementMode;
 
     const allowedModes: Record<OtcCounterDirection, OtcCounterSettlementMode[]> = {
-      DESK_BUYS_USDT: ['ONCHAIN_BEP20_IN'],
-      DESK_SELLS_USDT: ['ONCHAIN_DIRECT_BEP20', 'ONCHAIN_CUSTODY_TO_AVORA'],
+      DESK_BUYS_USDT: ['AVORA_ESCROW', 'ONCHAIN_BEP20_IN'],
+      DESK_SELLS_USDT: ['AVORA_ESCROW', 'ONCHAIN_CUSTODY_TO_AVORA', 'ONCHAIN_DIRECT_BEP20'],
     };
     if (!allowedModes[direction].includes(settlementMode)) {
       throw new Error(`Settlement mode ${settlementMode} is not compatible with ${direction}.`);
@@ -4069,6 +4467,22 @@ export class OtcService {
       if (!cleanCustomerWallet || !/^0x[a-fA-F0-9]{40}$/.test(cleanCustomerWallet)) {
         throw new Error(
           'Please enter a valid 42-character BNB Smart Chain (BEP-20) 0x wallet address for direct customer USDT delivery.'
+        );
+      }
+    }
+
+    // Only check Desk Avora USDT balance when Desk sells its OWN Avora USDT (DESK_SELLS_USDT + AVORA_ESCROW).
+    // NEVER check Desk USDT balance for DESK_BUYS_USDT (works at $0.00 Desk USDT!) or On-Chain modes.
+    if (direction === 'DESK_SELLS_USDT' && settlementMode === 'AVORA_ESCROW') {
+      const deskWallet = await ledgerService.ensureWallet(operatorId);
+      const deskUsdt = await prisma.walletBalance.findUnique({
+        where: { walletId_currency: { walletId: deskWallet.id, currency: 'USDT' } },
+      });
+      const avail = new Decimal(deskUsdt?.availableBalance?.toString() || '0');
+      const isHouseDesk = Boolean(desk.user?.email?.toLowerCase().endsWith('@avorabank.com'));
+      if (!isHouseDesk && avail.lessThan(cryptoAmtDec)) {
+        throw new Error(
+          `Your Avora USDT wallet has ${avail.toFixed(2)} USDT available (Order requires ${cryptoAmtDec.toFixed(2)} USDT). To sell USDT at your counter with $0 Avora USDT, switch fulfillment to "On-Chain Custody Deposit" or "Direct On-Chain BEP-20".`
         );
       }
     }
@@ -4228,11 +4642,13 @@ export class OtcService {
     `;
 
     // Real-time notification to assigned Avora Customer + auto-post into active Inquiry thread
+    const railLabel =
+      settlementMode === 'AVORA_ESCROW' ? 'Avora Escrow (Reserved USDT)' : 'BEP-20 On-Chain';
     if (customer) {
       const actionDesc =
         direction === 'DESK_BUYS_USDT'
-          ? `Sell ${cryptoAmtDec.toFixed(2)} USDT (BEP-20 On-Chain) → Receive ${fiatAmtDec.toFixed(2)} ${fiatCur} (${fiatPaymentMethod})`
-          : `Buy ${cryptoAmtDec.toFixed(2)} USDT (BEP-20 On-Chain) ← Pay ${fiatAmtDec.toFixed(2)} ${fiatCur} (${fiatPaymentMethod})`;
+          ? `Sell ${cryptoAmtDec.toFixed(2)} USDT (${railLabel}) → Receive ${fiatAmtDec.toFixed(2)} ${fiatCur} (${fiatPaymentMethod})`
+          : `Buy ${cryptoAmtDec.toFixed(2)} USDT (${railLabel}) ← Pay ${fiatAmtDec.toFixed(2)} ${fiatCur} (${fiatPaymentMethod})`;
       await prisma.userNotification
         .create({
           data: {
@@ -4240,14 +4656,14 @@ export class OtcService {
             category: 'OTC',
             type: 'OTC_COUNTER_ORDER_CREATED',
             severity: 'INFO',
-            title: `OTC On-Chain Counter Order ${orderCode} — ${desk.deskName}`,
-            message: `${desk.deskName} issued On-Chain Counter Order ${orderCode}: ${actionDesc} @ ${effectiveRate.toFixed(4)} ${fiatCur}/USDT. Open to view live BEP-20 QR & tracking.`,
+            title: `OTC Counter Order ${orderCode} — ${desk.deskName}`,
+            message: `${desk.deskName} issued Counter Order ${orderCode}: ${actionDesc} @ ${effectiveRate.toFixed(4)} ${fiatCur}/USDT. Open to confirm & settle.`,
             referenceCode: orderCode,
             amount: cryptoAmtDec.toFixed(2),
             currency: 'USDT',
             status: initialStatus,
             actionUrl: `/exchange?counterCode=${orderCode}`,
-            actionLabel: 'Open Live QR',
+            actionLabel: 'Open Counter Order',
           },
         })
         .catch(() => {});
@@ -4271,8 +4687,8 @@ export class OtcService {
       if (targetInquiry) {
         const summaryLine =
           direction === 'DESK_BUYS_USDT'
-            ? `[COUNTER ORDER ISSUED: ${orderCode}] Send ${cryptoAmtDec.toFixed(2)} USDT (BEP-20 On-Chain) to the live Counter QR → Receive ${fiatAmtDec.toFixed(2)} ${fiatCur} via ${fiatPaymentMethod} (@ ${effectiveRate.toFixed(4)} ${fiatCur}/USDT). Click "Open Live QR" above or enter code ${orderCode} in OTC Counter Orders.`
-            : `[COUNTER ORDER ISSUED: ${orderCode}] Pay ${fiatAmtDec.toFixed(2)} ${fiatCur} via ${fiatPaymentMethod} → Receive ${cryptoAmtDec.toFixed(2)} USDT (BEP-20 On-Chain) @ ${effectiveRate.toFixed(4)} ${fiatCur}/USDT. Click "Open Live QR" above or enter code ${orderCode} in OTC Counter Orders.`;
+            ? `[COUNTER ORDER ISSUED: ${orderCode}] Sell ${cryptoAmtDec.toFixed(2)} USDT (${railLabel}) → Receive ${fiatAmtDec.toFixed(2)} ${fiatCur} via ${fiatPaymentMethod} (@ ${effectiveRate.toFixed(4)} ${fiatCur}/USDT). Click "Open Order" above or enter code ${orderCode} in OTC Counter Orders.`
+            : `[COUNTER ORDER ISSUED: ${orderCode}] Buy ${cryptoAmtDec.toFixed(2)} USDT (${railLabel}) ← Pay ${fiatAmtDec.toFixed(2)} ${fiatCur} via ${fiatPaymentMethod} (@ ${effectiveRate.toFixed(4)} ${fiatCur}/USDT). Click "Open Order" above or enter code ${orderCode} in OTC Counter Orders.`;
         await prisma.otcInquiryMessage.create({
           data: {
             inquiryId: targetInquiry.id,
@@ -4414,9 +4830,55 @@ export class OtcService {
     const custFullName = `${customerUser.firstName || ''} ${customerUser.lastName || ''}`.trim() || customerUser.email;
 
     if (order.settlementMode === 'AVORA_ESCROW') {
-      throw new Error(
-        'Internal Avora escrow is disabled for OTC. Ask the Desk Operator to issue an On-Chain BEP-20 Counter Order instead.'
-      );
+      const cryptoAmtDec = new Decimal(order.cryptoAmount.toString());
+      const fiatAmtDec = new Decimal(order.fiatAmount.toString());
+      const quotedRateDec = new Decimal(order.quotedRate.toString());
+      const commission = await this.getOtcCommissionConfig();
+      const operatorFee = cryptoAmtDec.times(new Decimal(commission.operatorFeePct).div(100));
+      const platformFee = cryptoAmtDec.times(new Decimal(commission.platformFeePct).div(100));
+      const totalFee = operatorFee.plus(platformFee);
+
+      // DESK_BUYS_USDT => customer is SELLING USDT to Desk (SELL_USDT -> reserves ONLY customer's USDT, Desk can have $0 USDT!)
+      // DESK_SELLS_USDT => customer is BUYING USDT from Desk (BUY_USDT -> reserves Desk's Avora USDT)
+      const tradeType: 'BUY_USDT' | 'SELL_USDT' =
+        order.direction === 'DESK_BUYS_USDT' ? 'SELL_USDT' : 'BUY_USDT';
+
+      const quote = await prisma.otcQuote.create({
+        data: {
+          quoteCode: `QTE-C${Date.now().toString().slice(-6)}${crypto.randomInt(10, 99)}`,
+          deskId: order.deskId,
+          customerId,
+          tradeType,
+          cryptoAmount: cryptoAmtDec.toFixed(8),
+          fiatAmount: fiatAmtDec.toFixed(8),
+          fiatCurrency: order.fiatCurrency,
+          quotedRate: quotedRateDec.toFixed(8),
+          operatorFee: operatorFee.toFixed(8),
+          platformFee: platformFee.toFixed(8),
+          totalFee: totalFee.toFixed(8),
+          status: 'PENDING',
+          expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        },
+      });
+
+      const trade = await this.acceptQuoteAndStartTrade(customerId, quote.id);
+
+      await prisma.$executeRaw`
+        UPDATE diw_otc_counter_orders
+        SET customerId = ${customerId},
+            customerName = ${custFullName},
+            customerContact = COALESCE(customerContact, ${customerUser.email}),
+            linkedTradeId = ${trade.id},
+            status = 'ESCROW_ACTIVE',
+            updatedAt = NOW(3)
+        WHERE id = ${order.id}
+      `;
+
+      const updatedRows = await prisma.$queryRaw<any[]>`
+        SELECT * FROM diw_otc_counter_orders WHERE id = ${order.id} LIMIT 1
+      `;
+      const hydrated = await this.hydrateCounterOrder(updatedRows[0], requestOrigin);
+      return { order: hydrated, trade: hydrated?.linkedTrade || trade };
     }
 
     if (order.settlementMode === 'ONCHAIN_CUSTODY_TO_AVORA') {
@@ -4679,7 +5141,12 @@ export class OtcService {
       WHERE id = ${order.id}
     `;
 
-    if (order.customerId) {
+    // If linked to an active Avora Escrow SELL_USDT trade, also advance the trade to PAID
+    if (order.linkedTradeId && order.direction === 'DESK_BUYS_USDT') {
+      await this.markPaid(order.linkedTradeId, actorId, cleanRef).catch(() => {});
+    }
+
+    if (order.customerId && !order.linkedTradeId) {
       await prisma.userNotification
         .create({
           data: {
