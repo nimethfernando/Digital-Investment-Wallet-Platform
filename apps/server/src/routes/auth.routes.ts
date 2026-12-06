@@ -52,6 +52,7 @@ router.get('/me', authenticateToken, getMe);
 router.post('/refresh', authenticateToken, refreshSession);
 router.patch('/display-name', authenticateToken, updateDisplayName);
 router.patch('/availability', authenticateToken, updateAvailability);
+router.post('/availability', authenticateToken, updateAvailability);
 router.post('/change-password', authenticateToken, authRateLimiter, changePassword);
 
 // Identity Verification (KYC / AML & Private Document Access)

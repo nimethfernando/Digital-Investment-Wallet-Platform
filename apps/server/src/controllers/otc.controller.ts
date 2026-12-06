@@ -133,6 +133,8 @@ export class OtcController {
    */
   async listDesks(req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
       const countryCode = req.query.countryCode as string | undefined;
       const city = req.query.city as string | undefined;
       const currency = req.query.currency as string | undefined;
@@ -236,6 +238,8 @@ export class OtcController {
    */
   async getMyDesk(req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
       const userId = (req as any).user.id;
       const desk = await otcService.getMyDesk(userId);
       res.json({ success: true, data: desk });

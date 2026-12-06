@@ -314,6 +314,7 @@ const updateDisplayName = async (req, res, next) => {
 exports.updateDisplayName = updateDisplayName;
 const updateAvailability = async (req, res, next) => {
     try {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
         if (!req.user)
             return res.status(401).json({ success: false, message: 'Unauthorized' });
         if (typeof req.body?.isAvailable !== 'boolean') {
@@ -324,8 +325,8 @@ const updateAvailability = async (req, res, next) => {
             success: true,
             ...result,
             message: result.isAvailable
-                ? 'Your status is now Online across P2P, OTC, and all services.'
-                : 'Your status is now Offline across P2P, OTC, and all services. You will still receive transactions and messages.',
+                ? 'Your P2P Marketplace status is now Online.'
+                : 'Your P2P Marketplace status is now Offline. Your OTC Counter Open/Closed status is unchanged.',
         });
     }
     catch (err) {

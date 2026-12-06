@@ -845,6 +845,9 @@ export default function ExchangeDeskPage() {
         );
         fetchDesks();
         if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem('avora_otc_sync_ts', String(Date.now()));
+          } catch {}
           window.dispatchEvent(new Event('avora-otc-desk-updated'));
         }
       }
@@ -908,6 +911,9 @@ export default function ExchangeDeskPage() {
         fetchDesks();
         refreshUser();
         if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem('avora_otc_sync_ts', String(Date.now()));
+          } catch {}
           window.dispatchEvent(new Event('avora-otc-desk-updated'));
         }
       }
@@ -970,11 +976,18 @@ export default function ExchangeDeskPage() {
       fetchDesks();
       fetchMyDesk();
     };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'avora_otc_sync_ts' || e.key === 'avora_availability_sync_ts') {
+        onSync();
+      }
+    };
     window.addEventListener('avora-availability-updated', onSync);
     window.addEventListener('avora-otc-desk-updated', onSync);
+    window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('avora-availability-updated', onSync);
       window.removeEventListener('avora-otc-desk-updated', onSync);
+      window.removeEventListener('storage', onStorage);
     };
   }, [user]);
 

@@ -401,6 +401,7 @@ function DashboardContent() {
   const inspectUserId = searchParams.get('inspectUser');
   const isInspectMode = Boolean(inspectUserId && (user?.role === 'ADMIN' || user?.role === 'STAFF'));
   const [inspectedUser, setInspectedUser] = useState<any | null>(null);
+  const [togglingP2pAvailability, setTogglingP2pAvailability] = useState(false);
   const viewedUser: any = isInspectMode && inspectedUser ? inspectedUser : user;
 
   const [activeTab, setActiveTab] = useState<'overview' | 'notifications' | 'packages' | 'card' | 'transactions' | 'withdrawals' | 'p2p' | 'transfers' | 'support' | 'security' | 'swap' | 'bank_details' | 'earnings' | 'operator'>('overview');
@@ -1847,8 +1848,17 @@ function DashboardContent() {
                 {!isInspectMode && (
                   <button
                     type="button"
-                    onClick={() => updateAvailability(user?.isAvailable === false)}
-                    className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                    disabled={togglingP2pAvailability}
+                    onClick={async () => {
+                      if (togglingP2pAvailability) return;
+                      setTogglingP2pAvailability(true);
+                      try {
+                        await updateAvailability(user?.isAvailable === false);
+                      } finally {
+                        setTogglingP2pAvailability(false);
+                      }
+                    }}
+                    className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
                       user?.isAvailable === false
                         ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-emerald-500'
                         : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
@@ -1856,11 +1866,17 @@ function DashboardContent() {
                     title="P2P Marketplace Online / Offline toggle (independent of your physical OTC Counter Open/Closed status)."
                   >
                     <span
-                      className={`w-2 h-2 rounded-full ${
+                      className={`w-2 h-2 rounded-full shrink-0 ${
                         user?.isAvailable === false ? 'bg-slate-400' : 'bg-emerald-500 animate-pulse'
                       }`}
                     />
-                    <span>{user?.isAvailable === false ? 'P2P Offline (Go Online)' : 'P2P Online (Mark Offline)'}</span>
+                    <span>
+                      {togglingP2pAvailability
+                        ? 'Updating...'
+                        : user?.isAvailable === false
+                        ? 'P2P Offline (Go Online)'
+                        : 'P2P Online (Mark Offline)'}
+                    </span>
                   </button>
                 )}
               </div>

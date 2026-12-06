@@ -78,6 +78,8 @@ export class P2PController {
    */
   async getOffers(req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
       const { side, cryptoCurrency, fiatCurrency, paymentMethod, amount, minCompletion, location, sortBy, page, limit } = req.query;
       const offers = await p2pService.getOffers({
         side: side as any,

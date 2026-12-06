@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 
 export type KycStatusType =
@@ -64,6 +64,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const availabilityUpdatingRef = useRef(false);
 
   useEffect(() => {
     const savedToken = localStorage.getItem('avora_token') || localStorage.getItem('nexis_token');
@@ -323,17 +324,63 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateAvailability = async (nextAvailable: boolean): Promise<boolean> => {
+    if (availabilityUpdatingRef.current) return false;
+    availabilityUpdatingRef.current = true;
+    const targetVal = Boolean(nextAvailable);
+    let previousAvailable: boolean | undefined;
+
+    // Optimistically reflect status across Header, Dashboard, Admin, and P2P immediately
+    setUser((prev) => {
+      if (!prev) return prev;
+      previousAvailable = prev.isAvailable;
+      const optimistic = {
+        ...prev,
+        isAvailable: targetVal,
+        availabilityUpdatedAt: new Date().toISOString(),
+      };
+      try {
+        localStorage.setItem('avora_user', JSON.stringify(optimistic));
+      } catch {}
+      return optimistic;
+    });
+
     try {
-      const res = await api.patch('/auth/availability', { isAvailable: nextAvailable });
+      let res: any;
+      try {
+        res = await api.patch('/auth/availability', { isAvailable: targetVal });
+      } catch (patchErr: any) {
+        const status = patchErr?.response?.status;
+        // Fallback to POST if an intermediary proxy/firewall blocks PATCH
+        if (!status || status === 404 || status === 405) {
+          res = await api.post('/auth/availability', { isAvailable: targetVal });
+        } else {
+          throw patchErr;
+        }
+      }
+
       if (res.data?.success) {
+        const persisted =
+          typeof res.data.isAvailable === 'boolean'
+            ? res.data.isAvailable
+            : typeof res.data?.data?.isAvailable === 'boolean'
+            ? res.data.data.isAvailable
+            : targetVal;
+        const updatedAt =
+          res.data.availabilityUpdatedAt ||
+          res.data?.data?.availabilityUpdatedAt ||
+          new Date().toISOString();
+
         setUser((prev) => {
           if (!prev) return prev;
           const updated = {
             ...prev,
-            isAvailable: Boolean(res.data.isAvailable),
-            availabilityUpdatedAt: res.data.availabilityUpdatedAt || new Date().toISOString(),
+            isAvailable: persisted,
+            availabilityUpdatedAt: updatedAt,
           };
-          localStorage.setItem('avora_user', JSON.stringify(updated));
+          try {
+            localStorage.setItem('avora_user', JSON.stringify(updated));
+            localStorage.setItem('avora_availability_sync_ts', String(Date.now()));
+          } catch {}
           return updated;
         });
         if (typeof window !== 'undefined') {
@@ -341,10 +388,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         return true;
       }
-    } catch {
-      // ignore error
+      throw new Error(res.data?.message || 'Unable to update availability status');
+    } catch (err) {
+      console.error('[AuthContext] updateAvailability failed:', err);
+      // Roll back optimistic state so UI stays strictly truthful to database
+      setUser((prev) => {
+        if (!prev) return prev;
+        const reverted = { ...prev, isAvailable: previousAvailable !== false };
+        try {
+          localStorage.setItem('avora_user', JSON.stringify(reverted));
+        } catch {}
+        return reverted;
+      });
+      return false;
+    } finally {
+      availabilityUpdatingRef.current = false;
     }
-    return false;
   };
 
   return (

@@ -147,6 +147,9 @@ export default function OperatorDualDashboard({
         });
         await fetchOtcDashboard();
         if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem('avora_otc_sync_ts', String(Date.now()));
+          } catch {}
           window.dispatchEvent(new Event('avora-otc-desk-updated'));
         }
       }
@@ -237,6 +240,9 @@ export default function OperatorDualDashboard({
         setEditOtcLimitsOpen(false);
         await fetchOtcDashboard();
         if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem('avora_otc_sync_ts', String(Date.now()));
+          } catch {}
           window.dispatchEvent(new Event('avora-otc-desk-updated'));
         }
       }

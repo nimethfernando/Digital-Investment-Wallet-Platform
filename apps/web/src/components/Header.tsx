@@ -64,6 +64,7 @@ export const Header: React.FC = () => {
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [togglingAvailability, setTogglingAvailability] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [virtualCardsEnabled, setVirtualCardsEnabled] = useState(false);
 
@@ -582,8 +583,18 @@ export const Header: React.FC = () => {
                       </span>
                       <button
                         type="button"
-                        onClick={() => updateAvailability(user.isAvailable === false)}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold leading-none transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 ${
+                        disabled={togglingAvailability}
+                        onClick={async (e) => {
+                          e.stopPropagation();
+                          if (togglingAvailability) return;
+                          setTogglingAvailability(true);
+                          try {
+                            await updateAvailability(user.isAvailable === false);
+                          } finally {
+                            setTogglingAvailability(false);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-bold leading-none transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60 ${
                           user.isAvailable === false
                             ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white'
                             : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 hover:bg-slate-800 hover:text-white'
@@ -594,7 +605,13 @@ export const Header: React.FC = () => {
                             user.isAvailable === false ? 'bg-slate-400' : 'bg-emerald-500'
                           }`}
                         />
-                        <span className="whitespace-nowrap">{user.isAvailable === false ? 'Go Online' : 'Mark Offline'}</span>
+                        <span className="whitespace-nowrap">
+                          {togglingAvailability
+                            ? 'Updating...'
+                            : user.isAvailable === false
+                            ? 'Go Online'
+                            : 'Mark Offline'}
+                        </span>
                       </button>
                     </div>
                     <p className="text-[10px] text-slate-400 leading-snug">

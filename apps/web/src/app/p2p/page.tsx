@@ -1744,8 +1744,17 @@ function P2PPageContent() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onAvail = () => fetchOffersRef.current();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'avora_availability_sync_ts' || e.key === 'avora_user') {
+        fetchOffersRef.current();
+      }
+    };
     window.addEventListener('avora-availability-updated', onAvail);
-    return () => window.removeEventListener('avora-availability-updated', onAvail);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('avora-availability-updated', onAvail);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   const displayedOffers: P2POfferItem[] = (() => {
@@ -1806,7 +1815,10 @@ function P2PPageContent() {
     });
 
     const normalizedOffers: P2POfferItem[] = offers.map((o) => {
-      const offline = Boolean(o.isOffline || o.trader?.isOffline || o.trader?.isOnline === false);
+      const isOwnOffer = Boolean(user && o.trader?.id && o.trader.id === user.id && !o.isPriorityDesk);
+      const offline = isOwnOffer
+        ? user?.isAvailable === false
+        : Boolean(o.isOffline || o.trader?.isOffline || o.trader?.isOnline === false);
       return {
         ...o,
         isOffline: offline,
