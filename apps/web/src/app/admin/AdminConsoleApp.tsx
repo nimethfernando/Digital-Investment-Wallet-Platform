@@ -798,7 +798,7 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'users') {
       setUsersLoading(true);
       try {
-        const res = await api.get('/admin/users?limit=1000');
+        const res = await api.get('/admin/users?limit=10000');
         const userList = res.data?.data?.users || res.data?.users || res.data?.data;
         setUsers(Array.isArray(userList) ? userList : []);
       } catch (e) {
@@ -810,7 +810,7 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'remittance') {
       setRemittanceLoading(true);
       try {
-        const res = await api.get('/admin/remittance/transfers?limit=1000');
+        const res = await api.get('/admin/remittance/transfers?limit=10000');
         const list = res.data?.data?.transfers || res.data?.transfers || res.data?.data;
         setRemittanceTransfers(Array.isArray(list) ? list : []);
       } catch (e) {
@@ -822,7 +822,7 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'p2p') {
       setP2PLoading(true);
       try {
-        const res = await api.get('/admin/p2p/orders?limit=1000');
+        const res = await api.get('/admin/p2p/orders?limit=10000');
         const list = res.data?.data?.orders || res.data?.orders || res.data?.data;
         setP2POrders(Array.isArray(list) ? list : []);
       } catch (e) {
@@ -882,7 +882,7 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'audit') {
       setAuditLoading(true);
       try {
-        const res = await api.get('/admin/audit-logs?limit=1000');
+        const res = await api.get('/admin/audit-logs?limit=10000');
         const list = res.data?.data?.logs || res.data?.logs || res.data?.data;
         setAuditLogs(Array.isArray(list) ? list : []);
       } catch (e) {
@@ -939,11 +939,11 @@ export default function AdminPortalPage() {
         const [recRes, revRes, pkgRes, fdErRes, plansRes, usersRes] = await Promise.all([
           api.get('/admin/ledger/reconcile').catch(() => ({ data: { data: null } })),
           api.get('/admin/ledger/revenue').catch(() => ({ data: { data: null } })),
-          api.get('/admin/packages?limit=1000').catch(() => ({ data: { packages: [] } })),
+          api.get('/admin/packages?limit=10000').catch(() => ({ data: { packages: [] } })),
           api.get('/admin/packages/early-redemptions').catch(() => ({ data: { requests: [] } })),
           api.get('/admin/packages/plans').catch(() => ({ data: { plans: [] } })),
           users.length === 0
-            ? api.get('/admin/users?limit=1000').catch(() => ({ data: { users: [] } }))
+            ? api.get('/admin/users?limit=10000').catch(() => ({ data: { users: [] } }))
             : Promise.resolve(null),
         ]);
         if (recRes.data?.success) setLedgerReconciliation(recRes.data.data);
@@ -974,7 +974,7 @@ export default function AdminPortalPage() {
           }),
           api.get('/investments/campaigns').catch(() => ({ data: { data: [] } })),
           users.length === 0
-            ? api.get('/admin/users?limit=1000').catch(() => ({ data: { users: [] } }))
+            ? api.get('/admin/users?limit=10000').catch(() => ({ data: { users: [] } }))
             : Promise.resolve(null),
         ]);
         const commitments = invRes.data?.data?.commitments || invRes.data?.commitments || [];
@@ -1013,7 +1013,7 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'investorManagement') {
       if (users.length === 0) {
         api
-          .get('/admin/users?limit=1000')
+          .get('/admin/users?limit=10000')
           .then((usersRes) => {
             const userList = usersRes.data?.data?.users || usersRes.data?.users || usersRes.data?.data;
             if (Array.isArray(userList)) setUsers(userList);
@@ -1057,7 +1057,7 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'deposits') {
       setDepositsLoading(true);
       try {
-        const res = await api.get('/admin/deposits?limit=1000');
+        const res = await api.get('/admin/deposits?limit=10000');
         const rawDeposits = res.data?.data?.deposits || res.data?.deposits || res.data?.data;
         setDeposits(Array.isArray(rawDeposits) ? rawDeposits : []);
       } catch (e) {
@@ -1070,7 +1070,7 @@ export default function AdminPortalPage() {
       setWithdrawalsLoading(true);
       try {
         const [wdRes, otcTradesRes] = await Promise.all([
-          api.get('/admin/withdrawals?limit=1000'),
+          api.get('/admin/withdrawals?limit=10000'),
           api.get('/admin/otc/trades').catch(() => ({ data: { trades: [] } })),
         ]);
         if (wdRes.data?.success) setWithdrawals(wdRes.data.data?.withdrawals || wdRes.data.data || []);
@@ -1084,7 +1084,7 @@ export default function AdminPortalPage() {
     } else if (activeTab === 'disputes') {
       setTicketsLoading(true);
       try {
-        const res = await api.get('/tickets/admin/all?limit=1000');
+        const res = await api.get('/tickets/admin/all?limit=10000');
         if (res.data?.success) setTickets(res.data.data || []);
       } catch (e) {
         console.error('Failed to load tickets:', e);
@@ -1313,7 +1313,7 @@ export default function AdminPortalPage() {
   useEffect(() => {
     if (!isAdmin || (!deployPackageModalOpen && !manualDepositModalOpen) || users.length > 0) return;
     api
-      .get('/admin/users?limit=1000')
+      .get('/admin/users?limit=10000')
       .then((res) => {
         const list = res.data?.data?.users || res.data?.users || res.data?.data;
         if (Array.isArray(list)) setUsers(list);
@@ -6174,7 +6174,7 @@ export default function AdminPortalPage() {
                         </tbody>
                       </table>
                     )}
-                    {filteredClaimTransactions.length > 25 && (
+                    {filteredClaimTransactions.length > 0 && (
                       <div className="px-3 pb-3 bg-slate-900/60 border-t border-slate-800">
                         <PaginationControls
                           currentPage={claimTxPagination.page}

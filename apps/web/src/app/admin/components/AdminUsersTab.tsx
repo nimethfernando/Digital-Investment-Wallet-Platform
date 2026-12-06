@@ -437,7 +437,7 @@ export default function AdminUsersTab({
     return matchSearch && matchRole && matchKyc && matchStatus && matchAsset;
   });
 
-  const { page, setPage, pageSize, setPageSize, pagedItems: pagedUsers } = usePagination(filteredUsers, 50);
+  const { page, setPage, pageSize, setPageSize, pagedItems: pagedUsers } = usePagination(filteredUsers, 10);
 
   return (
     <div className="space-y-6">
@@ -987,6 +987,7 @@ export default function AdminUsersTab({
               pageSize={pageSize}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
+              pageSizeOptions={[10, 25, 50, 100]}
               itemLabel="users"
               theme="dark"
             />

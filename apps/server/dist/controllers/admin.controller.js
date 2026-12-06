@@ -1376,7 +1376,7 @@ class AdminController {
             let limit = Math.max(1, total);
             let totalPages = 1;
             if (rawPage || rawLimit) {
-                limit = rawLimit && rawLimit > 0 ? Math.min(rawLimit, 100) : 20;
+                limit = rawLimit && rawLimit > 0 ? Math.min(rawLimit, 10000) : 20;
                 totalPages = Math.max(1, Math.ceil(total / limit));
                 page = rawPage && rawPage > 0 ? Math.min(rawPage, totalPages) : 1;
                 documents = overview.documents.slice((page - 1) * limit, page * limit);
@@ -1964,7 +1964,7 @@ class AdminController {
             let listingsLimit = Math.max(1, listingsTotal);
             let listingsTotalPages = 1;
             if (reqPage || reqLimit) {
-                listingsLimit = reqLimit && reqLimit > 0 ? Math.min(reqLimit, 100) : 20;
+                listingsLimit = reqLimit && reqLimit > 0 ? Math.min(reqLimit, 10000) : 20;
                 listingsTotalPages = Math.max(1, Math.ceil(listingsTotal / listingsLimit));
                 listingsPage = reqPage && reqPage > 0 ? Math.min(reqPage, listingsTotalPages) : 1;
                 pagedListings = filteredListings.slice((listingsPage - 1) * listingsLimit, listingsPage * listingsLimit);
