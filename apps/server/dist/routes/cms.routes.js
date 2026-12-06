@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const cms_controller_1 = require("../controllers/cms.controller");
+const qaContent_controller_1 = require("../controllers/qaContent.controller");
 const auth_1 = require("../middleware/auth");
 const featureControl_service_1 = require("../services/featureControl.service");
 const router = (0, express_1.Router)();
@@ -22,6 +23,8 @@ router.get('/sections/:page', auth_1.optionalAuthenticateToken, cms_controller_1
 router.get('/blogs', auth_1.optionalAuthenticateToken, cms_controller_1.getBlogPosts);
 router.get('/blogs/cron-sync', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.syncAllTrackedBlogs);
 router.get('/blogs/:slug', auth_1.optionalAuthenticateToken, cms_controller_1.getBlogPost);
+router.get('/qa/topics', auth_1.optionalAuthenticateToken, (req, res, next) => qaContent_controller_1.qaContentController.getTopics(req, res, next));
+router.post('/qa/ask', auth_1.optionalAuthenticateToken, (req, res, next) => qaContent_controller_1.qaContentController.askPublicQuestion(req, res, next));
 router.get('/media/banner/:slug', cms_controller_1.getBlogBannerMedia);
 router.get('/media/meme/:slug', cms_controller_1.getBlogMemeMedia);
 router.post('/inquiry', auth_1.optionalAuthenticateToken, cms_controller_1.submitInquiry);
@@ -45,4 +48,7 @@ router.patch('/admin/blogs/:id', auth_1.authenticateToken, auth_1.requireAdmin, 
 router.delete('/admin/blogs/:id', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.deleteAdminBlogPost);
 router.get('/admin/ai-config', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.getAiPublisherConfig);
 router.post('/admin/ai-config', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.saveAiPublisherConfig);
+router.post('/admin/qa/suggest-questions', auth_1.authenticateToken, auth_1.requireAdmin, (req, res, next) => qaContent_controller_1.qaContentController.adminSuggestQuestions(req, res, next));
+router.post('/admin/qa/answer', auth_1.authenticateToken, auth_1.requireAdmin, (req, res, next) => qaContent_controller_1.qaContentController.adminAnswerQuestion(req, res, next));
+router.post('/admin/qa/generate-blog', auth_1.authenticateToken, auth_1.requireAdmin, (req, res, next) => qaContent_controller_1.qaContentController.adminGenerateBlogFromQa(req, res, next));
 exports.default = router;

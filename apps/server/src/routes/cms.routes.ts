@@ -28,6 +28,7 @@ import {
   getAiPublisherConfig,
   saveAiPublisherConfig,
 } from '../controllers/cms.controller';
+import { qaContentController } from '../controllers/qaContent.controller';
 import { authenticateToken, optionalAuthenticateToken, requireAdmin } from '../middleware/auth';
 import { featureControlService } from '../services/featureControl.service';
 
@@ -49,6 +50,8 @@ router.get('/sections/:page', optionalAuthenticateToken, getPageSections);
 router.get('/blogs', optionalAuthenticateToken, getBlogPosts);
 router.get('/blogs/cron-sync', authenticateToken, requireAdmin, syncAllTrackedBlogs);
 router.get('/blogs/:slug', optionalAuthenticateToken, getBlogPost);
+router.get('/qa/topics', optionalAuthenticateToken, (req, res, next) => qaContentController.getTopics(req, res, next));
+router.post('/qa/ask', optionalAuthenticateToken, (req, res, next) => qaContentController.askPublicQuestion(req, res, next));
 router.get('/media/banner/:slug', getBlogBannerMedia);
 router.get('/media/meme/:slug', getBlogMemeMedia);
 router.post('/inquiry', optionalAuthenticateToken, submitInquiry);
@@ -73,5 +76,14 @@ router.patch('/admin/blogs/:id', authenticateToken, requireAdmin, updateAdminBlo
 router.delete('/admin/blogs/:id', authenticateToken, requireAdmin, deleteAdminBlogPost);
 router.get('/admin/ai-config', authenticateToken, requireAdmin, getAiPublisherConfig);
 router.post('/admin/ai-config', authenticateToken, requireAdmin, saveAiPublisherConfig);
+router.post('/admin/qa/suggest-questions', authenticateToken, requireAdmin, (req, res, next) =>
+  qaContentController.adminSuggestQuestions(req, res, next)
+);
+router.post('/admin/qa/answer', authenticateToken, requireAdmin, (req, res, next) =>
+  qaContentController.adminAnswerQuestion(req, res, next)
+);
+router.post('/admin/qa/generate-blog', authenticateToken, requireAdmin, (req, res, next) =>
+  qaContentController.adminGenerateBlogFromQa(req, res, next)
+);
 
 export default router;

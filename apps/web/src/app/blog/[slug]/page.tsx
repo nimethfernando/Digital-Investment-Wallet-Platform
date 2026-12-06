@@ -401,10 +401,86 @@ export default function BlogPostDetailPage() {
         </div>
       )}
 
-      {/* Main Article Body (Supports Structured ## Section Headers) */}
+      {/* Automatic FAQPage JSON-LD Structured Data for Organic Search Visibility */}
+      {(() => {
+        const faqEntities = post.content
+          .map((block) => block.trim())
+          .filter((b) => b.startsWith('## '))
+          .map((b) => {
+            const nl = b.indexOf('\n');
+            const heading = (nl !== -1 ? b.slice(3, nl) : b.slice(3)).replace(/^\d+\.\s*/, '').trim();
+            const body = nl !== -1 ? b.slice(nl + 1).trim() : '';
+            return { heading, body };
+          })
+          .filter((item) => item.heading.includes('?') && item.body.length > 20);
+        if (faqEntities.length === 0) return null;
+        const jsonLd = {
+          '@context': 'https://schema.org',
+          '@type': 'FAQPage',
+          mainEntity: faqEntities.map((item) => ({
+            '@type': 'Question',
+            name: item.heading.replace(/^Quick Answer:\s*/i, ''),
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: item.body.replace(/^###\s+/gm, '').replace(/^[-*]\s+/gm, ''),
+            },
+          })),
+        };
+        return (
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          />
+        );
+      })()}
+
+      {/* Main Article Body (Supports Structured ## / ### Headers & Bullet Lists) */}
       <div className="space-y-6 text-sm sm:text-base text-slate-700 dark:text-slate-300 leading-relaxed">
         {post.content.map((block, index) => {
           const trimmed = block.trim();
+          const renderBodyLines = (text: string) => {
+            const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+            const isBulletList = lines.length > 0 && lines.every((l) => /^[-*•]\s+/.test(l));
+            if (isBulletList) {
+              return (
+                <ul className="space-y-2 pl-1">
+                  {lines.map((line, lIdx) => (
+                    <li key={lIdx} className="flex items-start gap-2.5 leading-relaxed">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-1" />
+                      <span>{line.replace(/^[-*•]\s+/, '')}</span>
+                    </li>
+                  ))}
+                </ul>
+              );
+            }
+            return (
+              <div className="space-y-2.5">
+                {lines.map((line, lIdx) => {
+                  if (line.startsWith('### ')) {
+                    return (
+                      <h4 key={lIdx} className="text-base font-extrabold text-slate-900 dark:text-white pt-1">
+                        {line.slice(4).trim()}
+                      </h4>
+                    );
+                  }
+                  if (/^[-*•]\s+/.test(line)) {
+                    return (
+                      <div key={lIdx} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-1" />
+                        <span>{line.replace(/^[-*•]\s+/, '')}</span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <p key={lIdx} className="leading-relaxed">
+                      {line}
+                    </p>
+                  );
+                })}
+              </div>
+            );
+          };
+
           if (trimmed.startsWith('## ')) {
             const newlineIdx = trimmed.indexOf('\n');
             const heading = newlineIdx !== -1 ? trimmed.slice(3, newlineIdx).trim() : trimmed.slice(3).trim();
@@ -414,15 +490,11 @@ export default function BlogPostDetailPage() {
                 <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
                   {heading}
                 </h3>
-                {body && <p className="leading-relaxed">{body}</p>}
+                {body && renderBodyLines(body)}
               </div>
             );
           }
-          return (
-            <p key={index} className="leading-relaxed">
-              {trimmed}
-            </p>
-          );
+          return <div key={index}>{renderBodyLines(trimmed)}</div>;
         })}
       </div>
 

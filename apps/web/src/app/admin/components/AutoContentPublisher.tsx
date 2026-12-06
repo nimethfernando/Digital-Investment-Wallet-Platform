@@ -9,6 +9,7 @@ import {
   interpolatePlatformTokens,
   handleBlogCoverImageError,
 } from '../../../lib/blog-data';
+import AiQaContentStudio, { QaGeneratedDraft } from './AiQaContentStudio';
 import {
   Sparkles,
   Rocket,
@@ -198,6 +199,7 @@ export default function AutoContentPublisher({
 
   // AI Auto-Publisher State
   const [showAutoPublisher, setShowAutoPublisher] = useState(false);
+  const [showQaStudio, setShowQaStudio] = useState(true);
   const [topic, setTopic] = useState('');
   const [customPrompt, setCustomPrompt] = useState('');
   const [autoCategoryOverride, setAutoCategoryOverride] = useState('');
@@ -366,6 +368,28 @@ export default function AutoContentPublisher({
     setFormContent(post.content || '');
     setFormIsPublished(Boolean(post.isPublished));
     setFormIsFeatured(Boolean(post.isFeatured));
+    setEditorOpen(true);
+  };
+
+  const openQaDraftInEditor = (draft: QaGeneratedDraft) => {
+    setEditingPostId(null);
+    setEditorTab('edit');
+    setSlugManuallyEdited(true);
+    setEditorError(null);
+    setFormTitle(draft.title || '');
+    setFormSlug(draft.slug || slugifyTitle(draft.title || ''));
+    setFormCategory(draft.category || 'Ledger Security');
+    setFormTags(draft.tags || 'Avora Bank, FAQ');
+    setFormAuthorName(draft.authorName || 'Avora Transparency & Education Desk');
+    setFormAuthorRole(draft.authorRole || 'Verified Platform Documentation Team');
+    setFormPublishedAt(new Date().toISOString().slice(0, 10));
+    setFormReadTime(draft.readTime || '4 min read');
+    setFormCoverImage(draft.coverImage || PRESET_COVERS[0].url);
+    setFormSummary(draft.summary || '');
+    setFormKeyTakeaways(Array.isArray(draft.keyTakeaways) ? draft.keyTakeaways.join('\n') : '');
+    setFormContent(draft.content || '');
+    setFormIsPublished(true);
+    setFormIsFeatured(false);
     setEditorOpen(true);
   };
 
@@ -749,6 +773,16 @@ export default function AutoContentPublisher({
 
             <button
               type="button"
+              onClick={() => setShowQaStudio((v) => !v)}
+              className="px-4 py-3 rounded-2xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+              <span>{showQaStudio ? 'Hide AI Q&A Blog Studio' : 'AI Q&A & FAQ Blog Generator'}</span>
+              {showQaStudio ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowAutoPublisher((v) => !v)}
               className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
             >
@@ -795,6 +829,17 @@ export default function AutoContentPublisher({
             </button>
           </div>
         </div>
+
+        {/* COLLAPSIBLE: AI QUESTION & ANSWER BLOG STUDIO */}
+        {showQaStudio && (
+          <AiQaContentStudio
+            onLoadDraftInEditor={openQaDraftInEditor}
+            onPublishedLive={() => {
+              loadPostsAndStatus();
+            }}
+            onFeedback={onFeedback}
+          />
+        )}
 
         {/* COLLAPSIBLE: 1-CLICK AUTOMATED PUBLISHER */}
         {showAutoPublisher && (

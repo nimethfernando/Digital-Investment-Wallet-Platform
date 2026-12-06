@@ -20,6 +20,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import PaginationControls, { usePagination } from '../../components/PaginationControls';
+import PublicAvoraQaWidget from '../../components/PublicAvoraQaWidget';
 
 export default function BlogListingPage() {
   const router = useRouter();
@@ -98,6 +99,8 @@ export default function BlogListingPage() {
       </div>
 
       {/* Featured Announcement Hero Card */}
+      <PublicAvoraQaWidget />
+
       {!searchQuery && selectedCategory === 'all' && !activeTag && featuredPost && (
         <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 p-6 sm:p-10 lg:p-12 relative overflow-hidden shadow-2xl">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
