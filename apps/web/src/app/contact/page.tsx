@@ -27,13 +27,30 @@ export default function ContactPage() {
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const sanitizePhoneInput = (raw: string): string => {
+    const cleaned = raw.replace(/[^0-9+\-\s()]/g, '');
+    const hasLeadingPlus = cleaned.startsWith('+');
+    return `${hasLeadingPlus ? '+' : ''}${cleaned.replace(/\+/g, '')}`.slice(0, 20);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedPhone = formData.phone.trim();
+    if (trimmedPhone) {
+      const digitsOnly = trimmedPhone.replace(/\D/g, '');
+      if (!/^\+?[0-9\s\-()]+$/.test(trimmedPhone) || digitsOnly.length < 7 || digitsOnly.length > 15) {
+        setError('Please enter a valid contact phone number (7 to 15 digits, no letters allowed).');
+        return;
+      }
+    }
     setLoading(true);
     setError(null);
 
     try {
-      await api.post('/cms/inquiry', formData);
+      await api.post('/cms/inquiry', {
+        ...formData,
+        phone: trimmedPhone || undefined,
+      });
       setSuccess(true);
       setFormData({
         type: 'GENERAL',
@@ -180,10 +197,13 @@ export default function ContactPage() {
                 </label>
                 <input
                   type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  maxLength={20}
                   value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  placeholder="Optional phone number"
-                  className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-base outline-none focus:border-blue-600"
+                  onChange={(e) => setFormData({ ...formData, phone: sanitizePhoneInput(e.target.value) })}
+                  placeholder="e.g. +1 555 000 0000"
+                  className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white text-base font-mono outline-none focus:border-blue-600"
                 />
               </div>
 

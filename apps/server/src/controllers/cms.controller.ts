@@ -9,7 +9,19 @@ const inquirySchema = z.object({
   type: z.nativeEnum(InquiryType),
   name: z.string().min(2, 'Name is required'),
   email: z.string().email('Valid email is required'),
-  phone: z.string().optional(),
+  phone: z
+    .string()
+    .trim()
+    .optional()
+    .refine(
+      (val) => {
+        if (!val) return true;
+        if (!/^\+?[0-9\s\-()]+$/.test(val)) return false;
+        const digits = val.replace(/\D/g, '');
+        return digits.length >= 7 && digits.length <= 15;
+      },
+      { message: 'Phone number must contain 7 to 15 digits (no letters allowed).' }
+    ),
   subject: z.string().min(3, 'Subject is required'),
   message: z.string().min(10, 'Message must be at least 10 characters'),
 });

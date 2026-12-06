@@ -2267,9 +2267,15 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
                       Beneficiary Phone <span className="text-slate-400 font-normal">(Optional)</span>
                     </label>
                     <input
-                      type="text"
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={20}
                       value={intlPhone}
-                      onChange={(e) => setIntlPhone(e.target.value)}
+                      onChange={(e) => {
+                        const cleaned = e.target.value.replace(/[^0-9+\-\s()]/g, '');
+                        const leadPlus = cleaned.startsWith('+');
+                        setIntlPhone(`${leadPlus ? '+' : ''}${cleaned.replace(/\+/g, '')}`.slice(0, 20));
+                      }}
                       placeholder="+1 (555) 000-0000"
                       className="w-full bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none font-mono"
                     />

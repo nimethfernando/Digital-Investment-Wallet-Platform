@@ -1282,10 +1282,16 @@ export default function GlobalMoneyTransferPage() {
                     Beneficiary Phone Number <span className="text-slate-400 font-normal">(Optional)</span>
                   </label>
                   <input
-                    type="text"
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={20}
                     placeholder="+1 (555) 000-0000"
                     value={recipientPhone}
-                    onChange={(e) => setRecipientPhone(e.target.value)}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/[^0-9+\-\s()]/g, '');
+                      const leadPlus = cleaned.startsWith('+');
+                      setRecipientPhone(`${leadPlus ? '+' : ''}${cleaned.replace(/\+/g, '')}`.slice(0, 20));
+                    }}
                     className="w-full mt-1 px-4 py-2.5 rounded-xl text-xs border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none font-mono focus:border-emerald-500"
                   />
                 </div>

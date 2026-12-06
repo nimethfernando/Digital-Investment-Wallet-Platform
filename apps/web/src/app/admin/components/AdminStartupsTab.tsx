@@ -3183,10 +3183,16 @@ export default function AdminStartupsTab({
                       className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                     />
                     <input
-                      type="text"
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={20}
                       placeholder="Phone / Hotline (e.g. +1 415 555 0199)"
                       value={editContact.contactPhone}
-                      onChange={(e) => setEditContact((p) => ({ ...p, contactPhone: e.target.value }))}
+                      onChange={(e) => {
+                        const cleaned = e.target.value.replace(/[^0-9+\-\s()]/g, '');
+                        const leadPlus = cleaned.startsWith('+');
+                        setEditContact((p) => ({ ...p, contactPhone: `${leadPlus ? '+' : ''}${cleaned.replace(/\+/g, '')}`.slice(0, 20) }));
+                      }}
                       className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                     />
                     <input
@@ -4051,10 +4057,16 @@ export default function AdminStartupsTab({
                     className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                   />
                   <input
-                    type="text"
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={20}
                     placeholder="Phone / Hotline (e.g. +1 415 555 0199)"
                     value={newStartupContact.contactPhone}
-                    onChange={(e) => setNewStartupContact((p) => ({ ...p, contactPhone: e.target.value }))}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/[^0-9+\-\s()]/g, '');
+                      const leadPlus = cleaned.startsWith('+');
+                      setNewStartupContact((p) => ({ ...p, contactPhone: `${leadPlus ? '+' : ''}${cleaned.replace(/\+/g, '')}`.slice(0, 20) }));
+                    }}
                     className="px-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white outline-none"
                   />
                   <input

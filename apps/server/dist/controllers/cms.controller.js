@@ -10,7 +10,18 @@ const inquirySchema = zod_1.z.object({
     type: zod_1.z.nativeEnum(client_1.InquiryType),
     name: zod_1.z.string().min(2, 'Name is required'),
     email: zod_1.z.string().email('Valid email is required'),
-    phone: zod_1.z.string().optional(),
+    phone: zod_1.z
+        .string()
+        .trim()
+        .optional()
+        .refine((val) => {
+        if (!val)
+            return true;
+        if (!/^\+?[0-9\s\-()]+$/.test(val))
+            return false;
+        const digits = val.replace(/\D/g, '');
+        return digits.length >= 7 && digits.length <= 15;
+    }, { message: 'Phone number must contain 7 to 15 digits (no letters allowed).' }),
     subject: zod_1.z.string().min(3, 'Subject is required'),
     message: zod_1.z.string().min(10, 'Message must be at least 10 characters'),
 });
