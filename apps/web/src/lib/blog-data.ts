@@ -344,6 +344,29 @@ export function handleBlogCoverImageError(
   }
 }
 
+export function stripMarkdownArtifacts(text: string): string {
+  if (!text) return '';
+  return String(text)
+    .split(/\r?\n/)
+    .map((line) => {
+      const cleanInline = (segment: string) =>
+        segment
+          .replace(/\*\*\*([^*\n]+?)\*\*\*/g, '$1')
+          .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+          .replace(/__([^_\n]+?)__/g, '$1')
+          .replace(/(^|[\s([{"'—–-])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?=$|[\s.,;:!?)\]}"'—–-])/g, '$1$2')
+          .replace(/`([^`\n]+?)`/g, '$1')
+          .replace(/\*{2,}/g, '');
+      const headingMatch = line.match(/^(\s*#{2,4}\s+)(.*)$/);
+      if (headingMatch) return `${headingMatch[1]}${cleanInline(headingMatch[2])}`;
+      const bulletMatch = line.match(/^(\s*)(?:[-*•]\s+)(.*)$/);
+      if (bulletMatch) return `${bulletMatch[1]}- ${cleanInline(bulletMatch[2])}`;
+      return cleanInline(line);
+    })
+    .join('\n')
+    .trim();
+}
+
 export function mapApiBlogToPostItem(
   b: any,
   resolveMediaUrlFn?: (url?: string | null) => string
@@ -358,17 +381,17 @@ export function mapApiBlogToPostItem(
 
   let parsedTakeaways: string[] = [];
   if (Array.isArray(b.keyTakeaways)) {
-    parsedTakeaways = b.keyTakeaways.map((t: any) => String(t).trim()).filter(Boolean);
+    parsedTakeaways = b.keyTakeaways.map((t: any) => stripMarkdownArtifacts(String(t))).filter(Boolean);
   } else if (typeof b.keyTakeaways === 'string' && b.keyTakeaways.trim()) {
     try {
       const arr = JSON.parse(b.keyTakeaways);
       if (Array.isArray(arr)) {
-        parsedTakeaways = arr.map((t: any) => String(t).trim()).filter(Boolean);
+        parsedTakeaways = arr.map((t: any) => stripMarkdownArtifacts(String(t))).filter(Boolean);
       }
     } catch {
       parsedTakeaways = b.keyTakeaways
         .split(/\r?\n/)
-        .map((t: string) => t.replace(/^[-*•]\s*/, '').trim())
+        .map((t: string) => stripMarkdownArtifacts(t.replace(/^[-*•]\s*/, '')))
         .filter(Boolean);
     }
   }
@@ -383,19 +406,19 @@ export function mapApiBlogToPostItem(
     : ['Avora Bank', 'Research'];
 
   const parsedContent = Array.isArray(b.content)
-    ? b.content.map((p: any) => String(p).trim()).filter(Boolean)
+    ? b.content.map((p: any) => stripMarkdownArtifacts(String(p))).filter(Boolean)
     : typeof b.content === 'string'
     ? b.content
         .split(/\n\s*\n/)
-        .map((p: string) => p.trim())
+        .map((p: string) => stripMarkdownArtifacts(p))
         .filter(Boolean)
     : [];
 
   return {
     id: b.id,
     slug: b.slug,
-    title: b.title || 'Untitled Research Paper',
-    excerpt: b.excerpt || b.summary || '',
+    title: stripMarkdownArtifacts(b.title || 'Untitled Research Paper'),
+    excerpt: stripMarkdownArtifacts(b.excerpt || b.summary || ''),
     category: b.category || 'Market Research',
     readTime: b.readTime || '5 min read',
     publishedAt: b.publishedAt || b.createdAt || new Date().toISOString(),

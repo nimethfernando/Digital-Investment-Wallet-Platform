@@ -591,7 +591,7 @@ class QaContentService {
             }
         }
         return {
-            sanitizedText: sanitized.trim(),
+            sanitizedText: (0, autoContent_service_1.stripAiMarkdownFormatting)(sanitized.trim()),
             compliance: {
                 isSensitiveTopic,
                 guardrailPassed: true,
@@ -755,8 +755,8 @@ class QaContentService {
             : {};
         const factsText = topic.verifiedFacts(liveVars).map((f, i) => `${i + 1}. ${f}`).join('\n');
         const systemPrompt = useAvora
-            ? `You are an Avora Bank educational content strategist. Generate realistic, high-intent SEO questions users ask about Avora Bank strictly grounded in the verified facts below. Never imply guaranteed returns, government deposit insurance, or unverified regulatory licenses. Return valid JSON: {"questions": ["..."]}.`
-            : `You are an expert SEO editor and educational researcher. Generate realistic, high-intent search questions readers ask about the given topic so they can be turned into informative FAQ blogs and guides. Keep questions objective, clear, and free of exaggerated promises. Return valid JSON: {"questions": ["..."]}.`;
+            ? `You are an Avora Bank educational content strategist. Generate realistic, high-intent SEO questions users ask about Avora Bank strictly grounded in the verified facts below. Never imply guaranteed returns, government deposit insurance, or unverified regulatory licenses. Never use markdown asterisks (**bold**, *italic*) or backticks. Return valid JSON: {"questions": ["..."]}.`
+            : `You are an expert SEO editor and educational researcher. Generate realistic, high-intent search questions readers ask about the given topic so they can be turned into informative FAQ blogs and guides. Keep questions objective, clear, and free of exaggerated promises. Never use markdown asterisks (**bold**, *italic*) or backticks. Return valid JSON: {"questions": ["..."]}.`;
         const userPrompt = useAvora
             ? `TOPIC: ${customSubject || topic.label}\nVERIFIED AVORA BANK FACTS:\n${factsText}\nGenerate ${count} clear, practical questions that help prospective users understand Avora Bank transparently.`
             : `TOPIC / NICHE: ${topic.label}\nGenerate ${count} high-value, search-friendly questions people genuinely ask about "${topic.label}" (covering basics, how it works, pros/cons, costs, risks, and practical guidance).`;
@@ -764,7 +764,7 @@ class QaContentService {
         let questions = [];
         if (Array.isArray(parsed?.questions) && parsed.questions.length > 0) {
             questions = parsed.questions
-                .map((q) => String(q || '').trim())
+                .map((q) => (0, autoContent_service_1.cleanInlineMarkdownTokens)(String(q || '').trim()))
                 .filter((q) => q.length >= 10)
                 .slice(0, count);
         }
@@ -849,7 +849,8 @@ STRICT RULES:
 1. Answer ONLY using the Verified Avora Bank Facts provided below.
 2. NEVER invent regulatory licenses, government deposit insurance (e.g. FDIC/FSCS), guaranteed returns, principal-protected schemes, or "100% risk-free / unhackable" claims.
 3. For security, regulatory, fund management, or investment risk questions, state both the concrete technical/compliance safeguards AND the clear risk disclosures transparently.
-4. Return ONLY valid JSON with keys:
+4. HUMAN EDITORIAL STYLE: Write natural, clear human-written prose. NEVER use markdown asterisks (**bold**, *italic*), double underscores (__text__), or backticks inside sentences, summaries, or bullet points. Use only plain ## section headings separated by blank lines.
+5. Return ONLY valid JSON with keys:
 {
   "shortAnswer": "Clear, factual 2-4 sentence direct answer suitable for FAQ cards and snippets",
   "detailedAnswer": "Structured multi-paragraph educational answer with ## subheadings separated by blank lines",
@@ -860,7 +861,8 @@ STRICT RULES:
 STRICT RULES:
 1. Provide clear, informative, objective, SEO-friendly answers tailored specifically to the user's question.
 2. NEVER fabricate statistics, unverified legal/medical guarantees, FDIC insurance, or "guaranteed returns / 100% risk-free" claims.
-3. Return ONLY valid JSON with keys:
+3. HUMAN EDITORIAL STYLE: Write natural, clear human-written prose. NEVER use markdown asterisks (**bold**, *italic*), double underscores (__text__), or backticks inside sentences, summaries, or bullet points. Use only plain ## section headings separated by blank lines.
+4. Return ONLY valid JSON with keys:
 {
   "shortAnswer": "Clear, factual 2-4 sentence direct answer suitable for FAQ cards and snippets",
   "detailedAnswer": "Structured multi-paragraph educational answer with ## subheadings separated by blank lines",
@@ -917,7 +919,7 @@ Provide both a concise direct answer and a detailed educational breakdown with c
         // Build automatic related questions (excluding the asked question)
         const relatedPool = [];
         if (Array.isArray(parsed?.relatedQuestions)) {
-            relatedPool.push(...parsed.relatedQuestions.map((q) => String(q || '').trim()));
+            relatedPool.push(...parsed.relatedQuestions.map((q) => (0, autoContent_service_1.cleanInlineMarkdownTokens)(String(q || '').trim())));
         }
         relatedPool.push(...topic.starterQuestions);
         if (useAvora) {
@@ -1172,13 +1174,13 @@ Provide both a concise direct answer and a detailed educational breakdown with c
             })),
         };
         const draft = {
-            title,
+            title: (0, autoContent_service_1.cleanInlineMarkdownTokens)(title),
             slug: `${slugify(title)}-${Date.now().toString(36).slice(-4)}`,
-            summary,
+            summary: (0, autoContent_service_1.cleanInlineMarkdownTokens)(summary),
             content: finalCheck.sanitizedText,
-            category,
+            category: (0, autoContent_service_1.cleanInlineMarkdownTokens)(category),
             tags,
-            keyTakeaways: takeaways,
+            keyTakeaways: takeaways.map((kt) => (0, autoContent_service_1.cleanInlineMarkdownTokens)(kt)),
             authorName: isAvoraArticle ? 'Avora Transparency & Education Desk' : 'Editorial Research Desk',
             authorRole: isAvoraArticle ? 'Verified Platform Documentation Team' : 'Educational Q&A Content Desk',
             readTime: `${readMinutes} min read`,

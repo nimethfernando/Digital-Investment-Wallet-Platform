@@ -37,10 +37,49 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.autoContentService = exports.AutoContentService = void 0;
+exports.cleanInlineMarkdownTokens = cleanInlineMarkdownTokens;
+exports.stripAiMarkdownFormatting = stripAiMarkdownFormatting;
 exports.extractEditorialTopicAndBrief = extractEditorialTopicAndBrief;
 const crypto_1 = __importDefault(require("crypto"));
 const prisma_1 = require("../lib/prisma");
 const storage_service_1 = require("./storage.service");
+/**
+ * Strip inline markdown artifacts (**bold**, __bold__, *italic*, `code`) while keeping
+ * clean human-editorial prose, structural section headings (## / ###), and standard bullet lists (- ).
+ */
+function cleanInlineMarkdownTokens(segment) {
+    if (!segment)
+        return '';
+    return String(segment)
+        .replace(/\*\*\*([^*\n]+?)\*\*\*/g, '$1')
+        .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+        .replace(/__([^_\n]+?)__/g, '$1')
+        .replace(/(^|[\s([{"'—–-])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?=$|[\s.,;:!?)\]}"'—–-])/g, '$1$2')
+        .replace(/`([^`\n]+?)`/g, '$1')
+        .replace(/\*{2,}/g, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trimEnd();
+}
+function stripAiMarkdownFormatting(text) {
+    if (!text)
+        return '';
+    return String(text)
+        .split(/\r?\n/)
+        .map((line) => {
+        const headingMatch = line.match(/^(\s*#{2,4}\s+)(.*)$/);
+        if (headingMatch) {
+            return `${headingMatch[1]}${cleanInlineMarkdownTokens(headingMatch[2])}`;
+        }
+        const bulletMatch = line.match(/^(\s*)(?:[-*•]\s+)(.*)$/);
+        if (bulletMatch) {
+            return `${bulletMatch[1]}- ${cleanInlineMarkdownTokens(bulletMatch[2])}`;
+        }
+        return cleanInlineMarkdownTokens(line);
+    })
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
 const KNOWN_ENTITIES = {
     apple: { symbol: 'AAPL', companyName: 'Apple Inc.', exchange: 'NASDAQGS' },
     aapl: { symbol: 'AAPL', companyName: 'Apple Inc.', exchange: 'NASDAQGS' },
@@ -1301,6 +1340,7 @@ CRITICAL TOPIC FIDELITY RULES:
 1. The entire article (title, summary, keyTakeaways, all 4 contentParagraphs, todayHighlights, bullPoints, bearPoints, deskTakeaway) MUST be 100% about "${topic}".
 2. Do NOT switch to an unrelated stock ticker and do NOT invent fake stock prices.
 3. Incorporate relevant insights from the provided news headlines where applicable, and frame the analysis with institutional depth (architecture, market adoption, liquidity/risk mechanics, and strategic implications).
+4. HUMAN EDITORIAL STYLE RULE: Write in clean, natural human-journalist prose. NEVER use markdown asterisks (**bold**, *italic*), double underscores (__text__), inline backticks, or robotic AI filler inside titles, summaries, takeaways, or paragraphs. Use only plain ## section headings and clean prose.
 Return ONLY valid JSON matching this schema:
 {
   "title": "Compelling, authoritative headline directly about ${topic} (max 95 chars)",
@@ -1326,6 +1366,7 @@ FRESHNESS RULES:
 1. Prioritize the newest (<24h-48h) news headlines and latest live market levels first.
 2. Never reuse boilerplate phrasing, identical section titles, recycled summaries, or repeated headlines from previous announcements.
 3. Explicitly reflect today's date/session context naturally without sounding robotic.
+4. HUMAN EDITORIAL STYLE RULE: Write in clean, natural human-journalist prose. NEVER use markdown asterisks (**bold**, *italic*), double underscores (__text__), inline backticks, or robotic AI filler inside titles, summaries, takeaways, or paragraphs. Use only plain ## section headings and clean prose.
 Return ONLY valid JSON matching this schema:
 {
   "title": "Distinct, breaking announcement headline citing ${quote.symbol} and ${angle.name} (max 95 chars, completely new vs prior titles)",
@@ -1468,21 +1509,21 @@ Return ONLY valid JSON matching this schema:
                                     : quote.isCrypto
                                         ? 'Digital Assets'
                                         : 'Market Research');
-            const customParagraphs = Array.isArray(aiParsed?.contentParagraphs) && aiParsed.contentParagraphs.length > 0
+            const customParagraphs = (Array.isArray(aiParsed?.contentParagraphs) && aiParsed.contentParagraphs.length > 0
                 ? aiParsed.contentParagraphs
                 : isNvidiaGoldReport
                     ? [
-                        `## 1. Executive Thesis: NVIDIA AI Growth vs. Physical Gold Flight-to-Safety (${dateStamp})\nCross-asset institutional allocation currently navigates a historic dynamic: exponential technology growth anchored by **NVIDIA (NVDA)** computing infrastructure alongside timeless capital preservation represented by **Physical Gold (XAU)**. While NVIDIA drives global generative AI buildouts and enterprise earnings efficiency, central banks and institutional treasuries continue accumulating physical gold bullion at historic velocity. Balancing secular semiconductor expansion with tangible monetary stores of value creates an asymmetric portfolio hedge across evolving global interest rate cycles.`,
+                        `## 1. Executive Thesis: NVIDIA AI Growth vs. Physical Gold Flight-to-Safety (${dateStamp})\nCross-asset institutional allocation currently navigates a historic dynamic: exponential technology growth anchored by NVIDIA (NVDA) computing infrastructure alongside timeless capital preservation represented by Physical Gold (XAU). While NVIDIA drives global generative AI buildouts and enterprise earnings efficiency, central banks and institutional treasuries continue accumulating physical gold bullion at historic velocity. Balancing secular semiconductor expansion with tangible monetary stores of value creates an asymmetric portfolio hedge across evolving global interest rate cycles.`,
                         `## 2. Valuation Multiples, Semiconductor Architecture & Bullion Fundamentals\nAt the fundamental layer, NVIDIA's datacenter architecture commands global AI computing workloads with expanding gross margins and robust free cash flow. Simultaneously, Gold trading near all-time nominal highs reflects structural central bank de-dollarization, geopolitical hedging, and sovereign reserve rebalancing. Rather than viewing high-beta technology and safe-haven commodities as mutually exclusive, institutional multi-asset desks increasingly pair tech equity upside with gold bullion liquidity to mitigate drawdown volatility.`,
                         `## 3. Liquidity Governance, Cross-Asset Swaps & Settlement Controls\nFor wealth desks, family offices, and private digital asset participants, executing multi-asset strategies requires deterministic settlement rules, real-time exposure monitoring, and zero-spread-loss execution. Avora Bank provides real-time multi-currency swaps and double-entry ledger security, enabling clients to fluidly transition between cash yields, tech equity baskets, and verified precious metal holdings without counterparty friction.`,
                         `## 4. Strategic Outlook & Multi-Asset Portfolio Takeaways for ${new Date().getFullYear()}\nLooking ahead into the remainder of ${new Date().getFullYear()}, the strategic pairing of transformational computing infrastructure (NVIDIA) and non-sovereign monetary reserves (Gold) provides a balanced macro framework. Institutional platforms that integrate automated exposure limits, transparent pricing, and instant multi-corridor liquidity will lead the next generation of digital wealth management.`,
                     ]
                     : [
-                        `## 1. Executive Thesis & Institutional Context: ${cleanTopicTitle} (${dateStamp})\n**${cleanTopicTitle}** has emerged as a critical strategic focus across modern digital banking, multi-currency treasury operations, and institutional capital markets.${cleanCustomPrompt ? ` ${promptLead}${promptSecondary ? ` ${promptSecondary}` : ''}` : ` As cross-border liquidity and digital settlement infrastructure evolve, organizations and private investors evaluating **${cleanTopicTitle}** require transparent execution frameworks, real-time visibility, and verifiable risk governance.`}${topNews1 ? ` Recent industry coverage from ${topNews1.sourceName} underscores this momentum: "${topNews1.headline}".` : ''}`,
-                        `## 2. Core Architecture, Operational Mechanics & Industry Catalysts\nAt the operational layer, implementing and scaling **${cleanTopicTitle}** depends on deterministic settlement rules, multi-rail interoperability, and real-time reconciliation.${cleanCustomPrompt ? ` Specifically, in aligning with the core focus on ${cleanCustomPrompt.slice(0, 260)}, institutional workflows prioritize zero-spread-loss double-entry accounting and instant multi-currency clearing.` : ''}${topNews1 ? ` According to ${topNews1.sourceName}, "${topNews1.summary.slice(0, 220)}".` : ''}${topNews2 ? ` Parallel reporting from ${topNews2.sourceName} further highlights "${topNews2.headline}", demonstrating how rapidly institutional standards around **${cleanTopicTitle}** are maturing.` : ' By combining automated double-entry ledger verification with granular administrative controls, platforms eliminate counterparty friction while maintaining full auditability.'}`,
-                        `## 3. Liquidity Governance, Security & Risk Controls\nA foundational requirement for **${cleanTopicTitle}** is proactive risk and liquidity management. Rather than relying on static thresholds, institutional desks monitor real-time reserve coverage, per-asset exposure, and automated circuit breakers.${topNews3 ? ` Industry analysis via ${topNews3.sourceName} ("${topNews3.headline}") reinforces the importance of coupling rapid execution with strict compliance and 2FA-protected administrative oversight.` : ' Granular feature controls and manual approval gates for high-value transactions ensure that user assets and treasury reserves remain protected under all market conditions.'}`,
-                        `## 4. Strategic Outlook & Key Takeaways for ${new Date().getFullYear()}\nLooking ahead, **${cleanTopicTitle}** will continue to shape how capital moves across fiat and digital asset corridors.${promptLead ? ` Guided by the strategic priority that ${promptLead.charAt(0).toLowerCase() + promptLead.slice(1)},` : ''} institutions that prioritize transparent fee structures, real-time exposure telemetry, and resilient settlement rails are best positioned to capture long-term growth while safeguarding client portfolios.`,
-                    ];
+                        `## 1. Executive Thesis & Institutional Context: ${cleanTopicTitle} (${dateStamp})\n${cleanTopicTitle} has emerged as a critical strategic focus across modern digital banking, multi-currency treasury operations, and institutional capital markets.${cleanCustomPrompt ? ` ${promptLead}${promptSecondary ? ` ${promptSecondary}` : ''}` : ` As cross-border liquidity and digital settlement infrastructure evolve, organizations and private investors evaluating ${cleanTopicTitle} require transparent execution frameworks, real-time visibility, and verifiable risk governance.`}${topNews1 ? ` Recent industry coverage from ${topNews1.sourceName} underscores this momentum: "${topNews1.headline}".` : ''}`,
+                        `## 2. Core Architecture, Operational Mechanics & Industry Catalysts\nAt the operational layer, implementing and scaling ${cleanTopicTitle} depends on deterministic settlement rules, multi-rail interoperability, and real-time reconciliation.${cleanCustomPrompt ? ` Specifically, in aligning with the core focus on ${cleanCustomPrompt.slice(0, 260)}, institutional workflows prioritize zero-spread-loss double-entry accounting and instant multi-currency clearing.` : ''}${topNews1 ? ` According to ${topNews1.sourceName}, "${topNews1.summary.slice(0, 220)}".` : ''}${topNews2 ? ` Parallel reporting from ${topNews2.sourceName} further highlights "${topNews2.headline}", demonstrating how rapidly institutional standards around ${cleanTopicTitle} are maturing.` : ' By combining automated double-entry ledger verification with granular administrative controls, platforms eliminate counterparty friction while maintaining full auditability.'}`,
+                        `## 3. Liquidity Governance, Security & Risk Controls\nA foundational requirement for ${cleanTopicTitle} is proactive risk and liquidity management. Rather than relying on static thresholds, institutional desks monitor real-time reserve coverage, per-asset exposure, and automated circuit breakers.${topNews3 ? ` Industry analysis via ${topNews3.sourceName} ("${topNews3.headline}") reinforces the importance of coupling rapid execution with strict compliance and 2FA-protected administrative oversight.` : ' Granular feature controls and manual approval gates for high-value transactions ensure that user assets and treasury reserves remain protected under all market conditions.'}`,
+                        `## 4. Strategic Outlook & Key Takeaways for ${new Date().getFullYear()}\nLooking ahead, ${cleanTopicTitle} will continue to shape how capital moves across fiat and digital asset corridors.${promptLead ? ` Guided by the strategic priority that ${promptLead.charAt(0).toLowerCase() + promptLead.slice(1)},` : ''} institutions that prioritize transparent fee structures, real-time exposure telemetry, and resilient settlement rails are best positioned to capture long-term growth while safeguarding client portfolios.`,
+                    ]).map((p) => stripAiMarkdownFormatting(String(p || '')));
             let customTitle = String(aiParsed?.title || '').trim() ||
                 (isNvidiaGoldReport
                     ? `NVIDIA & Gold Market: Cross-Asset Capital Allocation & Macro Hedge Analysis (${dateStamp})`
@@ -1589,16 +1630,30 @@ Return ONLY valid JSON matching this schema:
                 resistanceLevel: 'Full Audit Trail',
             };
             return {
-                title: customTitle,
-                summary: customSummary,
-                category: customCategory,
-                tags: customTags,
-                keyTakeaways: customTakeaways,
-                content: customParagraphs.join('\n\n'),
+                title: cleanInlineMarkdownTokens(customTitle),
+                summary: cleanInlineMarkdownTokens(customSummary),
+                category: cleanInlineMarkdownTokens(customCategory),
+                tags: customTags.map((tg) => cleanInlineMarkdownTokens(String(tg || ''))),
+                keyTakeaways: customTakeaways.map((kt) => cleanInlineMarkdownTokens(String(kt || ''))),
+                content: stripAiMarkdownFormatting(customParagraphs.join('\n\n')),
                 readTime: `${Math.max(4, Math.ceil(customParagraphs.join(' ').split(/\s+/).length / 170))} min read`,
-                highlights: customHighlights,
-                banner: customBanner,
-                meme: includeMeme ? customMeme : null,
+                highlights: customHighlights.map((h) => ({
+                    ...h,
+                    text: cleanInlineMarkdownTokens(h.text),
+                    source: cleanInlineMarkdownTokens(h.source),
+                })),
+                banner: {
+                    ...customBanner,
+                    headline: cleanInlineMarkdownTokens(customBanner.headline),
+                },
+                meme: includeMeme
+                    ? {
+                        ...customMeme,
+                        topText: cleanInlineMarkdownTokens(customMeme.topText),
+                        bullPoints: customMeme.bullPoints.map((bp) => cleanInlineMarkdownTokens(String(bp || ''))),
+                        bearPoints: customMeme.bearPoints.map((bp) => cleanInlineMarkdownTokens(String(bp || ''))),
+                    }
+                    : null,
                 usedAi: Boolean(aiParsed),
             };
         }
@@ -1806,17 +1861,32 @@ Return ONLY valid JSON matching this schema:
             supportLevel: `$${supportNum.toFixed(2)}`,
             resistanceLevel: `$${resistNum.toFixed(2)}`,
         };
+        const sanitizedParagraphs = paragraphs.map((p) => stripAiMarkdownFormatting(String(p || '')));
         return {
-            title,
-            summary,
-            category,
-            tags,
-            keyTakeaways,
-            content: paragraphs.join('\n\n'),
-            readTime: `${Math.max(4, Math.ceil(paragraphs.join(' ').split(/\s+/).length / 170))} min read`,
-            highlights,
-            banner,
-            meme: includeMeme ? meme : null,
+            title: cleanInlineMarkdownTokens(title),
+            summary: cleanInlineMarkdownTokens(summary),
+            category: cleanInlineMarkdownTokens(category),
+            tags: tags.map((tg) => cleanInlineMarkdownTokens(String(tg || ''))),
+            keyTakeaways: keyTakeaways.map((kt) => cleanInlineMarkdownTokens(String(kt || ''))),
+            content: stripAiMarkdownFormatting(sanitizedParagraphs.join('\n\n')),
+            readTime: `${Math.max(4, Math.ceil(sanitizedParagraphs.join(' ').split(/\s+/).length / 170))} min read`,
+            highlights: highlights.map((h) => ({
+                ...h,
+                text: cleanInlineMarkdownTokens(h.text),
+                source: cleanInlineMarkdownTokens(h.source),
+            })),
+            banner: {
+                ...banner,
+                headline: cleanInlineMarkdownTokens(banner.headline),
+            },
+            meme: includeMeme
+                ? {
+                    ...meme,
+                    topText: cleanInlineMarkdownTokens(meme.topText),
+                    bullPoints: meme.bullPoints.map((bp) => cleanInlineMarkdownTokens(String(bp || ''))),
+                    bearPoints: meme.bearPoints.map((bp) => cleanInlineMarkdownTokens(String(bp || ''))),
+                }
+                : null,
             usedAi: Boolean(aiParsed),
         };
     }

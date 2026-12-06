@@ -12,6 +12,7 @@ import {
   formatBlogDate,
   handleBlogCoverImageError,
   mapApiBlogToPostItem,
+  stripMarkdownArtifacts,
 } from '../../../lib/blog-data';
 import {
   ArrowLeft,
@@ -438,102 +439,68 @@ export default function BlogPostDetailPage() {
         );
       })()}
 
-      {/* Main Article Body (Supports Structured ## / ### Headers, Bullet Lists & Inline **Bold** / `Code`) */}
+      {/* Main Article Body (Clean human-editorial rendering — strips any legacy markdown asterisks) */}
       <div className="space-y-6 text-sm sm:text-base text-slate-700 dark:text-slate-300 leading-relaxed">
-        {(() => {
-          const renderInlineMarkdown = (text: string): React.ReactNode => {
-            const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
-            const parts = text.split(tokenRegex);
-            return parts.map((part, idx) => {
-              if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
-                return (
-                  <strong key={idx} className="font-bold text-slate-900 dark:text-white">
-                    {part.slice(2, -2)}
-                  </strong>
-                );
-              }
-              if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-                return (
-                  <code
-                    key={idx}
-                    className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 font-mono text-[0.9em]"
-                  >
-                    {part.slice(1, -1)}
-                  </code>
-                );
-              }
-              if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
-                return (
-                  <em key={idx} className="italic">
-                    {part.slice(1, -1)}
-                  </em>
-                );
-              }
-              return <React.Fragment key={idx}>{part}</React.Fragment>;
-            });
-          };
-
-          return post.content.map((block, index) => {
-            const trimmed = block.trim();
-            const renderBodyLines = (text: string) => {
-              const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-              const isBulletList = lines.length > 0 && lines.every((l) => /^[-*•]\s+/.test(l));
-              if (isBulletList) {
-                return (
-                  <ul className="space-y-2 pl-1">
-                    {lines.map((line, lIdx) => (
-                      <li key={lIdx} className="flex items-start gap-2.5 leading-relaxed">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-1" />
-                        <span>{renderInlineMarkdown(line.replace(/^[-*•]\s+/, ''))}</span>
-                      </li>
-                    ))}
-                  </ul>
-                );
-              }
+        {post.content.map((block, index) => {
+          const trimmed = stripMarkdownArtifacts(block);
+          const renderBodyLines = (text: string) => {
+            const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+            const isBulletList = lines.length > 0 && lines.every((l) => /^[-*•]\s+/.test(l));
+            if (isBulletList) {
               return (
-                <div className="space-y-2.5">
-                  {lines.map((line, lIdx) => {
-                    if (line.startsWith('### ')) {
-                      return (
-                        <h4 key={lIdx} className="text-base font-extrabold text-slate-900 dark:text-white pt-1">
-                          {renderInlineMarkdown(line.slice(4).trim())}
-                        </h4>
-                      );
-                    }
-                    if (/^[-*•]\s+/.test(line)) {
-                      return (
-                        <div key={lIdx} className="flex items-start gap-2.5">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-1" />
-                          <span>{renderInlineMarkdown(line.replace(/^[-*•]\s+/, ''))}</span>
-                        </div>
-                      );
-                    }
-                    return (
-                      <p key={lIdx} className="leading-relaxed">
-                        {renderInlineMarkdown(line)}
-                      </p>
-                    );
-                  })}
-                </div>
-              );
-            };
-
-            if (trimmed.startsWith('## ')) {
-              const newlineIdx = trimmed.indexOf('\n');
-              const heading = newlineIdx !== -1 ? trimmed.slice(3, newlineIdx).trim() : trimmed.slice(3).trim();
-              const body = newlineIdx !== -1 ? trimmed.slice(newlineIdx + 1).trim() : '';
-              return (
-                <div key={index} className="space-y-2.5 pt-2">
-                  <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
-                    {renderInlineMarkdown(heading)}
-                  </h3>
-                  {body && renderBodyLines(body)}
-                </div>
+                <ul className="space-y-2 pl-1">
+                  {lines.map((line, lIdx) => (
+                    <li key={lIdx} className="flex items-start gap-2.5 leading-relaxed">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-1" />
+                      <span>{stripMarkdownArtifacts(line.replace(/^[-*•]\s+/, ''))}</span>
+                    </li>
+                  ))}
+                </ul>
               );
             }
-            return <div key={index}>{renderBodyLines(trimmed)}</div>;
-          });
-        })()}
+            return (
+              <div className="space-y-2.5">
+                {lines.map((line, lIdx) => {
+                  if (line.startsWith('### ')) {
+                    return (
+                      <h4 key={lIdx} className="text-base font-extrabold text-slate-900 dark:text-white pt-1">
+                        {stripMarkdownArtifacts(line.slice(4).trim())}
+                      </h4>
+                    );
+                  }
+                  if (/^[-*•]\s+/.test(line)) {
+                    return (
+                      <div key={lIdx} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-1" />
+                        <span>{stripMarkdownArtifacts(line.replace(/^[-*•]\s+/, ''))}</span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <p key={lIdx} className="leading-relaxed">
+                      {stripMarkdownArtifacts(line)}
+                    </p>
+                  );
+                })}
+              </div>
+            );
+          };
+
+          if (trimmed.startsWith('## ')) {
+            const newlineIdx = trimmed.indexOf('\n');
+            const heading = newlineIdx !== -1 ? trimmed.slice(3, newlineIdx).trim() : trimmed.slice(3).trim();
+            const body = newlineIdx !== -1 ? trimmed.slice(newlineIdx + 1).trim() : '';
+            return (
+              <div key={index} className="space-y-2.5 pt-2">
+                <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
+                  {stripMarkdownArtifacts(heading)}
+                </h3>
+                {body && renderBodyLines(body)}
+              </div>
+            );
+          }
+          return <div key={index}>{renderBodyLines(trimmed)}</div>;
+        })}
       </div>
 
       {/* Quantitative Sentiment & Bull/Bear Matrix Visual Card */}
