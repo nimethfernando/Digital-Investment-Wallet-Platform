@@ -2752,7 +2752,73 @@ export default function AdminPortalPage() {
     config: 0,
     system: 0,
     audit: auditLogs.length || 0,
-    disputes: tickets.length > 0 ? tickets.length : (overviewAnalytics?.totalTickets ?? 0),
+    disputes:
+      (tickets.length > 0 ? tickets.length : (overviewAnalytics?.totalTickets ?? 0)) +
+      (contactInquiries.length > 0
+        ? contactInquiries.filter((i) => i.status === 'NEW').length
+        : (commandCenterSummary?.newInquiriesCount ?? 0)),
+  };
+
+  // Unified alert / pending-queue navigator used by Alert Bell popover, Event Feed "Go to Queue →", and Tracker "Go to Tab →"
+  const navigateToAlertTarget = (item: any) => {
+    const validTargetTabs = new Set([
+      'overview', 'live', 'alerts', 'users', 'liquidity', 'features', 'packages',
+      'remittance', 'investments', 'investorManagement', 'token', 'newsletter', 'p2p', 'otc', 'deposits',
+      'withdrawals', 'kyc', 'treasury', 'addresses', 'config', 'system', 'audit',
+      'disputes', 'content',
+    ]);
+    const cat = String(item?.category || '').toUpperCase();
+    const fallbackByCategory: Record<string, string> = {
+      DEPOSIT: 'deposits',
+      WITHDRAWAL: 'withdrawals',
+      INQUIRY: 'disputes',
+      TICKET: 'disputes',
+      KYC: 'kyc',
+      REMITTANCE: 'remittance',
+      P2P_DISPUTE: 'p2p',
+      P2P_ORDER: 'p2p',
+      P2P_APPLICATION: 'p2p',
+      P2P_TRANSFER: 'p2p',
+      P2P_OFFER: 'p2p',
+      OTC_TRADE: 'otc',
+      OTC_DESK_REVIEW: 'otc',
+      OTC_INQUIRY: 'otc',
+      FD_YIELD_DUE: 'packages',
+      FD_ACTIVATION: 'packages',
+      FD_MATURED: 'packages',
+      FD_MATURING: 'packages',
+      SWAP: 'liquidity',
+      SWAP_APPROVAL: 'liquidity',
+      VENTURE_INQUIRY: 'investments',
+    };
+
+    const rawTarget = String(item?.targetTab || '').trim();
+    const resolvedTab = validTargetTabs.has(rawTarget)
+      ? rawTarget
+      : fallbackByCategory[cat] || 'overview';
+
+    if (cat === 'DEPOSIT') {
+      setDepStatusFilter('PENDING');
+    } else if (cat === 'WITHDRAWAL') {
+      setWithdrawalStatusFilter('PENDING');
+      setWithdrawalSearch(item?.code || '');
+    } else if (cat === 'INQUIRY') {
+      pendingSelectInquiryIdRef.current = item?.entityId || null;
+      setDisputesSubTab('inquiries');
+      const existingInq = contactInquiries.find((i) => i.id === item?.entityId);
+      if (existingInq) {
+        setSelectedInquiry(existingInq);
+        setInquiryAdminNotes(existingInq.adminNotes || '');
+      }
+    } else if (cat === 'TICKET') {
+      setDisputesSubTab('tickets');
+      if (item?.code) setTicketSearch(item.code);
+    }
+
+    setActiveTab(resolvedTab as any);
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(() => scrollPageToTop('auto'));
+    }
   };
 
   return (
@@ -2897,7 +2963,7 @@ export default function AdminPortalPage() {
                             type="button"
                             onClick={() => {
                               setNotificationDrawerOpen(false);
-                              setActiveTab('alerts');
+                              navigateToAlertTarget(al);
                             }}
                             className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer space-y-1 ${
                               al.isOverdue
@@ -3915,26 +3981,7 @@ export default function AdminPortalPage() {
                         )}
                         <button
                           type="button"
-                          onClick={() => {
-                            if (alert.category === 'DEPOSIT') setDepStatusFilter('PENDING');
-                            if (alert.category === 'WITHDRAWAL') {
-                              setWithdrawalStatusFilter('PENDING');
-                              setWithdrawalSearch(alert.code || '');
-                            }
-                            if (alert.category === 'INQUIRY') {
-                              pendingSelectInquiryIdRef.current = alert.entityId || null;
-                              setDisputesSubTab('inquiries');
-                              const existingInq = contactInquiries.find((i) => i.id === alert.entityId);
-                              if (existingInq) {
-                                setSelectedInquiry(existingInq);
-                                setInquiryAdminNotes(existingInq.adminNotes || '');
-                              }
-                            } else if (alert.category === 'TICKET') {
-                              setDisputesSubTab('tickets');
-                            }
-                            setActiveTab((alert.targetTab || 'overview') as any);
-                            scrollPageToTop('smooth');
-                          }}
+                          onClick={() => navigateToAlertTarget(alert)}
                           className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold border border-slate-700 cursor-pointer"
                         >
                           {alert.category === 'WITHDRAWAL' ? 'Review & Settle →' : 'Go to Queue →'}
@@ -4172,14 +4219,7 @@ export default function AdminPortalPage() {
                               )}
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (reqItem.category === 'DEPOSIT') setDepStatusFilter('PENDING');
-                                  if (reqItem.category === 'WITHDRAWAL') {
-                                    setWithdrawalStatusFilter('PENDING');
-                                    setWithdrawalSearch(reqItem.code || '');
-                                  }
-                                  setActiveTab((reqItem.targetTab || 'overview') as any);
-                                }}
+                                onClick={() => navigateToAlertTarget(reqItem)}
                                 className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold border border-slate-700 cursor-pointer"
                               >
                                 {reqItem.category === 'WITHDRAWAL' ? 'Settle →' : 'Go to Tab →'}
