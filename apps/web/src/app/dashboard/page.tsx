@@ -1884,13 +1884,13 @@ function DashboardContent() {
             </div>
 
             {/* Executive Action Bar */}
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 md:justify-end">
               {isFeatureEnabled('DEPOSITS') && (
                 <button
                   onClick={() => setDepositModalOpen(true)}
-                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-1.5 transition-all"
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
                 >
-                  <ArrowDownLeft className="w-4 h-4" />
+                  <ArrowDownLeft className="w-4 h-4 shrink-0" />
                   Deposit Funds
                 </button>
               )}
@@ -1899,10 +1899,10 @@ function DashboardContent() {
               {(isFeatureEnabled('REMITTANCE') || isFeatureEnabled('INTERNAL_P2P_TRANSFER')) && (
                 <button
                   onClick={() => setSendMethodModalOpen(true)}
-                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 text-white shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200 text-white shadow-sm inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                   title="Send money internationally or to another Avora Bank account"
                 >
-                  <Send className="w-4 h-4 text-emerald-400 dark:text-emerald-600" />
+                  <Send className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
                   <span>Send Money</span>
                 </button>
               )}
@@ -1913,10 +1913,10 @@ function DashboardContent() {
                     setQrModalTab('RECEIVE');
                     setQrModalOpen(true);
                   }}
-                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                   title="View your personal Avora Account Number & QR Code"
                 >
-                  <QrCode className="w-4 h-4 text-slate-500" />
+                  <QrCode className="w-4 h-4 text-slate-500 shrink-0" />
                   <span>Receive / QR</span>
                 </button>
               )}
@@ -1924,9 +1924,9 @@ function DashboardContent() {
               {isFeatureEnabled('WITHDRAWALS') && (
                 <button
                   onClick={() => setWithdrawModalOpen(true)}
-                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all"
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
                 >
-                  <ArrowUpRight className="w-4 h-4 text-slate-500" />
+                  <ArrowUpRight className="w-4 h-4 text-slate-500 shrink-0" />
                   Withdraw
                 </button>
               )}
@@ -1937,9 +1937,9 @@ function DashboardContent() {
                     setActiveTab('swap');
                     scrollPageToTop('auto');
                   }}
-                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                 >
-                  <RefreshCw className="w-4 h-4 text-blue-500" />
+                  <RefreshCw className="w-4 h-4 text-blue-500 shrink-0" />
                   <span>Instant Swap</span>
                 </button>
               )}
@@ -1947,19 +1947,19 @@ function DashboardContent() {
               {isFeatureEnabled('REMITTANCE') && (
                 <Link
                   href="/transfer"
-                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all"
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm inline-flex items-center gap-1.5 transition-all whitespace-nowrap"
                 >
-                  <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>Global Remittance</span>
                 </Link>
               )}
 
               <button
                 onClick={() => setActiveTab('bank_details')}
-                className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
                 title="Manage your linked bank accounts and withdrawal settlement rails"
               >
-                <Landmark className="w-4 h-4 text-emerald-500" />
+                <Landmark className="w-4 h-4 text-emerald-500 shrink-0" />
                 <span>Bank Details</span>
               </button>
             </div>
@@ -5574,36 +5574,38 @@ function DashboardContent() {
         {activeTab === 'security' && (
           <div className="space-y-6">
             <div>
-              <h3 className="text-xl font-bold">Security & Financial Risk Controls</h3>
-              <p className="text-xs text-slate-500">Manage TOTP two-factor authentication and withdrawal safety locks</p>
+              <h3 className="text-xl font-bold">Security &amp; Financial Risk Controls</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Manage TOTP two-factor authentication and withdrawal safety locks</p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
               {/* Card 1: 2FA */}
-              <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center">
-                    <QrCode className="w-5 h-5" />
+              <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-4">
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 shrink-0 rounded-2xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                      <QrCode className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold">Two-Factor Authentication (TOTP)</h4>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Google Authenticator or Authy</p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold">Two-Factor Authentication (TOTP)</h4>
-                    <p className="text-xs text-slate-500">Google Authenticator or Authy</p>
-                  </div>
+
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Enforces 6-digit cryptographic verification on withdrawals and internal P2P transfers.
+                  </p>
                 </div>
 
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Enforces 6-digit cryptographic verification on withdrawals and internal P2P transfers.
-                </p>
-
                 {user?.twoFactorEnabled ? (
-                  <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                    2FA is Active and Protecting Your Account
+                  <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-800/60 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>2FA is Active and Protecting Your Account</span>
                   </div>
                 ) : (
                   <button
                     onClick={handleStart2FASetup}
-                    className="w-full py-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition-colors"
+                    className="w-full py-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition-colors cursor-pointer"
                   >
                     Configure Authenticator App
                   </button>
@@ -5611,23 +5613,26 @@ function DashboardContent() {
               </div>
 
               {/* Card 2: 24h Cooldown */}
-              <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950 text-blue-600 flex items-center justify-center">
-                    <Shield className="w-5 h-5" />
+              <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-4">
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 shrink-0 rounded-2xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                      <Shield className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold">24-Hour Security Cooldown</h4>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Automated Account Hijack Defense</p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-sm font-bold">24-Hour Security Cooldown</h4>
-                    <p className="text-xs text-slate-500">Automated Account Hijack Defense</p>
-                  </div>
+
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Whenever security credentials or passwords are updated, Avora Bank engages a mandatory 24-hour moratorium on outbound transfers to prevent account takeover.
+                  </p>
                 </div>
 
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Whenever security credentials or passwords are updated, Avora Bank engages a mandatory 24-hour moratorium on outbound transfers to prevent account takeover.
-                </p>
-
-                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 text-xs text-slate-500">
-                  Status: {user?.isWithdrawalLocked ? (
+                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                  Status:{' '}
+                  {user?.isWithdrawalLocked ? (
                     <span className="font-bold text-amber-500">Lock Active (Moratorium Engaged)</span>
                   ) : (
                     <span className="font-bold text-emerald-500">Clear • Standard Payout Window</span>
@@ -5636,8 +5641,6 @@ function DashboardContent() {
               </div>
             </div>
           </div>
-
-
         )}
 
       </div>

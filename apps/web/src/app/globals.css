@@ -203,3 +203,12 @@ input[type="number"] {
 .scrollable-panel::-webkit-scrollbar-thumb:hover {
   background: rgba(16, 185, 129, 0.85);
 }
+
+/* Hide scrollbars cleanly on horizontal tab strips that provide left/right arrow buttons */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
