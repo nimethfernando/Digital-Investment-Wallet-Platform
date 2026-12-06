@@ -737,83 +737,104 @@ export default function AutoContentPublisher({
       {/* -------------------------------------------------------------------- */}
       {/* TOP BAR: INSTITUTIONAL THOUGHT LEADERSHIP & RESEARCH PAPERS CMS      */}
       {/* -------------------------------------------------------------------- */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/60 border border-slate-800 shadow-2xl space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold uppercase tracking-wider">
-              <BookOpen className="w-3.5 h-3.5" />
+      <div className="p-5 sm:p-7 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/60 border border-slate-800 shadow-2xl space-y-5 overflow-hidden">
+        {/* Row 1: Brand Title + Primary CTA & Public Directory Link */}
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+          <div className="space-y-2 min-w-0 flex-1">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap">
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
               <span>Announcements &amp; Platform Updates CMS</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
               Manage Official Announcements &amp; Updates
             </h2>
-            <p className="text-xs text-slate-400 max-w-2xl">
-              Create, edit, publish, unpublish, feature, or delete any announcement on the Home Page and <code className="text-emerald-400">/announcements</code> Directory — including title, category, tags, author, publish date, key takeaways, and body copy.
+            <p className="text-xs text-slate-400 max-w-3xl leading-relaxed">
+              Create, edit, publish, unpublish, feature, or delete any announcement on the Home Page and{' '}
+              <code className="text-emerald-400">/announcements</code> Directory — including title, category, tags, author, publish date, key takeaways, and body copy.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0 md:pt-1">
             <button
               type="button"
               onClick={openCreateModal}
-              className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-lg shadow-emerald-950/50 flex items-center gap-2 cursor-pointer transition-all"
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-lg shadow-emerald-950/50 inline-flex items-center gap-2 cursor-pointer transition-all whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4 shrink-0" />
               <span>Create Announcement</span>
-            </button>
-
-            {onOpenRatesConfig && (
-              <button
-                type="button"
-                onClick={onOpenRatesConfig}
-                className="px-4 py-3 rounded-2xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Sliders className="w-3.5 h-3.5 text-rose-400" />
-                <span>Platform Rates &amp; Fees Settings</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowSchedulerPanel((v) => !v)}
-              className="px-4 py-3 rounded-2xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Clock className="w-3.5 h-3.5 text-amber-400" />
-              <span>
-                Auto-Post Scheduler ({aiStatus?.autoPublishEnabled ? (aiStatus?.autoPublishScheduleMode === 'DAILY_TIMES' ? 'Daily' : `${aiStatus?.autoPublishIntervalMinutes && aiStatus.autoPublishIntervalMinutes < 60 ? `${aiStatus.autoPublishIntervalMinutes}m` : `${aiStatus?.autoPublishIntervalHours || 6}h`}`) : 'Off'})
-              </span>
-              {showSchedulerPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowQaStudio((v) => !v)}
-              className="px-4 py-3 rounded-2xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-sky-400" />
-              <span>{showQaStudio ? 'Hide AI Q&A Blog Studio' : 'AI Q&A & FAQ Blog Generator'}</span>
-              {showQaStudio ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowAutoPublisher((v) => !v)}
-              className="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{showAutoPublisher ? 'Hide AI Auto-Publisher' : '1-Click AI Auto-Publisher'}</span>
-              {showAutoPublisher ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
 
             <Link
               href="/announcements"
               target="_blank"
-              className="px-4 py-3 rounded-2xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5 transition-colors"
+              className="px-4 py-2.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <span>View Public /announcements</span>
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </Link>
           </div>
+        </div>
+
+        {/* Row 2: Dedicated Studio & Automation Tools Ribbon (clean wrapping, never clips) */}
+        <div className="flex flex-wrap items-center gap-2.5 pt-4 border-t border-slate-800/80">
+          <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 mr-1 hidden sm:inline whitespace-nowrap">
+            CMS Tools:
+          </span>
+
+          {onOpenRatesConfig && (
+            <button
+              type="button"
+              onClick={onOpenRatesConfig}
+              className="px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <Sliders className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span>Platform Rates &amp; Fees</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowSchedulerPanel((v) => !v)}
+            className={`px-3.5 py-2 rounded-xl border font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+              showSchedulerPanel
+                ? 'bg-amber-600/30 border-amber-400 text-amber-100 ring-1 ring-amber-400/40'
+                : 'bg-amber-600/15 hover:bg-amber-600/25 border-amber-500/40 text-amber-200'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>
+              Auto-Post Scheduler ({aiStatus?.autoPublishEnabled ? (aiStatus?.autoPublishScheduleMode === 'DAILY_TIMES' ? 'Daily' : `${aiStatus?.autoPublishIntervalMinutes && aiStatus.autoPublishIntervalMinutes < 60 ? `${aiStatus.autoPublishIntervalMinutes}m` : `${aiStatus?.autoPublishIntervalHours || 6}h`}`) : 'Off'})
+            </span>
+            {showSchedulerPanel ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowQaStudio((v) => !v)}
+            className={`px-3.5 py-2 rounded-xl border font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+              showQaStudio
+                ? 'bg-sky-600/30 border-sky-400 text-sky-100 ring-1 ring-sky-400/40'
+                : 'bg-sky-600/15 hover:bg-sky-600/25 border-sky-500/40 text-sky-200'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span>{showQaStudio ? 'Hide AI Q&A Blog Studio' : 'AI Q&A & FAQ Blog Studio'}</span>
+            {showQaStudio ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAutoPublisher((v) => !v)}
+            className={`px-3.5 py-2 rounded-xl border font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap ${
+              showAutoPublisher
+                ? 'bg-emerald-600/30 border-emerald-400 text-emerald-100 ring-1 ring-emerald-400/40'
+                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-emerald-300'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span>{showAutoPublisher ? 'Hide AI Auto-Publisher' : '1-Click AI Auto-Publisher'}</span>
+            {showAutoPublisher ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
+          </button>
         </div>
 
         {/* Summary KPI Strip */}
@@ -1630,7 +1651,7 @@ export default function AutoContentPublisher({
                   </div>
 
                   {/* Action Buttons */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 lg:justify-end text-xs">
                     <button
                       type="button"
                       onClick={() => openEditModal(p)}

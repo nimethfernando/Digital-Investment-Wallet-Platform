@@ -237,9 +237,9 @@ export default function AutoPostSchedulerPanel({
     <div className="p-5 sm:p-6 rounded-2xl bg-slate-950/95 border border-amber-500/35 space-y-6 animate-in fade-in duration-150">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-        <div className="space-y-1">
+        <div className="space-y-1 min-w-0 flex-1">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-black uppercase tracking-wider">
-            <Clock className="w-3.5 h-3.5" /> Flexible Auto-Post Engine (1-Min Precision Cron)
+            <Clock className="w-3.5 h-3.5 shrink-0" /> Flexible Auto-Post Engine (1-Min Precision Cron)
           </div>
           <h3 className="text-base sm:text-lg font-black text-white">
             Automated Blog Posting Schedule &amp; Custom Date/Time Queue
@@ -254,9 +254,9 @@ export default function AutoPostSchedulerPanel({
             type="button"
             disabled={triggeringNow}
             onClick={handlePublishNextNow}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-lg disabled:opacity-50"
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-lg disabled:opacity-50 whitespace-nowrap"
           >
-            {triggeringNow ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Rocket className="w-3.5 h-3.5" />}
+            {triggeringNow ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Rocket className="w-3.5 h-3.5 shrink-0" />}
             <span>Publish Next Topic Anytime (Now)</span>
           </button>
         </div>
