@@ -443,18 +443,35 @@ class ReturnsJobService {
             }
         });
         console.log('✅ Monthly Returns Cron Scheduler registered (00:05 on 1st of every month)');
-        // Automated Content, Live News Sync & Autonomous Fresh Announcement Cron (every 1 hour)
+        // Automated Live News Sync Cron (every 1 hour at :00)
         node_cron_1.default.schedule('0 * * * *', async () => {
             try {
                 const { autoContentService } = await Promise.resolve().then(() => __importStar(require('./autoContent.service')));
                 await autoContentService.syncAllTrackedPosts(false);
+            }
+            catch (err) {
+                console.error('[AutoContent Cron] Hourly live news sync error:', err);
+            }
+        });
+        // Flexible Auto-Post & Scheduled Blog Queue Heartbeat (every 1 minute for exact interval/hourly/clock-time/scheduled publishing)
+        let autoPubTickInFlight = false;
+        node_cron_1.default.schedule('* * * * *', async () => {
+            if (autoPubTickInFlight)
+                return;
+            autoPubTickInFlight = true;
+            try {
+                const { autoContentService } = await Promise.resolve().then(() => __importStar(require('./autoContent.service')));
+                await autoContentService.processDueScheduledJobs();
                 await autoContentService.runAutonomousFreshPublisher(false);
             }
             catch (err) {
-                console.error('[AutoContent Cron] Freshness sync error:', err);
+                console.error('[AutoContent Scheduler] Tick error:', err);
+            }
+            finally {
+                autoPubTickInFlight = false;
             }
         });
-        console.log('✅ Automated Market News Sync & Fresh AI Publisher Cron registered (every 1 hour)');
+        console.log('✅ Automated Flexible Blog Auto-Publisher & Scheduled Queue Cron registered (1-min precision)');
         // Non-destructive P2P & Token schema warm-up + automated timeout cron (every minute)
         Promise.resolve().then(() => __importStar(require('./p2p.service'))).then(({ p2pService }) => p2pService.ensureP2PReady()).catch(() => { });
         Promise.resolve().then(() => __importStar(require('./token.service'))).then(({ tokenService }) => tokenService.ensureTokenReady()).catch(() => { });

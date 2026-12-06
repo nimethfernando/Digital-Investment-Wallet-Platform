@@ -444,6 +444,11 @@ export const saveAiPublisherConfig = async (req: Request, res: Response, next: N
       clearAlphaVantageKey,
       autoPublishEnabled,
       autoPublishIntervalHours,
+      autoPublishIntervalMinutes,
+      autoPublishScheduleMode,
+      autoPublishDailyTimes,
+      autoPublishTimezoneOffsetMinutes,
+      autoPublishContentType,
       autoPublishTopics,
     } = req.body;
     const status = await autoContentService.saveAiConfig({
@@ -457,10 +462,59 @@ export const saveAiPublisherConfig = async (req: Request, res: Response, next: N
       clearAlphaVantageKey: Boolean(clearAlphaVantageKey),
       autoPublishEnabled,
       autoPublishIntervalHours,
+      autoPublishIntervalMinutes,
+      autoPublishScheduleMode,
+      autoPublishDailyTimes,
+      autoPublishTimezoneOffsetMinutes,
+      autoPublishContentType,
       autoPublishTopics,
     });
-    res.json({ success: true, status, message: `Saved configuration. Active Engine: ${status.engineMode}` });
+    res.json({ success: true, status, message: `Saved configuration & schedule. Active Engine: ${status.engineMode}` });
   } catch (err) {
     next(err);
+  }
+};
+
+export const listScheduledBlogJobs = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const jobs = await autoContentService.listScheduledJobs();
+    res.json({ success: true, jobs });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const createScheduledBlogJob = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { topic, contentType, customPrompt, category, scheduledFor } = req.body || {};
+    const job = await autoContentService.createScheduledJob({
+      topic,
+      contentType,
+      customPrompt,
+      category,
+      scheduledFor,
+      createdBy: req.user?.email || req.user?.userId,
+    });
+    res.status(201).json({ success: true, job, message: `Scheduled "${job.topic}" for ${new Date(job.scheduledFor).toLocaleString()}.` });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err?.message || 'Failed to schedule blog post.' });
+  }
+};
+
+export const cancelScheduledBlogJob = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await autoContentService.cancelScheduledJob(String(req.params.id));
+    res.json({ success: true, ...result });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err?.message || 'Failed to cancel scheduled post.' });
+  }
+};
+
+export const runScheduledBlogJobNow = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await autoContentService.runScheduledJobById(String(req.params.id));
+    res.json({ success: true, ...result, message: `Published scheduled post "${result.post?.title || ''}" immediately!` });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err?.message || 'Failed to run scheduled job.' });
   }
 };

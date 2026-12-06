@@ -428,10 +428,86 @@ export class AutoContentService {
         ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
       `).catch(() => {});
 
+      await prisma.$executeRawUnsafe(`
+        CREATE TABLE IF NOT EXISTS \`diw_scheduled_blog_jobs\` (
+          \`id\` VARCHAR(191) NOT NULL,
+          \`topic\` VARCHAR(255) NOT NULL,
+          \`contentType\` VARCHAR(40) NOT NULL DEFAULT 'STANDARD_ARTICLE',
+          \`customPrompt\` TEXT NULL,
+          \`category\` VARCHAR(120) NULL,
+          \`scheduledFor\` DATETIME(3) NOT NULL,
+          \`status\` VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+          \`publishedBlogId\` VARCHAR(191) NULL,
+          \`publishedSlug\` VARCHAR(200) NULL,
+          \`errorMessage\` TEXT NULL,
+          \`createdBy\` VARCHAR(191) NULL,
+          \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          \`executedAt\` DATETIME(3) NULL,
+          PRIMARY KEY (\`id\`),
+          INDEX \`idx_diw_sbj_status_time\` (\`status\`, \`scheduledFor\`)
+        ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+      `).catch(() => {});
+
       this.schemaReady = true;
     } catch (err) {
       console.warn('[AutoContent] ensureSchema note:', err);
     }
+  }
+
+  private parseDailyClockTimes(raw?: string | null): string[] {
+    const tokens = String(raw || '')
+      .split(/[\n,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const valid = new Set<string>();
+    for (const tok of tokens) {
+      const m = tok.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+      if (m) {
+        valid.add(`${m[1].padStart(2, '0')}:${m[2]}`);
+      }
+    }
+    return Array.from(valid).sort();
+  }
+
+  private computeNextScheduledPublishAt(cfg: {
+    autoPublishEnabled: boolean;
+    autoPublishScheduleMode: 'INTERVAL' | 'DAILY_TIMES';
+    autoPublishIntervalMinutes: number;
+    autoPublishDailyTimes: string;
+    autoPublishTimezoneOffsetMinutes: number;
+    lastAutoPublishAt: string | null;
+  }): string | null {
+    if (!cfg.autoPublishEnabled) return null;
+    const nowMs = Date.now();
+
+    if (cfg.autoPublishScheduleMode === 'DAILY_TIMES') {
+      const slots = this.parseDailyClockTimes(cfg.autoPublishDailyTimes);
+      if (slots.length === 0) return null;
+      const offsetMs = (Number(cfg.autoPublishTimezoneOffsetMinutes) || 0) * 60_000;
+      const localNow = new Date(nowMs + offsetMs);
+      const y = localNow.getUTCFullYear();
+      const mo = localNow.getUTCMonth();
+      const d = localNow.getUTCDate();
+
+      for (const dayAdd of [0, 1]) {
+        for (const slot of slots) {
+          const [hh, mm] = slot.split(':').map(Number);
+          const candidateLocalMs = Date.UTC(y, mo, d + dayAdd, hh, mm, 0, 0);
+          const candidateUtcMs = candidateLocalMs - offsetMs;
+          if (candidateUtcMs > nowMs + 15_000) {
+            return new Date(candidateUtcMs).toISOString();
+          }
+        }
+      }
+      return null;
+    }
+
+    const intervalMs = Math.max(5, cfg.autoPublishIntervalMinutes) * 60_000;
+    const lastMs = cfg.lastAutoPublishAt ? new Date(cfg.lastAutoPublishAt).getTime() : 0;
+    if (!lastMs || Number.isNaN(lastMs) || nowMs - lastMs >= intervalMs) {
+      return new Date(nowMs + 60_000).toISOString();
+    }
+    return new Date(lastMs + intervalMs).toISOString();
   }
 
   async getAiConfig() {
@@ -446,8 +522,15 @@ export class AutoContentService {
               'ai_alphavantage_api_key',
               'ai_auto_publish_enabled',
               'ai_auto_publish_interval_hours',
+              'ai_auto_publish_interval_minutes',
+              'ai_auto_publish_schedule_mode',
+              'ai_auto_publish_daily_times',
+              'ai_auto_publish_tz_offset_min',
+              'ai_auto_publish_content_type',
               'ai_auto_publish_topics',
               'ai_last_auto_publish_at',
+              'ai_last_daily_slot_key',
+              'ai_auto_publish_counter',
             ],
           },
         },
@@ -456,20 +539,53 @@ export class AutoContentService {
     const map: Record<string, string> = {};
     for (const k of keys) map[k.key] = k.value;
 
-    const rawInterval = Number(map.ai_auto_publish_interval_hours || '6');
-    const autoPublishIntervalHours = Number.isFinite(rawInterval)
-      ? Math.max(1, Math.min(72, Math.round(rawInterval)))
+    const rawIntervalHrs = Number(map.ai_auto_publish_interval_hours || '6');
+    const fallbackHours = Number.isFinite(rawIntervalHrs)
+      ? Math.max(1, Math.min(72, Math.round(rawIntervalHrs)))
       : 6;
 
-    return {
+    const rawIntervalMin = Number(map.ai_auto_publish_interval_minutes || String(fallbackHours * 60));
+    const autoPublishIntervalMinutes = Number.isFinite(rawIntervalMin)
+      ? Math.max(5, Math.min(10080, Math.round(rawIntervalMin)))
+      : fallbackHours * 60;
+    const autoPublishIntervalHours = Math.max(1, Math.round(autoPublishIntervalMinutes / 60));
+
+    const autoPublishScheduleMode: 'INTERVAL' | 'DAILY_TIMES' =
+      map.ai_auto_publish_schedule_mode === 'DAILY_TIMES' ? 'DAILY_TIMES' : 'INTERVAL';
+    const autoPublishDailyTimes =
+      this.parseDailyClockTimes(map.ai_auto_publish_daily_times || '09:00, 14:00, 20:00').join(', ') ||
+      '09:00, 14:00, 20:00';
+    const rawTz = Number(map.ai_auto_publish_tz_offset_min ?? '0');
+    const autoPublishTimezoneOffsetMinutes = Number.isFinite(rawTz)
+      ? Math.max(-720, Math.min(840, Math.round(rawTz)))
+      : 0;
+    const rawContentType = String(map.ai_auto_publish_content_type || 'STANDARD_ARTICLE').toUpperCase();
+    const autoPublishContentType: 'STANDARD_ARTICLE' | 'QA_FAQ_BLOG' | 'MIXED_ROTATION' =
+      rawContentType === 'QA_FAQ_BLOG' || rawContentType === 'MIXED_ROTATION'
+        ? rawContentType
+        : 'STANDARD_ARTICLE';
+
+    const cfg = {
       openaiApiKey: (map.ai_openai_api_key || process.env.OPENAI_API_KEY || '').trim(),
       geminiApiKey: (map.ai_gemini_api_key || process.env.GEMINI_API_KEY || '').trim(),
       finnhubApiKey: (map.ai_finnhub_api_key || process.env.FINNHUB_API_KEY || '').trim(),
       alphaVantageApiKey: (map.ai_alphavantage_api_key || process.env.ALPHAVANTAGE_API_KEY || '').trim(),
       autoPublishEnabled: map.ai_auto_publish_enabled !== 'false',
       autoPublishIntervalHours,
+      autoPublishIntervalMinutes,
+      autoPublishScheduleMode,
+      autoPublishDailyTimes,
+      autoPublishTimezoneOffsetMinutes,
+      autoPublishContentType,
       autoPublishTopics: parseTopicsList(map.ai_auto_publish_topics).join(', '),
       lastAutoPublishAt: map.ai_last_auto_publish_at || null,
+      lastDailySlotKey: map.ai_last_daily_slot_key || null,
+      autoPublishCounter: Number(map.ai_auto_publish_counter || '0') || 0,
+    };
+
+    return {
+      ...cfg,
+      nextScheduledPublishAt: this.computeNextScheduledPublishAt(cfg),
     };
   }
 
@@ -493,8 +609,14 @@ export class AutoContentService {
       alphaVantageKeyMask: this.maskSecretKey(cfg.alphaVantageApiKey),
       autoPublishEnabled: cfg.autoPublishEnabled,
       autoPublishIntervalHours: cfg.autoPublishIntervalHours,
+      autoPublishIntervalMinutes: cfg.autoPublishIntervalMinutes,
+      autoPublishScheduleMode: cfg.autoPublishScheduleMode,
+      autoPublishDailyTimes: cfg.autoPublishDailyTimes,
+      autoPublishTimezoneOffsetMinutes: cfg.autoPublishTimezoneOffsetMinutes,
+      autoPublishContentType: cfg.autoPublishContentType,
       autoPublishTopics: cfg.autoPublishTopics,
       lastAutoPublishAt: cfg.lastAutoPublishAt,
+      nextScheduledPublishAt: cfg.nextScheduledPublishAt,
       engineMode: providers.join(' + '),
     };
   }
@@ -524,6 +646,11 @@ export class AutoContentService {
     clearAlphaVantageKey?: boolean;
     autoPublishEnabled?: boolean;
     autoPublishIntervalHours?: number;
+    autoPublishIntervalMinutes?: number;
+    autoPublishScheduleMode?: 'INTERVAL' | 'DAILY_TIMES';
+    autoPublishDailyTimes?: string;
+    autoPublishTimezoneOffsetMinutes?: number;
+    autoPublishContentType?: 'STANDARD_ARTICLE' | 'QA_FAQ_BLOG' | 'MIXED_ROTATION';
     autoPublishTopics?: string;
   }) {
     const updates: Array<{ key: string; value: string }> = [];
@@ -550,9 +677,34 @@ export class AutoContentService {
     if (typeof data.autoPublishEnabled === 'boolean') {
       updates.push({ key: 'ai_auto_publish_enabled', value: data.autoPublishEnabled ? 'true' : 'false' });
     }
-    if (data.autoPublishIntervalHours !== undefined) {
-      const hrs = Math.max(1, Math.min(72, Math.round(Number(data.autoPublishIntervalHours) || 6)));
+    if (data.autoPublishIntervalMinutes !== undefined) {
+      const mins = Math.max(5, Math.min(10080, Math.round(Number(data.autoPublishIntervalMinutes) || 60)));
+      updates.push({ key: 'ai_auto_publish_interval_minutes', value: String(mins) });
+      updates.push({ key: 'ai_auto_publish_interval_hours', value: String(Math.max(1, Math.round(mins / 60))) });
+    } else if (data.autoPublishIntervalHours !== undefined) {
+      const hrs = Math.max(1, Math.min(168, Math.round(Number(data.autoPublishIntervalHours) || 6)));
       updates.push({ key: 'ai_auto_publish_interval_hours', value: String(hrs) });
+      updates.push({ key: 'ai_auto_publish_interval_minutes', value: String(hrs * 60) });
+    }
+    if (data.autoPublishScheduleMode === 'INTERVAL' || data.autoPublishScheduleMode === 'DAILY_TIMES') {
+      updates.push({ key: 'ai_auto_publish_schedule_mode', value: data.autoPublishScheduleMode });
+    }
+    if (typeof data.autoPublishDailyTimes === 'string') {
+      const cleaned = this.parseDailyClockTimes(data.autoPublishDailyTimes);
+      if (cleaned.length > 0) {
+        updates.push({ key: 'ai_auto_publish_daily_times', value: cleaned.join(', ') });
+      }
+    }
+    if (data.autoPublishTimezoneOffsetMinutes !== undefined && Number.isFinite(Number(data.autoPublishTimezoneOffsetMinutes))) {
+      const tz = Math.max(-720, Math.min(840, Math.round(Number(data.autoPublishTimezoneOffsetMinutes))));
+      updates.push({ key: 'ai_auto_publish_tz_offset_min', value: String(tz) });
+    }
+    if (
+      data.autoPublishContentType === 'STANDARD_ARTICLE' ||
+      data.autoPublishContentType === 'QA_FAQ_BLOG' ||
+      data.autoPublishContentType === 'MIXED_ROTATION'
+    ) {
+      updates.push({ key: 'ai_auto_publish_content_type', value: data.autoPublishContentType });
     }
     if (typeof data.autoPublishTopics === 'string' && data.autoPublishTopics.trim()) {
       updates.push({
@@ -2419,12 +2571,43 @@ Return ONLY valid JSON matching this schema:
       .catch(() => []);
 
     const latestPublishedAt =
-      recentAiPosts[0]?.publishedAt ||
-      (cfg.lastAutoPublishAt ? new Date(cfg.lastAutoPublishAt) : null);
+      cfg.lastAutoPublishAt
+        ? new Date(cfg.lastAutoPublishAt)
+        : recentAiPosts[0]?.publishedAt || null;
 
-    const intervalMs = cfg.autoPublishIntervalHours * 3600 * 1000;
-    if (!force && latestPublishedAt && Date.now() - new Date(latestPublishedAt).getTime() < intervalMs) {
-      return { published: false, reason: 'interval_not_elapsed' };
+    let matchedDailySlotKey: string | null = null;
+    if (!force) {
+      if (cfg.autoPublishScheduleMode === 'DAILY_TIMES') {
+        const slots = this.parseDailyClockTimes(cfg.autoPublishDailyTimes);
+        const offsetMs = (Number(cfg.autoPublishTimezoneOffsetMinutes) || 0) * 60_000;
+        const localNow = new Date(Date.now() + offsetMs);
+        const y = localNow.getUTCFullYear();
+        const mo = String(localNow.getUTCMonth() + 1).padStart(2, '0');
+        const da = String(localNow.getUTCDate()).padStart(2, '0');
+        const currentMins = localNow.getUTCHours() * 60 + localNow.getUTCMinutes();
+
+        for (const slot of slots) {
+          const [hh, mm] = slot.split(':').map(Number);
+          const slotMins = hh * 60 + mm;
+          const diff = currentMins - slotMins;
+          if (diff >= 0 && diff <= 5) {
+            const slotKey = `${y}-${mo}-${da}@${slot}`;
+            if (cfg.lastDailySlotKey !== slotKey) {
+              matchedDailySlotKey = slotKey;
+              break;
+            }
+          }
+        }
+        if (!matchedDailySlotKey) {
+          return { published: false, reason: 'daily_slot_not_due' };
+        }
+      } else {
+        const intervalMs = Math.max(5, cfg.autoPublishIntervalMinutes) * 60_000;
+        // 45s drift tolerance ensures "Every 1 Hour" (or 15m/30m) fires reliably on the exact minute
+        if (latestPublishedAt && Date.now() - new Date(latestPublishedAt).getTime() < intervalMs - 45_000) {
+          return { published: false, reason: 'interval_not_elapsed' };
+        }
+      }
     }
 
     const watchlist = parseTopicsList(cfg.autoPublishTopics);
@@ -2450,25 +2633,217 @@ Return ONLY valid JSON matching this schema:
     const candidates = nonConsecutivePool.length > 0 ? nonConsecutivePool : watchlist;
     const chosenTopic = candidates.sort((a, b) => scoreTopicRecency(b) - scoreTopicRecency(a))[0];
 
-    const result = await this.publishAutomatedPost({
-      topic: chosenTopic,
-      customPrompt: customPrompt || undefined,
-      includeMeme: true,
-      autoTrackNews: true,
-    });
+    const nextCounter = (cfg.autoPublishCounter || 0) + 1;
+    const shouldPublishQaBlog =
+      cfg.autoPublishContentType === 'QA_FAQ_BLOG' ||
+      (cfg.autoPublishContentType === 'MIXED_ROTATION' && nextCounter % 2 === 0);
 
+    let publishedPost: any = null;
+    let stats: any = null;
+
+    if (shouldPublishQaBlog) {
+      const { qaContentService } = await import('./qaContent.service');
+      const qaRes = await qaContentService.generateAutoQaBlogForTopic({
+        topic: chosenTopic,
+        articleFormat: 'FAQ_BLOG',
+        questionCount: 4,
+        autoPublish: true,
+      });
+      publishedPost = qaRes.publishedBlog;
+      stats = { contentType: 'QA_FAQ_BLOG', faqCount: qaRes.draft.faqCount };
+    } else {
+      const result = await this.publishAutomatedPost({
+        topic: chosenTopic,
+        customPrompt: customPrompt || undefined,
+        includeMeme: true,
+        autoTrackNews: true,
+      });
+      publishedPost = result.post;
+      stats = result.stats;
+    }
+
+    const nowIso = new Date().toISOString();
     await prisma.cmsSetting.upsert({
       where: { key: 'ai_last_auto_publish_at' },
-      update: { value: new Date().toISOString(), group: 'AI_CONTENT' },
-      create: { key: 'ai_last_auto_publish_at', value: new Date().toISOString(), group: 'AI_CONTENT' },
+      update: { value: nowIso, group: 'AI_CONTENT' },
+      create: { key: 'ai_last_auto_publish_at', value: nowIso, group: 'AI_CONTENT' },
     });
+    await prisma.cmsSetting.upsert({
+      where: { key: 'ai_auto_publish_counter' },
+      update: { value: String(nextCounter), group: 'AI_CONTENT' },
+      create: { key: 'ai_auto_publish_counter', value: String(nextCounter), group: 'AI_CONTENT' },
+    });
+    if (matchedDailySlotKey) {
+      await prisma.cmsSetting.upsert({
+        where: { key: 'ai_last_daily_slot_key' },
+        update: { value: matchedDailySlotKey, group: 'AI_CONTENT' },
+        create: { key: 'ai_last_daily_slot_key', value: matchedDailySlotKey, group: 'AI_CONTENT' },
+      });
+    }
 
     return {
       published: true,
       topic: chosenTopic,
-      post: result.post,
-      stats: result.stats,
+      contentType: shouldPublishQaBlog ? 'QA_FAQ_BLOG' : 'STANDARD_ARTICLE',
+      post: publishedPost,
+      stats,
     };
+  }
+
+  /**
+   * One-time / Exact Future Date & Time Scheduled Blog Queue CRUD & Execution
+   */
+  async listScheduledJobs() {
+    await this.ensureSchema();
+    const rows = (await prisma
+      .$queryRawUnsafe<any[]>(
+        `SELECT * FROM \`diw_scheduled_blog_jobs\` ORDER BY CASE WHEN \`status\` = 'PENDING' THEN 0 ELSE 1 END, \`scheduledFor\` ASC LIMIT 100`
+      )
+      .catch(() => [] as any[])) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      topic: r.topic,
+      contentType: r.contentType || 'STANDARD_ARTICLE',
+      customPrompt: r.customPrompt || null,
+      category: r.category || null,
+      scheduledFor: r.scheduledFor ? new Date(r.scheduledFor).toISOString() : new Date().toISOString(),
+      status: r.status || 'PENDING',
+      publishedBlogId: r.publishedBlogId || null,
+      publishedSlug: r.publishedSlug || null,
+      errorMessage: r.errorMessage || null,
+      createdBy: r.createdBy || null,
+      createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString(),
+      executedAt: r.executedAt ? new Date(r.executedAt).toISOString() : null,
+    }));
+  }
+
+  async createScheduledJob(params: {
+    topic: string;
+    contentType?: 'STANDARD_ARTICLE' | 'QA_FAQ_BLOG' | 'SHORT_SEO_QA';
+    customPrompt?: string;
+    category?: string;
+    scheduledFor: string | Date;
+    createdBy?: string;
+  }) {
+    await this.ensureSchema();
+    const cleanTopic = String(params.topic || '').trim();
+    if (cleanTopic.length < 2) {
+      throw new Error('Please enter a topic or question to schedule.');
+    }
+    const schedDate = new Date(params.scheduledFor);
+    if (Number.isNaN(schedDate.getTime())) {
+      throw new Error('Please choose a valid future date and time.');
+    }
+    const cType =
+      params.contentType === 'QA_FAQ_BLOG' || params.contentType === 'SHORT_SEO_QA'
+        ? params.contentType
+        : 'STANDARD_ARTICLE';
+
+    const id = `SBJ-${crypto.randomUUID()}`;
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO \`diw_scheduled_blog_jobs\`
+        (\`id\`, \`topic\`, \`contentType\`, \`customPrompt\`, \`category\`, \`scheduledFor\`, \`status\`, \`createdBy\`)
+       VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)`,
+      id,
+      cleanTopic.slice(0, 255),
+      cType,
+      params.customPrompt ? String(params.customPrompt).trim() : null,
+      params.category ? String(params.category).trim().slice(0, 120) : null,
+      schedDate,
+      params.createdBy || null
+    );
+    const jobs = await this.listScheduledJobs();
+    return jobs.find((j) => j.id === id) || { id, topic: cleanTopic, contentType: cType, scheduledFor: schedDate.toISOString(), status: 'PENDING' };
+  }
+
+  async cancelScheduledJob(jobId: string) {
+    await this.ensureSchema();
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`diw_scheduled_blog_jobs\` SET \`status\` = 'CANCELLED' WHERE \`id\` = ? AND \`status\` = 'PENDING'`,
+      jobId
+    );
+    return { cancelled: true, id: jobId };
+  }
+
+  async runScheduledJobById(jobId: string) {
+    await this.ensureSchema();
+    const rows = (await prisma.$queryRawUnsafe<any[]>(
+      `SELECT * FROM \`diw_scheduled_blog_jobs\` WHERE \`id\` = ? LIMIT 1`,
+      jobId
+    )) as any[];
+    if (!rows.length) throw new Error('Scheduled blog job not found.');
+    const job = rows[0];
+    if (job.status === 'PUBLISHED') {
+      throw new Error('This scheduled job has already been published.');
+    }
+
+    await prisma.$executeRawUnsafe(
+      `UPDATE \`diw_scheduled_blog_jobs\` SET \`status\` = 'RUNNING' WHERE \`id\` = ?`,
+      job.id
+    );
+
+    try {
+      let publishedPost: any = null;
+      if (job.contentType === 'QA_FAQ_BLOG' || job.contentType === 'SHORT_SEO_QA') {
+        const { qaContentService } = await import('./qaContent.service');
+        const qaRes = await qaContentService.generateAutoQaBlogForTopic({
+          topic: job.topic,
+          articleFormat: job.contentType === 'SHORT_SEO_QA' ? 'SHORT_SEO_POST' : 'FAQ_BLOG',
+          questionCount: job.contentType === 'SHORT_SEO_QA' ? 1 : 4,
+          category: job.category || undefined,
+          autoPublish: true,
+        });
+        publishedPost = qaRes.publishedBlog;
+      } else {
+        const res = await this.publishAutomatedPost({
+          topic: job.topic,
+          customPrompt: job.customPrompt || undefined,
+          categoryOverride: job.category || undefined,
+          includeMeme: true,
+          autoTrackNews: true,
+        });
+        publishedPost = res.post;
+      }
+
+      await prisma.$executeRawUnsafe(
+        `UPDATE \`diw_scheduled_blog_jobs\`
+         SET \`status\` = 'PUBLISHED', \`publishedBlogId\` = ?, \`publishedSlug\` = ?, \`executedAt\` = NOW(3), \`errorMessage\` = NULL
+         WHERE \`id\` = ?`,
+        publishedPost?.id || null,
+        publishedPost?.slug || null,
+        job.id
+      );
+
+      return { published: true, jobId: job.id, post: publishedPost };
+    } catch (err: any) {
+      await prisma.$executeRawUnsafe(
+        `UPDATE \`diw_scheduled_blog_jobs\`
+         SET \`status\` = 'FAILED', \`errorMessage\` = ?, \`executedAt\` = NOW(3)
+         WHERE \`id\` = ?`,
+        String(err?.message || 'Execution failed').slice(0, 500),
+        job.id
+      );
+      throw err;
+    }
+  }
+
+  async processDueScheduledJobs() {
+    await this.ensureSchema();
+    const due = (await prisma
+      .$queryRawUnsafe<any[]>(
+        `SELECT \`id\` FROM \`diw_scheduled_blog_jobs\` WHERE \`status\` = 'PENDING' AND \`scheduledFor\` <= NOW(3) ORDER BY \`scheduledFor\` ASC LIMIT 3`
+      )
+      .catch(() => [] as any[])) as any[];
+    let executed = 0;
+    for (const row of due) {
+      try {
+        await this.runScheduledJobById(row.id);
+        executed += 1;
+      } catch (err) {
+        console.warn(`[AutoContent] Scheduled job ${row.id} failed:`, (err as any)?.message || err);
+      }
+    }
+    return { dueFound: due.length, executed };
   }
 
   /**
@@ -2478,6 +2853,7 @@ Return ONLY valid JSON matching this schema:
     if (this.freshnessInFlight) return this.freshnessInFlight;
     this.freshnessInFlight = (async () => {
       try {
+        await this.processDueScheduledJobs();
         await this.runAutonomousFreshPublisher(false);
         const staleCutoff = new Date(Date.now() - 45 * 60 * 1000);
         const hasStale = await prisma.blogPost.findFirst({

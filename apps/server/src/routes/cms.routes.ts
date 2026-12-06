@@ -27,6 +27,10 @@ import {
   syncBlogTokensAdmin,
   getAiPublisherConfig,
   saveAiPublisherConfig,
+  listScheduledBlogJobs,
+  createScheduledBlogJob,
+  cancelScheduledBlogJob,
+  runScheduledBlogJobNow,
 } from '../controllers/cms.controller';
 import { qaContentController } from '../controllers/qaContent.controller';
 import { authenticateToken, optionalAuthenticateToken, requireAdmin } from '../middleware/auth';
@@ -70,6 +74,10 @@ router.post('/admin/blogs/seed-defaults', authenticateToken, requireAdmin, seedD
 router.post('/admin/blogs/sync-tokens', authenticateToken, requireAdmin, syncBlogTokensAdmin);
 router.post('/admin/blogs/auto-publish', authenticateToken, requireAdmin, autoPublishBlog);
 router.post('/admin/blogs/auto-publish-fresh', authenticateToken, requireAdmin, triggerAutonomousFreshPublish);
+router.get('/admin/blogs/scheduled', authenticateToken, requireAdmin, listScheduledBlogJobs);
+router.post('/admin/blogs/scheduled', authenticateToken, requireAdmin, createScheduledBlogJob);
+router.delete('/admin/blogs/scheduled/:id', authenticateToken, requireAdmin, cancelScheduledBlogJob);
+router.post('/admin/blogs/scheduled/:id/run-now', authenticateToken, requireAdmin, runScheduledBlogJobNow);
 router.post('/admin/blogs/:id/sync-news', authenticateToken, requireAdmin, syncBlogNewsAdmin);
 router.put('/admin/blogs/:id', authenticateToken, requireAdmin, updateAdminBlogPost);
 router.patch('/admin/blogs/:id', authenticateToken, requireAdmin, updateAdminBlogPost);

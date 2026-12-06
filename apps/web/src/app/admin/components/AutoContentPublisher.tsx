@@ -10,6 +10,7 @@ import {
   handleBlogCoverImageError,
 } from '../../../lib/blog-data';
 import AiQaContentStudio, { QaGeneratedDraft } from './AiQaContentStudio';
+import AutoPostSchedulerPanel from './AutoPostSchedulerPanel';
 import {
   Sparkles,
   Rocket,
@@ -200,6 +201,7 @@ export default function AutoContentPublisher({
   // AI Auto-Publisher State
   const [showAutoPublisher, setShowAutoPublisher] = useState(false);
   const [showQaStudio, setShowQaStudio] = useState(true);
+  const [showSchedulerPanel, setShowSchedulerPanel] = useState(true);
   const [topic, setTopic] = useState('');
   const [customPrompt, setCustomPrompt] = useState('');
   const [autoCategoryOverride, setAutoCategoryOverride] = useState('');
@@ -773,6 +775,18 @@ export default function AutoContentPublisher({
 
             <button
               type="button"
+              onClick={() => setShowSchedulerPanel((v) => !v)}
+              className="px-4 py-3 rounded-2xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Clock className="w-3.5 h-3.5 text-amber-400" />
+              <span>
+                Auto-Post Scheduler ({aiStatus?.autoPublishEnabled ? (aiStatus?.autoPublishScheduleMode === 'DAILY_TIMES' ? 'Daily' : `${aiStatus?.autoPublishIntervalMinutes && aiStatus.autoPublishIntervalMinutes < 60 ? `${aiStatus.autoPublishIntervalMinutes}m` : `${aiStatus?.autoPublishIntervalHours || 6}h`}`) : 'Off'})
+              </span>
+              {showSchedulerPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowQaStudio((v) => !v)}
               className="px-4 py-3 rounded-2xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
             >
@@ -829,6 +843,29 @@ export default function AutoContentPublisher({
             </button>
           </div>
         </div>
+
+        {/* COLLAPSIBLE: FLEXIBLE AUTO-POST SCHEDULER & CUSTOM QUEUE */}
+        {showSchedulerPanel && (
+          <AutoPostSchedulerPanel
+            aiStatus={aiStatus}
+            onStatusUpdated={(nextStatus) => {
+              setAiStatus(nextStatus);
+              if (typeof nextStatus.autoPublishEnabled === 'boolean') {
+                setAutoPublishEnabled(nextStatus.autoPublishEnabled);
+              }
+              if (nextStatus.autoPublishIntervalHours) {
+                setAutoPublishIntervalHours(Number(nextStatus.autoPublishIntervalHours) || 6);
+              }
+              if (nextStatus.autoPublishTopics) {
+                setAutoPublishTopics(String(nextStatus.autoPublishTopics));
+              }
+            }}
+            onPublishedNewPost={() => {
+              loadPostsAndStatus();
+            }}
+            onFeedback={onFeedback}
+          />
+        )}
 
         {/* COLLAPSIBLE: AI QUESTION & ANSWER BLOG STUDIO */}
         {showQaStudio && (

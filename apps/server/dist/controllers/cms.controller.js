@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.saveAiPublisherConfig = exports.getAiPublisherConfig = exports.syncBlogTokensAdmin = exports.seedDefaultBlogPostsAdmin = exports.deleteAdminBlogPost = exports.updateAdminBlogPost = exports.createAdminBlogPost = exports.getAdminBlogPosts = exports.triggerAutonomousFreshPublish = exports.syncAllTrackedBlogs = exports.syncBlogNewsAdmin = exports.autoPublishBlog = exports.getBlogMemeMedia = exports.getBlogBannerMedia = exports.getBlogPost = exports.getBlogPosts = exports.updateInquiryStatus = exports.getMyInquiries = exports.getInquiries = exports.submitInquiry = exports.updateSection = exports.getAllSections = exports.getPageSections = exports.updateSetting = exports.getPlatformVariables = exports.getSettings = exports.subscribeNewsletter = void 0;
+exports.runScheduledBlogJobNow = exports.cancelScheduledBlogJob = exports.createScheduledBlogJob = exports.listScheduledBlogJobs = exports.saveAiPublisherConfig = exports.getAiPublisherConfig = exports.syncBlogTokensAdmin = exports.seedDefaultBlogPostsAdmin = exports.deleteAdminBlogPost = exports.updateAdminBlogPost = exports.createAdminBlogPost = exports.getAdminBlogPosts = exports.triggerAutonomousFreshPublish = exports.syncAllTrackedBlogs = exports.syncBlogNewsAdmin = exports.autoPublishBlog = exports.getBlogMemeMedia = exports.getBlogBannerMedia = exports.getBlogPost = exports.getBlogPosts = exports.updateInquiryStatus = exports.getMyInquiries = exports.getInquiries = exports.submitInquiry = exports.updateSection = exports.getAllSections = exports.getPageSections = exports.updateSetting = exports.getPlatformVariables = exports.getSettings = exports.subscribeNewsletter = void 0;
 const zod_1 = require("zod");
 const cms_service_1 = require("../services/cms.service");
 const autoContent_service_1 = require("../services/autoContent.service");
@@ -447,7 +447,7 @@ exports.getAiPublisherConfig = getAiPublisherConfig;
 const saveAiPublisherConfig = async (req, res, next) => {
     try {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-        const { openaiApiKey, geminiApiKey, finnhubApiKey, alphaVantageApiKey, clearOpenaiKey, clearGeminiKey, clearFinnhubKey, clearAlphaVantageKey, autoPublishEnabled, autoPublishIntervalHours, autoPublishTopics, } = req.body;
+        const { openaiApiKey, geminiApiKey, finnhubApiKey, alphaVantageApiKey, clearOpenaiKey, clearGeminiKey, clearFinnhubKey, clearAlphaVantageKey, autoPublishEnabled, autoPublishIntervalHours, autoPublishIntervalMinutes, autoPublishScheduleMode, autoPublishDailyTimes, autoPublishTimezoneOffsetMinutes, autoPublishContentType, autoPublishTopics, } = req.body;
         const status = await autoContent_service_1.autoContentService.saveAiConfig({
             openaiApiKey,
             geminiApiKey,
@@ -459,12 +459,65 @@ const saveAiPublisherConfig = async (req, res, next) => {
             clearAlphaVantageKey: Boolean(clearAlphaVantageKey),
             autoPublishEnabled,
             autoPublishIntervalHours,
+            autoPublishIntervalMinutes,
+            autoPublishScheduleMode,
+            autoPublishDailyTimes,
+            autoPublishTimezoneOffsetMinutes,
+            autoPublishContentType,
             autoPublishTopics,
         });
-        res.json({ success: true, status, message: `Saved configuration. Active Engine: ${status.engineMode}` });
+        res.json({ success: true, status, message: `Saved configuration & schedule. Active Engine: ${status.engineMode}` });
     }
     catch (err) {
         next(err);
     }
 };
 exports.saveAiPublisherConfig = saveAiPublisherConfig;
+const listScheduledBlogJobs = async (_req, res, next) => {
+    try {
+        const jobs = await autoContent_service_1.autoContentService.listScheduledJobs();
+        res.json({ success: true, jobs });
+    }
+    catch (err) {
+        next(err);
+    }
+};
+exports.listScheduledBlogJobs = listScheduledBlogJobs;
+const createScheduledBlogJob = async (req, res, next) => {
+    try {
+        const { topic, contentType, customPrompt, category, scheduledFor } = req.body || {};
+        const job = await autoContent_service_1.autoContentService.createScheduledJob({
+            topic,
+            contentType,
+            customPrompt,
+            category,
+            scheduledFor,
+            createdBy: req.user?.email || req.user?.userId,
+        });
+        res.status(201).json({ success: true, job, message: `Scheduled "${job.topic}" for ${new Date(job.scheduledFor).toLocaleString()}.` });
+    }
+    catch (err) {
+        res.status(400).json({ success: false, message: err?.message || 'Failed to schedule blog post.' });
+    }
+};
+exports.createScheduledBlogJob = createScheduledBlogJob;
+const cancelScheduledBlogJob = async (req, res, next) => {
+    try {
+        const result = await autoContent_service_1.autoContentService.cancelScheduledJob(String(req.params.id));
+        res.json({ success: true, ...result });
+    }
+    catch (err) {
+        res.status(400).json({ success: false, message: err?.message || 'Failed to cancel scheduled post.' });
+    }
+};
+exports.cancelScheduledBlogJob = cancelScheduledBlogJob;
+const runScheduledBlogJobNow = async (req, res, next) => {
+    try {
+        const result = await autoContent_service_1.autoContentService.runScheduledJobById(String(req.params.id));
+        res.json({ success: true, ...result, message: `Published scheduled post "${result.post?.title || ''}" immediately!` });
+    }
+    catch (err) {
+        res.status(400).json({ success: false, message: err?.message || 'Failed to run scheduled job.' });
+    }
+};
+exports.runScheduledBlogJobNow = runScheduledBlogJobNow;

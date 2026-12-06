@@ -78,6 +78,7 @@ export default function AiQaContentStudio({
   onFeedback,
 }: AiQaContentStudioProps) {
   const [topics, setTopics] = useState<TopicMeta[]>([]);
+  const [qaScope, setQaScope] = useState<'AUTO' | 'UNIVERSAL_TOPIC' | 'AVORA_VERIFIED'>('AUTO');
   const [selectedTopicId, setSelectedTopicId] = useState<string>('security_safety');
   const [customTopicInput, setCustomTopicInput] = useState<string>('');
   const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>(FEATURED_STARTER_QUESTIONS);
@@ -121,14 +122,15 @@ export default function AiQaContentStudio({
     setSuggestingQuestions(true);
     try {
       const res = await api.post('/cms/admin/qa/suggest-questions', {
-        topicId: selectedTopicId,
+        topicId: qaScope === 'UNIVERSAL_TOPIC' ? 'universal_custom' : selectedTopicId,
         customTopic: customTopicInput.trim() || undefined,
+        scope: qaScope,
         count: 6,
       });
       if (res.data?.success && Array.isArray(res.data?.data?.questions)) {
         setSuggestedQuestions(res.data.data.questions);
         onFeedback?.(
-          `Generated ${res.data.data.questions.length} verified questions via ${res.data.data.engineUsed}.`,
+          `Generated ${res.data.data.questions.length} questions (${res.data.data.scopeUsed === 'AVORA_VERIFIED' ? 'Verified Avora Docs' : 'Universal Any-Topic'}) via ${res.data.data.engineUsed}.`,
           'success'
         );
       }
@@ -142,7 +144,7 @@ export default function AiQaContentStudio({
   const handleAskQuestion = async (rawQuestion?: string, overrideTopicId?: string) => {
     const q = (rawQuestion ?? questionInput).trim();
     if (q.length < 4) {
-      onFeedback?.('Please enter a question about Avora Bank (at least 4 characters).', 'error');
+      onFeedback?.('Please enter a question (at least 4 characters).', 'error');
       return;
     }
     setQuestionInput(q);
@@ -150,14 +152,16 @@ export default function AiQaContentStudio({
     try {
       const res = await api.post('/cms/admin/qa/answer', {
         question: q,
-        topicId: overrideTopicId,
+        topicId: qaScope === 'UNIVERSAL_TOPIC' ? 'universal_custom' : overrideTopicId,
+        customTopic: customTopicInput.trim() || undefined,
+        scope: qaScope,
         format: answerViewFormat,
       });
       if (res.data?.success && res.data?.data) {
         setActiveAnswer(res.data.data);
       }
     } catch (err: any) {
-      onFeedback?.(extractErrorMessage(err, 'Failed to generate verified answer.'), 'error');
+      onFeedback?.(extractErrorMessage(err, 'Failed to generate answer.'), 'error');
     } finally {
       setAnswering(false);
     }
@@ -215,6 +219,8 @@ export default function AiQaContentStudio({
         items: opts.items,
         articleFormat: opts.articleFormat,
         customTitle: opts.titleOverride?.trim() || undefined,
+        customTopic: customTopicInput.trim() || undefined,
+        scope: qaScope,
         includeComplianceBox,
         autoPublish: opts.autoPublish,
       });
@@ -269,6 +275,34 @@ export default function AiQaContentStudio({
         <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
         <span>
           <strong className="text-emerald-300">Zero Fabricated Guarantees:</strong> Sensitive answers (security, regulatory status, fund management, risk) are grounded strictly in verified Avora Bank disclosures (<code>/security</code>, <code>/legal/risk</code>, <code>/legal/terms</code>, <code>/legal/aml</code>) and automatically sanitize unsupported guarantee claims before preview or publish.
+        </span>
+      </div>
+
+      {/* Topic Scope Mode Switcher (Any Topic / Industry OR Verified Avora Bank Docs) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-900 border border-slate-800 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-bold text-slate-400 uppercase mr-1">Content Scope:</span>
+          {[
+            { id: 'AUTO', label: 'Auto-Detect (Any Topic + Avora Docs)' },
+            { id: 'UNIVERSAL_TOPIC', label: 'Any Custom Topic / Industry' },
+            { id: 'AVORA_VERIFIED', label: 'Avora Bank (Verified Docs Only)' },
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setQaScope(m.id as any)}
+              className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
+                qaScope === m.id
+                  ? 'bg-sky-600 text-white shadow'
+                  : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] text-slate-400">
+          Works for <strong className="text-white">any topic or future project</strong> while keeping Avora security/regulatory claims strictly verified.
         </span>
       </div>
 

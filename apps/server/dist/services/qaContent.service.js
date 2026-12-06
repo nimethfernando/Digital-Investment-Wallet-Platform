@@ -664,15 +664,102 @@ class QaContentService {
         return { parsed: null, engineUsed: 'Avora Verified Documentation Engine' };
     }
     /**
-     * 1. Generate relevant SEO questions based on a selected topic or custom subject.
+     * Detect whether a question or custom topic is specifically about Avora Bank (requiring strict verified docs)
+     * or a general / universal topic (stocks, crypto, real estate, tech, SaaS, finance, any industry).
+     */
+    isAvoraSpecificQuery(text, explicitTopicId, scope) {
+        if (scope === 'AVORA_VERIFIED')
+            return true;
+        if (scope === 'UNIVERSAL_TOPIC')
+            return false;
+        if (explicitTopicId === 'universal_custom')
+            return false;
+        const lower = String(text || '').toLowerCase();
+        if (/\b(avora|\$avr|avr\s+token|jaipur\s+otc|avorabank)\b/i.test(lower))
+            return true;
+        if (explicitTopicId && exports.VERIFIED_KNOWLEDGE_TOPICS.some((t) => t.id === explicitTopicId)) {
+            return true;
+        }
+        return false;
+    }
+    /**
+     * Build a dynamic topic definition for ANY subject/industry outside Avora Bank.
+     */
+    buildUniversalTopic(subject) {
+        const cleanSubject = String(subject || 'General Finance & Technology').trim().slice(0, 120) || 'General Topic';
+        const lower = cleanSubject.toLowerCase();
+        const isSensitive = SENSITIVE_QUESTION_REGEX.test(lower) || /\b(invest|medical|legal|tax|crypto|finance|bank)\b/i.test(lower);
+        const category = /\b(bitcoin|btc|eth|crypto|blockchain|defi|token|web3)\b/i.test(lower)
+            ? 'Tokenomics'
+            : /\b(stock|nvda|nvidia|apple|aapl|tesla|msft|gold|etf|market|forex|fx)\b/i.test(lower)
+                ? 'Market Research'
+                : /\b(security|cyber|privacy|audit|compliance|kyc|aml)\b/i.test(lower)
+                    ? 'Ledger Security'
+                    : /\b(startup|venture|equity|funding|saas|business)\b/i.test(lower)
+                        ? 'Venture Equity'
+                        : 'Market Research';
+        return {
+            id: 'universal_custom',
+            label: cleanSubject,
+            category,
+            coverImage: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1200&q=80',
+            description: `Educational Q&A and SEO content hub covering ${cleanSubject}.`,
+            sensitive: isSensitive,
+            keywords: [],
+            sources: [],
+            starterQuestions: [
+                `What is ${cleanSubject} and how does it work?`,
+                `What are the main benefits and practical use cases of ${cleanSubject}?`,
+                `What risks, costs, or limitations should beginners know about ${cleanSubject}?`,
+                `How does ${cleanSubject} compare to traditional alternatives?`,
+                `What best practices should you follow when getting started with ${cleanSubject}?`,
+                `What key trends are shaping ${cleanSubject} in 2026 and beyond?`,
+            ],
+            relatedTopicIds: ['getting_started_about', 'security_safety', 'fees_fx_rates'],
+            verifiedFacts: () => [
+                `${cleanSubject} should be evaluated based on real-world utility, transparent costs, operational reliability, and verifiable data rather than promotional hype.`,
+                `Beginners exploring ${cleanSubject} benefit from breaking down core mechanics, fee structures, timeline expectations, and measurable outcomes before committing resources.`,
+                `Every decision involving ${cleanSubject} carries trade-offs, market or operational risks, and evolving industry best practices that warrant independent verification.`,
+            ],
+            shortSummary: () => `${cleanSubject} is best understood by looking at how it operates in practice, what measurable value it provides, what costs or prerequisites apply, and which key risks or limitations to weigh before getting started. Evaluating verified data and transparent documentation helps readers make informed, realistic decisions.`,
+            detailedSections: () => [
+                {
+                    heading: `How ${cleanSubject} Works in Practice`,
+                    body: `At its core, ${cleanSubject} combines specific workflows, underlying infrastructure, and clear operational steps to solve a defined user or business need. Understanding each step from initial setup through ongoing execution prevents avoidable mistakes and sets realistic expectations.`,
+                },
+                {
+                    heading: `Key Advantages & Practical Use Cases`,
+                    body: `Organizations and individuals adopt ${cleanSubject} for efficiency gains, transparency, scalability, and better decision-making visibility. Matching the right approach to your actual goals—rather than chasing broad promises—drives the strongest long-term results.`,
+                },
+                {
+                    heading: `Risks, Costs & What to Verify First`,
+                    body: `Before acting on ${cleanSubject}, review all direct and indirect costs, eligibility or compliance requirements, liquidity or lock-in constraints, and downside scenarios. Responsible research relies on primary documentation and avoids unverified guarantees.`,
+                },
+            ],
+        };
+    }
+    /**
+     * 1. Generate relevant SEO questions based on a selected topic or ANY custom subject/industry.
      */
     async suggestQuestions(params) {
         const count = Math.min(10, Math.max(3, Number(params.count || 6)));
-        const topic = this.resolveTopic(params.customTopic || '', params.topicId);
-        const liveVars = await cms_service_1.cmsService.getPlatformTemplateVars().catch(() => ({}));
+        const customSubject = (params.customTopic || '').trim();
+        const useAvora = customSubject
+            ? this.isAvoraSpecificQuery(customSubject, params.scope === 'AVORA_VERIFIED' ? params.topicId : undefined, params.scope)
+            : this.isAvoraSpecificQuery('', params.topicId, params.scope);
+        const topic = useAvora
+            ? this.resolveTopic(customSubject, params.topicId)
+            : this.buildUniversalTopic(customSubject || 'Digital Finance & Modern Investing');
+        const liveVars = useAvora
+            ? await cms_service_1.cmsService.getPlatformTemplateVars().catch(() => ({}))
+            : {};
         const factsText = topic.verifiedFacts(liveVars).map((f, i) => `${i + 1}. ${f}`).join('\n');
-        const systemPrompt = `You are an Avora Bank educational content strategist. Generate realistic, high-intent SEO questions users ask about Avora Bank strictly grounded in the verified facts below. Never imply guaranteed returns, government deposit insurance, or unverified regulatory licenses. Return valid JSON: {"questions": ["..."]}.`;
-        const userPrompt = `TOPIC: ${params.customTopic?.trim() || topic.label}\nVERIFIED AVORA BANK FACTS:\n${factsText}\nGenerate ${count} clear, practical questions that help prospective users understand Avora Bank transparently.`;
+        const systemPrompt = useAvora
+            ? `You are an Avora Bank educational content strategist. Generate realistic, high-intent SEO questions users ask about Avora Bank strictly grounded in the verified facts below. Never imply guaranteed returns, government deposit insurance, or unverified regulatory licenses. Return valid JSON: {"questions": ["..."]}.`
+            : `You are an expert SEO editor and educational researcher. Generate realistic, high-intent search questions readers ask about the given topic so they can be turned into informative FAQ blogs and guides. Keep questions objective, clear, and free of exaggerated promises. Return valid JSON: {"questions": ["..."]}.`;
+        const userPrompt = useAvora
+            ? `TOPIC: ${customSubject || topic.label}\nVERIFIED AVORA BANK FACTS:\n${factsText}\nGenerate ${count} clear, practical questions that help prospective users understand Avora Bank transparently.`
+            : `TOPIC / NICHE: ${topic.label}\nGenerate ${count} high-value, search-friendly questions people genuinely ask about "${topic.label}" (covering basics, how it works, pros/cons, costs, risks, and practical guidance).`;
         const { parsed, engineUsed } = await this.callGroundedLlmJson(systemPrompt, userPrompt);
         let questions = [];
         if (Array.isArray(parsed?.questions) && parsed.questions.length > 0) {
@@ -682,15 +769,16 @@ class QaContentService {
                 .slice(0, count);
         }
         if (questions.length < count) {
-            const customSubject = params.customTopic?.trim();
             const dynamicPool = [...topic.starterQuestions];
-            if (customSubject) {
+            if (useAvora && customSubject) {
                 dynamicPool.unshift(`How does Avora Bank handle ${customSubject}?`, `What should users know about ${customSubject} on Avora Bank?`, `What security and transparency controls apply to ${customSubject} at Avora Bank?`);
             }
-            for (const relId of topic.relatedTopicIds) {
-                const rel = exports.VERIFIED_KNOWLEDGE_TOPICS.find((t) => t.id === relId);
-                if (rel)
-                    dynamicPool.push(...rel.starterQuestions.slice(0, 2));
+            if (useAvora) {
+                for (const relId of topic.relatedTopicIds) {
+                    const rel = exports.VERIFIED_KNOWLEDGE_TOPICS.find((t) => t.id === relId);
+                    if (rel)
+                        dynamicPool.push(...rel.starterQuestions.slice(0, 2));
+                }
             }
             const seen = new Set(questions.map((q) => q.toLowerCase()));
             for (const cand of dynamicPool) {
@@ -702,36 +790,61 @@ class QaContentService {
                     break;
             }
         }
-        const followUpTopics = topic.relatedTopicIds
-            .map((id) => exports.VERIFIED_KNOWLEDGE_TOPICS.find((t) => t.id === id))
-            .filter(Boolean)
-            .map((t) => ({
-            topicId: t.id,
-            label: t.label,
-            description: t.description,
-        }));
+        const followUpTopics = useAvora
+            ? topic.relatedTopicIds
+                .map((id) => exports.VERIFIED_KNOWLEDGE_TOPICS.find((t) => t.id === id))
+                .filter(Boolean)
+                .map((t) => ({
+                topicId: t.id,
+                label: t.label,
+                description: t.description,
+            }))
+            : [
+                {
+                    topicId: 'universal_custom',
+                    label: `${topic.label} — Risks & Cost Comparison`,
+                    description: `Deep-dive FAQ comparing fees, risks, and alternatives for ${topic.label}.`,
+                },
+                {
+                    topicId: 'universal_custom',
+                    label: `${topic.label} — Beginner Step-by-Step Guide`,
+                    description: `Practical onboarding checklist and common mistakes in ${topic.label}.`,
+                },
+                {
+                    topicId: 'security_safety',
+                    label: 'Avora Bank Security & Compliance',
+                    description: 'Verified Avora Bank platform security & double-entry safeguards.',
+                },
+            ];
         return {
             topicId: topic.id,
-            topicLabel: params.customTopic?.trim() || topic.label,
+            topicLabel: customSubject || topic.label,
+            scopeUsed: useAvora ? 'AVORA_VERIFIED' : 'UNIVERSAL_TOPIC',
             questions,
             followUpTopics,
-            engineUsed,
+            engineUsed: useAvora ? engineUsed : engineUsed.replace('Avora Verified Documentation Engine', 'Universal Educational Q&A Engine'),
         };
     }
     /**
-     * 2. Answer any Avora Bank question using verified platform docs + strict compliance guardrail.
-     * Returns BOTH short-form and detailed educational answers + related questions + follow-up topics.
+     * 2. Answer ANY question (Avora Bank verified docs OR any universal topic/industry)
+     * with short-form + detailed educational answers, related questions, and strict compliance guardrails.
      */
     async answerQuestion(params) {
         const cleanQuestion = String(params.question || '').trim();
         if (cleanQuestion.length < 4) {
             throw new Error('Please enter a clear question (at least 4 characters).');
         }
-        const topic = this.resolveTopic(cleanQuestion, params.topicId);
-        const liveVars = await cms_service_1.cmsService.getPlatformTemplateVars().catch(() => ({}));
+        const useAvora = this.isAvoraSpecificQuery(`${cleanQuestion} ${params.customTopic || ''}`, params.topicId, params.scope);
+        const topic = useAvora
+            ? this.resolveTopic(cleanQuestion, params.topicId)
+            : this.buildUniversalTopic(params.customTopic?.trim() || cleanQuestion.replace(/\?+$/, ''));
+        const liveVars = useAvora
+            ? await cms_service_1.cmsService.getPlatformTemplateVars().catch(() => ({}))
+            : {};
         const verifiedFacts = topic.verifiedFacts(liveVars);
         const isSensitive = Boolean(topic.sensitive || SENSITIVE_QUESTION_REGEX.test(cleanQuestion));
-        const systemPrompt = `You are Avora Bank's Verified Transparency & Compliance Content Engine.
+        const systemPrompt = useAvora
+            ? `You are Avora Bank's Verified Transparency & Compliance Content Engine.
 STRICT RULES:
 1. Answer ONLY using the Verified Avora Bank Facts provided below.
 2. NEVER invent regulatory licenses, government deposit insurance (e.g. FDIC/FSCS), guaranteed returns, principal-protected schemes, or "100% risk-free / unhackable" claims.
@@ -742,13 +855,28 @@ STRICT RULES:
   "detailedAnswer": "Structured multi-paragraph educational answer with ## subheadings separated by blank lines",
   "keyFacts": ["3 to 5 concise verified bullet facts"],
   "relatedQuestions": ["4 relevant follow-up questions a user would ask next"]
+}`
+            : `You are an expert, fact-focused educational author writing transparent Q&A content for a modern digital publication.
+STRICT RULES:
+1. Provide clear, informative, objective, SEO-friendly answers tailored specifically to the user's question.
+2. NEVER fabricate statistics, unverified legal/medical guarantees, FDIC insurance, or "guaranteed returns / 100% risk-free" claims.
+3. Return ONLY valid JSON with keys:
+{
+  "shortAnswer": "Clear, factual 2-4 sentence direct answer suitable for FAQ cards and snippets",
+  "detailedAnswer": "Structured multi-paragraph educational answer with ## subheadings separated by blank lines",
+  "keyFacts": ["3 to 5 concise key takeaways"],
+  "relatedQuestions": ["4 relevant follow-up questions a reader would ask next"]
 }`;
-        const userPrompt = `USER QUESTION: "${cleanQuestion}"
+        const userPrompt = useAvora
+            ? `USER QUESTION: "${cleanQuestion}"
 TOPIC HUB: ${topic.label}
 SENSITIVE COMPLIANCE TOPIC: ${isSensitive ? 'YES — enforce strict factual precision and non-promotional risk disclosure' : 'Standard product education'}
 VERIFIED AVORA BANK DOCUMENTATION FACTS:
 ${verifiedFacts.map((f, i) => `${i + 1}. ${f}`).join('\n')}
-VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', ')}`;
+VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', ')}`
+            : `READER QUESTION: "${cleanQuestion}"
+TOPIC CONTEXT: ${params.customTopic?.trim() || topic.label}
+Provide both a concise direct answer and a detailed educational breakdown with clear ## section headings.`;
         const { parsed, engineUsed } = await this.callGroundedLlmJson(systemPrompt, userPrompt);
         const fallbackShort = topic.shortSummary(liveVars);
         const fallbackDetailed = topic
@@ -767,13 +895,18 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
             ...shortCheck.compliance.flaggedPatterns,
             ...detailedCheck.compliance.flaggedPatterns,
         ]));
+        const universalDisclosure = 'Editorial & Informational Notice: This Q&A article is provided for general educational purposes only and does not constitute personalized financial, legal, or tax advice. Readers should independently verify terms, fees, and risks before making decisions.';
         const complianceCheck = {
             isSensitiveTopic: shortCheck.compliance.isSensitiveTopic || detailedCheck.compliance.isSensitiveTopic,
             guardrailPassed: true,
             sanitizedClaimsCount: shortCheck.compliance.sanitizedClaimsCount + detailedCheck.compliance.sanitizedClaimsCount,
             flaggedPatterns: mergedFlagged,
-            verifiedSourcesUsed: topic.sources,
-            complianceDisclosure: shortCheck.compliance.complianceDisclosure || detailedCheck.compliance.complianceDisclosure,
+            verifiedSourcesUsed: useAvora ? topic.sources : [],
+            complianceDisclosure: useAvora
+                ? shortCheck.compliance.complianceDisclosure || detailedCheck.compliance.complianceDisclosure
+                : isSensitive
+                    ? universalDisclosure
+                    : null,
         };
         const keyFacts = Array.isArray(parsed?.keyFacts) && parsed.keyFacts.length >= 2
             ? parsed.keyFacts
@@ -787,10 +920,12 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
             relatedPool.push(...parsed.relatedQuestions.map((q) => String(q || '').trim()));
         }
         relatedPool.push(...topic.starterQuestions);
-        for (const relId of topic.relatedTopicIds) {
-            const rel = exports.VERIFIED_KNOWLEDGE_TOPICS.find((t) => t.id === relId);
-            if (rel)
-                relatedPool.push(...rel.starterQuestions.slice(0, 2));
+        if (useAvora) {
+            for (const relId of topic.relatedTopicIds) {
+                const rel = exports.VERIFIED_KNOWLEDGE_TOPICS.find((t) => t.id === relId);
+                if (rel)
+                    relatedPool.push(...rel.starterQuestions.slice(0, 2));
+            }
         }
         const askedLower = cleanQuestion.toLowerCase();
         const seenRel = new Set([askedLower]);
@@ -804,14 +939,27 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
             if (relatedQuestions.length >= 5)
                 break;
         }
-        const followUpTopics = topic.relatedTopicIds
-            .map((id) => exports.VERIFIED_KNOWLEDGE_TOPICS.find((t) => t.id === id))
-            .filter(Boolean)
-            .map((t) => ({
-            topicId: t.id,
-            label: t.label,
-            description: t.description,
-        }));
+        const followUpTopics = useAvora
+            ? topic.relatedTopicIds
+                .map((id) => exports.VERIFIED_KNOWLEDGE_TOPICS.find((t) => t.id === id))
+                .filter(Boolean)
+                .map((t) => ({
+                topicId: t.id,
+                label: t.label,
+                description: t.description,
+            }))
+            : [
+                {
+                    topicId: 'universal_custom',
+                    label: `${topic.label} — Deep Dive & Risks`,
+                    description: `Explore detailed risk factors and practical tradeoffs for ${topic.label}.`,
+                },
+                {
+                    topicId: 'security_safety',
+                    label: 'Security & Risk Governance',
+                    description: 'Verified platform security and compliance framework.',
+                },
+            ];
         return {
             question: cleanQuestion,
             topicId: topic.id,
@@ -823,8 +971,39 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
             relatedQuestions,
             followUpTopics,
             complianceCheck,
-            engineUsed,
+            engineUsed: useAvora
+                ? engineUsed
+                : engineUsed.replace('Avora Verified Documentation Engine', 'Universal Educational Q&A Engine'),
         };
+    }
+    /**
+     * Autonomous helper: given ANY topic string (e.g. "Bitcoin", "Dubai Real Estate", "Avora Bank P2P"),
+     * auto-generates 4 SEO questions, answers them cleanly, and publishes a complete Multi-FAQ SEO Blog!
+     */
+    async generateAutoQaBlogForTopic(params) {
+        const cleanTopic = String(params.topic || '').trim();
+        if (!cleanTopic)
+            throw new Error('Topic is required for automated Q&A blog generation.');
+        const useAvora = this.isAvoraSpecificQuery(cleanTopic, undefined, 'AUTO');
+        const suggested = await this.suggestQuestions({
+            customTopic: cleanTopic,
+            scope: useAvora ? 'AVORA_VERIFIED' : 'UNIVERSAL_TOPIC',
+            count: Math.min(6, Math.max(3, Number(params.questionCount || 4))),
+        });
+        const items = suggested.questions.map((q) => ({
+            question: q,
+            topicId: suggested.topicId,
+        }));
+        return this.generateBlogFromQA({
+            items,
+            articleFormat: params.articleFormat || 'FAQ_BLOG',
+            customTitle: `${cleanTopic}: ${items.length} Essential Questions Answered (${new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })})`,
+            category: params.category,
+            customTopic: cleanTopic,
+            scope: useAvora ? 'AVORA_VERIFIED' : 'UNIVERSAL_TOPIC',
+            includeComplianceBox: true,
+            autoPublish: params.autoPublish !== false,
+        });
     }
     /**
      * 3. Convert 1 Q&A or multiple selected FAQs into an SEO-ready Short Article, FAQ Blog, or Detailed Educational Guide.
@@ -844,10 +1023,12 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
             : rawItems.length > 1
                 ? 'FAQ_BLOG'
                 : 'DETAILED_GUIDE';
-        // Ensure every Q&A item has a verified, guardrail-checked answer
         const answeredItems = [];
         for (const item of rawItems.slice(0, 12)) {
-            const topic = this.resolveTopic(item.question, item.topicId);
+            const useAvora = this.isAvoraSpecificQuery(`${item.question} ${params.customTopic || ''}`, item.topicId, params.scope);
+            const topic = useAvora
+                ? this.resolveTopic(item.question, item.topicId)
+                : this.buildUniversalTopic(params.customTopic?.trim() || item.question.replace(/\?+$/, ''));
             if (item.answer && item.answer.trim().length >= 25) {
                 const checked = this.validateAndSanitizeCompliance(item.answer.trim(), item.question, topic);
                 answeredItems.push({
@@ -856,7 +1037,11 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
                     detailedAnswer: checked.sanitizedText,
                     keyFacts: topic.verifiedFacts({}).slice(0, 2),
                     topic,
-                    compliance: checked.compliance,
+                    useAvora,
+                    compliance: {
+                        ...checked.compliance,
+                        verifiedSourcesUsed: useAvora ? checked.compliance.verifiedSourcesUsed : [],
+                    },
                     relatedQuestions: topic.starterQuestions.slice(0, 2),
                 });
             }
@@ -864,6 +1049,8 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
                 const ans = await this.answerQuestion({
                     question: item.question,
                     topicId: topic.id,
+                    customTopic: params.customTopic,
+                    scope: useAvora ? 'AVORA_VERIFIED' : 'UNIVERSAL_TOPIC',
                     format: articleFormat === 'SHORT_SEO_POST' ? 'SHORT' : 'DETAILED',
                 });
                 answeredItems.push({
@@ -872,12 +1059,14 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
                     detailedAnswer: ans.detailedAnswer,
                     keyFacts: ans.keyFacts,
                     topic,
+                    useAvora,
                     compliance: ans.complianceCheck,
                     relatedQuestions: ans.relatedQuestions,
                 });
             }
         }
         const primaryTopic = answeredItems[0].topic;
+        const isAvoraArticle = answeredItems.some((a) => a.useAvora);
         const isMulti = answeredItems.length > 1;
         const anySensitive = answeredItems.some((a) => a.compliance.isSensitiveTopic);
         const allSourcesMap = new Map();
@@ -889,20 +1078,30 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
         const verifiedSourcesUsed = Array.from(allSourcesMap.values());
         // Construct SEO Title, Summary, Tags, Key Takeaways & Structured Body
         const defaultTitle = isMulti
-            ? `${primaryTopic.label}: ${answeredItems.length} Essential Questions Answered About Avora Bank`
+            ? isAvoraArticle
+                ? `${primaryTopic.label}: ${answeredItems.length} Essential Questions Answered About Avora Bank`
+                : `${primaryTopic.label}: ${answeredItems.length} Essential Questions Answered`
             : articleFormat === 'SHORT_SEO_POST'
-                ? `${answeredItems[0].question.replace(/\?+$/, '')}? Verified Avora Bank Guide`
-                : `${answeredItems[0].question.replace(/\?+$/, '')}? Complete Guide to Avora Bank`;
+                ? isAvoraArticle
+                    ? `${answeredItems[0].question.replace(/\?+$/, '')}? Verified Avora Bank Guide`
+                    : `${answeredItems[0].question.replace(/\?+$/, '')}? Quick Guide`
+                : isAvoraArticle
+                    ? `${answeredItems[0].question.replace(/\?+$/, '')}? Complete Guide to Avora Bank`
+                    : `${answeredItems[0].question.replace(/\?+$/, '')}? Complete Educational Guide`;
         const title = (params.customTitle || '').trim() || defaultTitle;
         const category = (params.category || '').trim() || primaryTopic.category;
         const introParagraph = isMulti
-            ? `Transparency starts with clear, verifiable answers. In this official Avora Bank FAQ guide, we answer ${answeredItems.length} of the most common questions users ask about ${primaryTopic.label.toLowerCase()}—grounded directly in Avora Bank’s published security architecture, terms of service, and risk disclosures.`
-            : `Understanding how a digital financial platform operates is essential before moving funds or placing trades. Below is a verified, plain-English answer to "${answeredItems[0].question}" based strictly on Avora Bank’s official documentation and technical architecture.`;
+            ? isAvoraArticle
+                ? `Transparency starts with clear, verifiable answers. In this official Avora Bank FAQ guide, we answer ${answeredItems.length} of the most common questions users ask about ${primaryTopic.label.toLowerCase()}—grounded directly in Avora Bank’s published security architecture, terms of service, and risk disclosures.`
+                : `Finding clear, well-structured answers saves time and improves decision-making. In this comprehensive FAQ guide, we answer ${answeredItems.length} key questions about ${primaryTopic.label} with practical insights, verified takeaways, and transparent context.`
+            : isAvoraArticle
+                ? `Understanding how a digital financial platform operates is essential before moving funds or placing trades. Below is a verified, plain-English answer to "${answeredItems[0].question}" based strictly on Avora Bank’s official documentation and technical architecture.`
+                : `Below is a clear, structured, plain-English guide answering "${answeredItems[0].question}"—covering practical mechanics, key takeaways, and important considerations to keep in mind.`;
         const bodyBlocks = [introParagraph];
         if (articleFormat === 'SHORT_SEO_POST' && !isMulti) {
             bodyBlocks.push(`## Quick Answer: ${answeredItems[0].question}\n${answeredItems[0].shortAnswer}`);
             if (answeredItems[0].keyFacts.length > 0) {
-                bodyBlocks.push(`## Key Verified Facts at a Glance\n${answeredItems[0].keyFacts.map((f) => `- ${f}`).join('\n')}`);
+                bodyBlocks.push(`## Key Takeaways at a Glance\n${answeredItems[0].keyFacts.map((f) => `- ${f}`).join('\n')}`);
             }
         }
         else if (isMulti || articleFormat === 'FAQ_BLOG') {
@@ -915,18 +1114,19 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
             }
         }
         else {
-            // Single Q&A Detailed Educational Guide
             const it = answeredItems[0];
             bodyBlocks.push(`## Direct Answer\n${it.shortAnswer}`);
             bodyBlocks.push(it.detailedAnswer);
         }
-        if (verifiedSourcesUsed.length > 0) {
+        if (isAvoraArticle && verifiedSourcesUsed.length > 0) {
             bodyBlocks.push(`## Verified Avora Bank Documentation References\nReaders can independently verify the policies referenced in this guide across Avora Bank’s official documentation: ${verifiedSourcesUsed
                 .map((s) => `${s.title} (${s.path})`)
                 .join(', ')}.`);
         }
         if (params.includeComplianceBox !== false && anySensitive) {
-            bodyBlocks.push(`## Transparency & Risk Disclosure\n${SENSITIVE_DISCLOSURE_TEXT}`);
+            bodyBlocks.push(isAvoraArticle
+                ? `## Transparency & Risk Disclosure\n${SENSITIVE_DISCLOSURE_TEXT}`
+                : `## Editorial & Risk Notice\nThis educational article is for informational purposes only and does not constitute guaranteed outcomes, personalized financial advice, or legal counsel. Always verify primary sources and terms before acting.`);
         }
         const rawFullContent = bodyBlocks.join('\n\n');
         const finalCheck = this.validateAndSanitizeCompliance(rawFullContent, answeredItems.map((a) => a.question).join(' '), primaryTopic);
@@ -942,15 +1142,15 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
                 break;
         }
         const summaryRaw = isMulti
-            ? `Fact-based answers to ${answeredItems.length} frequently asked questions about Avora Bank (${answeredItems
+            ? `Clear, structured answers to ${answeredItems.length} essential questions on ${primaryTopic.label} (${answeredItems
                 .slice(0, 2)
                 .map((a) => a.question)
-                .join(' ')}). Verified against official Avora Bank documentation.`
+                .join(' ')}).`
             : answeredItems[0].shortAnswer.slice(0, 260);
         const summary = this.validateAndSanitizeCompliance(summaryRaw, answeredItems[0].question, primaryTopic).sanitizedText;
         const wordCount = finalCheck.sanitizedText.split(/\s+/).filter(Boolean).length;
         const readMinutes = Math.max(2, Math.ceil(wordCount / 190));
-        const tagsSet = new Set(['Avora Bank', 'FAQ', primaryTopic.category]);
+        const tagsSet = new Set(isAvoraArticle ? ['Avora Bank', 'FAQ', primaryTopic.category] : [primaryTopic.label.slice(0, 40), 'FAQ', primaryTopic.category]);
         if (isMulti)
             tagsSet.add('Q&A Guide');
         if (anySensitive)
@@ -979,8 +1179,8 @@ VERIFIED SOURCES: ${topic.sources.map((s) => `${s.title} (${s.path})`).join(', '
             category,
             tags,
             keyTakeaways: takeaways,
-            authorName: 'Avora Transparency & Education Desk',
-            authorRole: 'Verified Platform Documentation Team',
+            authorName: isAvoraArticle ? 'Avora Transparency & Education Desk' : 'Editorial Research Desk',
+            authorRole: isAvoraArticle ? 'Verified Platform Documentation Team' : 'Educational Q&A Content Desk',
             readTime: `${readMinutes} min read`,
             coverImage: primaryTopic.coverImage,
             articleFormat,

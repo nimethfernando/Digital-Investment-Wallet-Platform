@@ -30,10 +30,11 @@ export class QaContentController {
 
   async adminSuggestQuestions(req: Request, res: Response, next: NextFunction) {
     try {
-      const { topicId, customTopic, count } = req.body || {};
+      const { topicId, customTopic, scope, count } = req.body || {};
       const data = await qaContentService.suggestQuestions({
         topicId: topicId ? String(topicId) : undefined,
         customTopic: customTopic ? String(customTopic) : undefined,
+        scope: scope === 'AVORA_VERIFIED' || scope === 'UNIVERSAL_TOPIC' ? scope : 'AUTO',
         count: count ? Number(count) : 6,
       });
       res.json({ success: true, data });
@@ -44,10 +45,12 @@ export class QaContentController {
 
   async adminAnswerQuestion(req: Request, res: Response, next: NextFunction) {
     try {
-      const { question, topicId, format } = req.body || {};
+      const { question, topicId, customTopic, scope, format } = req.body || {};
       const data = await qaContentService.answerQuestion({
         question: String(question || ''),
         topicId: topicId ? String(topicId) : undefined,
+        customTopic: customTopic ? String(customTopic) : undefined,
+        scope: scope === 'AVORA_VERIFIED' || scope === 'UNIVERSAL_TOPIC' ? scope : 'AUTO',
         format: format === 'DETAILED' ? 'DETAILED' : 'SHORT',
       });
       res.json({ success: true, data });
@@ -58,12 +61,23 @@ export class QaContentController {
 
   async adminGenerateBlogFromQa(req: Request, res: Response, next: NextFunction) {
     try {
-      const { items, articleFormat, customTitle, category, includeComplianceBox, autoPublish } = req.body || {};
+      const {
+        items,
+        articleFormat,
+        customTitle,
+        category,
+        customTopic,
+        scope,
+        includeComplianceBox,
+        autoPublish,
+      } = req.body || {};
       const data = await qaContentService.generateBlogFromQA({
         items: Array.isArray(items) ? items : [],
         articleFormat,
         customTitle,
         category,
+        customTopic,
+        scope: scope === 'AVORA_VERIFIED' || scope === 'UNIVERSAL_TOPIC' ? scope : 'AUTO',
         includeComplianceBox,
         autoPublish: Boolean(autoPublish),
       });
