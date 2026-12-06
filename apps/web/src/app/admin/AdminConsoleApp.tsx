@@ -452,6 +452,21 @@ export default function AdminPortalPage() {
   const [inquiryAdminNotes, setInquiryAdminNotes] = useState('');
   const [inquirySaving, setInquirySaving] = useState(false);
   const pendingSelectInquiryIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (disputesSubTab !== 'inquiries' || !pendingSelectInquiryIdRef.current || contactInquiries.length === 0) return;
+    const targetRef = String(pendingSelectInquiryIdRef.current).toUpperCase();
+    const matched = contactInquiries.find((i: any) => {
+      const fullId = String(i.id || '').toUpperCase();
+      const shortCode = `INQ-${fullId.slice(0, 8)}`;
+      return fullId === targetRef || shortCode === targetRef || `INQ-${fullId}` === targetRef;
+    });
+    if (matched) {
+      setSelectedInquiry(matched);
+      setInquiryAdminNotes(matched.adminNotes || '');
+      pendingSelectInquiryIdRef.current = null;
+    }
+  }, [disputesSubTab, contactInquiries]);
   const [adminPackages, setAdminPackages] = useState<any[]>([]);
   const [adminFdEarlyRedemptions, setAdminFdEarlyRedemptions] = useState<any[]>([]);
   const [fdErProcessingId, setFdErProcessingId] = useState<string | null>(null);
@@ -704,6 +719,14 @@ export default function AdminPortalPage() {
           setDepStatusFilter('PENDING');
         } else if (tabParam === 'alerts' && refParam) {
           setPendingSearch(refParam);
+        } else if (tabParam === 'disputes' && refParam) {
+          if (/^INQ-/i.test(refParam)) {
+            pendingSelectInquiryIdRef.current = refParam;
+            setDisputesSubTab('inquiries');
+          } else {
+            setDisputesSubTab('tickets');
+            setTicketSearch(refParam);
+          }
         }
       } else if (defaultToOverview && activeTabRef.current !== 'overview') {
         suppressAdminTabHistoryRef.current = true;
@@ -1106,13 +1129,27 @@ export default function AdminPortalPage() {
         );
         setContactInquiries(nonNewsletterInquiries);
         if (pendingSelectInquiryIdRef.current) {
-          const matched = nonNewsletterInquiries.find((i: any) => i.id === pendingSelectInquiryIdRef.current);
+          const targetRef = String(pendingSelectInquiryIdRef.current).toUpperCase();
+          const matched = nonNewsletterInquiries.find((i: any) => {
+            const fullId = String(i.id || '').toUpperCase();
+            const shortCode = `INQ-${fullId.slice(0, 8)}`;
+            return fullId === targetRef || shortCode === targetRef || `INQ-${fullId}` === targetRef;
+          });
           if (matched) {
             setSelectedInquiry(matched);
             setInquiryAdminNotes(matched.adminNotes || '');
             setDisputesSubTab('inquiries');
           }
           pendingSelectInquiryIdRef.current = null;
+        } else if (
+          nonNewsletterInquiries.some((i: any) => i.status === 'NEW') &&
+          !selectedInquiry
+        ) {
+          const newest = nonNewsletterInquiries.find((i: any) => i.status === 'NEW') || nonNewsletterInquiries[0];
+          if (newest) {
+            setSelectedInquiry(newest);
+            setInquiryAdminNotes(newest.adminNotes || '');
+          }
         }
       } catch (e) {
         console.error('Failed to load tickets & inquiries:', e);
@@ -9410,6 +9447,34 @@ export default function AdminPortalPage() {
                 Refresh Queue
               </button>
             </div>
+
+            {disputesSubTab === 'tickets' && contactInquiries.some((i) => i.status === 'NEW') && (
+              <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs text-amber-200">
+                  <Mail className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>
+                    <strong className="text-amber-300">
+                      {contactInquiries.filter((i) => i.status === 'NEW').length} new message(s)
+                    </strong>{' '}
+                    submitted via the public <strong>Send an Official Inquiry</strong> form (<code>/contact</code>) are waiting for Admin review.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDisputesSubTab('inquiries');
+                    const newest = contactInquiries.find((i) => i.status === 'NEW') || contactInquiries[0];
+                    if (newest) {
+                      setSelectedInquiry(newest);
+                      setInquiryAdminNotes(newest.adminNotes || '');
+                    }
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  Open Contact Inquiries →
+                </button>
+              </div>
+            )}
 
             {disputesSubTab === 'inquiries' ? (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
