@@ -2730,69 +2730,210 @@ export default function AdminPortalPage() {
   return (
     <div className="min-h-screen bg-slate-950 text-white font-sans">
       
-      {/* Top Header */}
-      <header className="border-b border-slate-800 bg-slate-900/50 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-rose-600 to-red-600 flex items-center justify-center font-black text-sm shadow-md">
-              A
+      {/* Top Admin Command Header (2-Row Institutional Layout — never crushes logo or wraps awkwardly) */}
+      <header className="border-b border-slate-800 bg-slate-900/70 backdrop-blur-md relative z-30">
+        <div className="max-w-[1480px] mx-auto px-4 sm:px-6 py-3.5 space-y-3">
+          {/* Row 1: Brand Identity + Global Search & Utility Controls */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 shrink-0">
+              <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-tr from-rose-600 to-red-600 flex items-center justify-center font-black text-base text-white shadow-lg shadow-rose-950/50">
+                A
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-sm sm:text-base font-black tracking-tight text-white flex flex-wrap items-center gap-2">
+                  <span className="whitespace-nowrap">AVORA BANK · GLOBAL ADMIN CONTROL</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-500/20 text-rose-400 border border-rose-500/30 whitespace-nowrap">
+                    {user?.role}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    ONLINE
+                  </span>
+                </h1>
+                <p className="text-[11px] text-slate-400 font-mono truncate">
+                  Institutional Core Ledger, Compliance &amp; Settlement Desk
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-base font-black tracking-tight text-white flex items-center gap-2">
-                AVORA BANK · GLOBAL ADMIN CONTROL
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-500/20 text-rose-400 border border-rose-500/30">
-                  {user?.role}
-                </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  ONLINE
-                </span>
-              </h1>
-              <p className="text-[11px] text-slate-400 font-mono">
-                Institutional Core Ledger, Compliance &amp; Settlement Desk
-              </p>
+
+            <div className="flex items-center gap-2 flex-wrap xl:justify-end">
+              {/* Global Transaction ID Inspector Search */}
+              <form onSubmit={(e) => handleTransactionLookup(e)} className="relative flex items-center">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+                <input
+                  type="text"
+                  value={txLookupQuery}
+                  onChange={(e) => setTxLookupQuery(e.target.value)}
+                  placeholder="Search TX / DEP / WTH / INV ID..."
+                  className="w-52 sm:w-64 pl-8 pr-16 py-1.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-slate-600 focus:border-emerald-500 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
+                  title="Search any Ledger Transaction ID, Deposit, Withdrawal, Package, Venture, P2P, OTC or Remittance reference"
+                />
+                <button
+                  type="submit"
+                  className="absolute right-1 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-[10px] font-bold text-slate-200 hover:text-white transition-colors cursor-pointer"
+                >
+                  Lookup
+                </button>
+              </form>
+
+              {/* Real-Time Notification Bell & Popover Drawer */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotificationDrawerOpen((prev) => !prev)}
+                  className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer relative whitespace-nowrap ${
+                    (commandCenterSummary?.overdueCount ?? 0) > 0 || (commandCenterSummary?.yieldDueCount ?? 0) > 0
+                      ? 'bg-amber-500/15 border-amber-500/50 text-amber-300 hover:bg-amber-500/25'
+                      : 'border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800'
+                  }`}
+                  title="Admin Notifications & Due / Pending Queue"
+                >
+                  <Bell className={`w-3.5 h-3.5 shrink-0 ${(commandCenterSummary?.overdueCount ?? 0) > 0 ? 'text-rose-400 animate-pulse' : 'text-amber-400'}`} />
+                  <span className="hidden sm:inline">Alerts</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black font-mono leading-none ${
+                      (commandCenterSummary?.overdueCount ?? 0) > 0
+                        ? 'bg-rose-600 text-white'
+                        : (commandCenterSummary?.totalAlertsCount ?? 0) > 0
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {commandCenterSummary?.totalAlertsCount ?? 0}
+                  </span>
+                </button>
+
+                {notificationDrawerOpen && (
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-slate-950 border border-slate-800 shadow-2xl z-50 p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                      <div>
+                        <p className="text-xs font-black text-white flex items-center gap-1.5">
+                          <Bell className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Admin Alert Center</span>
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          {commandCenterSummary?.yieldDueCount ?? 0} yield due • {commandCenterSummary?.overdueCount ?? 0} overdue • {commandCenterSummary?.totalPendingCount ?? 0} pending
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setNotificationDrawerOpen(false)}
+                        className="text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                      {(!commandCenterSummary?.alerts || commandCenterSummary.alerts.length === 0) ? (
+                        <div className="p-4 text-center text-xs text-slate-500">
+                          No active alerts or overdue requests right now.
+                        </div>
+                      ) : (
+                        commandCenterSummary.alerts.slice(0, 8).map((al: any) => (
+                          <button
+                            key={al.id}
+                            type="button"
+                            onClick={() => {
+                              setNotificationDrawerOpen(false);
+                              setActiveTab('alerts');
+                            }}
+                            className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer space-y-1 ${
+                              al.isOverdue
+                                ? 'bg-rose-950/30 border-rose-500/40 hover:border-rose-400'
+                                : al.urgency === 'DUE_TODAY'
+                                ? 'bg-emerald-950/25 border-emerald-500/40 hover:border-emerald-400'
+                                : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-black uppercase font-mono text-amber-300 truncate">
+                                {al.typeLabel} • {al.code}
+                              </span>
+                              <span
+                                className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase whitespace-nowrap ${
+                                  al.isOverdue
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : al.urgency === 'DUE_TODAY'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-slate-800 text-slate-300'
+                                }`}
+                              >
+                                {al.ageLabel}
+                              </span>
+                            </div>
+                            <p className="text-xs font-bold text-white truncate">{al.title}</p>
+                            <p className="text-[10px] text-slate-400 truncate">
+                              {al.customerName} ({al.customerEmail})
+                            </p>
+                          </button>
+                        ))
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotificationDrawerOpen(false);
+                        setActiveTab('alerts');
+                      }}
+                      className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black transition-colors cursor-pointer"
+                    >
+                      Open Full Alerts &amp; Pending Queue ({commandCenterSummary?.totalActionItems ?? 0}) →
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={() => loadData()}
+                className="text-xs font-bold text-slate-300 hover:text-white px-3 py-1.5 rounded-xl border border-slate-800 hover:bg-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                title={lastSyncedTime ? `Last synced: ${lastSyncedTime}` : 'Sync all data'}
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span className="hidden md:inline">{lastSyncedTime ? `Synced ${lastSyncedTime}` : 'Sync Data'}</span>
+              </button>
+              <button
+                onClick={handlePurgeDemoData}
+                disabled={purgingDemo}
+                className="text-xs font-bold text-amber-400 hover:text-amber-300 px-3 py-1.5 rounded-xl border border-amber-500/30 hover:bg-amber-500/10 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden lg:inline">{purgingDemo ? 'Purging...' : 'Purge Demo'}</span>
+              </button>
+              <Link
+                href="/dashboard"
+                className="text-xs font-bold text-slate-300 hover:text-white px-3 py-1.5 rounded-xl border border-slate-800 hover:bg-slate-800 transition-colors whitespace-nowrap"
+              >
+                Client Dashboard
+              </Link>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
-            {/* Global Transaction ID Inspector Search */}
-            <form onSubmit={(e) => handleTransactionLookup(e)} className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
-              <input
-                type="text"
-                value={txLookupQuery}
-                onChange={(e) => setTxLookupQuery(e.target.value)}
-                placeholder="Search TX / DEP / WTH / INV ID..."
-                className="w-48 sm:w-64 pl-8 pr-16 py-1.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-slate-600 focus:border-emerald-500 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
-                title="Search any Ledger Transaction ID, Deposit, Withdrawal, Package, Venture, P2P, OTC or Remittance reference"
-              />
-              <button
-                type="submit"
-                className="absolute right-1 px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-[10px] font-bold text-slate-200 hover:text-white transition-colors cursor-pointer"
-              >
-                Lookup
-              </button>
-            </form>
-
+          {/* Row 2: Dedicated Quick-Action Operations Ribbon */}
+          <div className="flex items-center gap-2 flex-wrap pt-2.5 border-t border-slate-800/80">
+            <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 mr-1 hidden sm:inline">
+              Quick Ops:
+            </span>
             <button
               onClick={() => { setActionTargetUser(null); setOnboardModalOpen(true); }}
               className="text-xs font-black bg-rose-600 hover:bg-rose-500 text-white px-3 py-1.5 rounded-xl transition-all shadow-md shadow-rose-600/30 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <UserPlus className="w-3.5 h-3.5" />
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
               <span>+ Onboard Client</span>
             </button>
             <button
               onClick={() => { setActionTargetUser(null); setDeployPackageModalOpen(true); }}
               className="text-xs font-black bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded-xl transition-all shadow-md shadow-amber-600/30 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <Package className="w-3.5 h-3.5" />
+              <Package className="w-3.5 h-3.5 shrink-0" />
               <span>+ Deploy FD</span>
             </button>
             <button
               onClick={() => { setActionTargetUser(null); setManualDepositModalOpen(true); }}
               className="text-xs font-black bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-xl transition-all shadow-md shadow-emerald-600/30 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <Coins className="w-3.5 h-3.5" />
+              <Coins className="w-3.5 h-3.5 shrink-0" />
               <span>+ Credit Deposit</span>
             </button>
             <button
@@ -2801,7 +2942,7 @@ export default function AdminPortalPage() {
               className="text-xs font-black bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-xl transition-all shadow-md shadow-indigo-600/30 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               title="Directly activate P2P Merchant Desk by Email"
             >
-              <TrendingUp className="w-3.5 h-3.5" />
+              <TrendingUp className="w-3.5 h-3.5 shrink-0" />
               <span>+ P2P Desk</span>
             </button>
             <button
@@ -2810,7 +2951,7 @@ export default function AdminPortalPage() {
               className="text-xs font-black bg-teal-600 hover:bg-teal-500 text-white px-3 py-1.5 rounded-xl transition-all shadow-md shadow-teal-600/30 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               title="Directly activate institutional OTC Desk by Email"
             >
-              <Building2 className="w-3.5 h-3.5" />
+              <Building2 className="w-3.5 h-3.5 shrink-0" />
               <span>+ OTC Desk</span>
             </button>
             <button
@@ -2838,141 +2979,9 @@ export default function AdminPortalPage() {
               className="text-xs font-black bg-cyan-600 hover:bg-cyan-500 text-white px-3 py-1.5 rounded-xl transition-all shadow-md shadow-cyan-600/30 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               title="Download complete 8-Sheet Master Excel Workbook (.xls) of all platform data"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 shrink-0" />
               <span>Excel Backup</span>
             </button>
-
-            {/* Real-Time Notification Bell & Popover Drawer */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setNotificationDrawerOpen((prev) => !prev)}
-                className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer relative ${
-                  (commandCenterSummary?.overdueCount ?? 0) > 0 || (commandCenterSummary?.yieldDueCount ?? 0) > 0
-                    ? 'bg-amber-500/15 border-amber-500/50 text-amber-300 hover:bg-amber-500/25'
-                    : 'border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800'
-                }`}
-                title="Admin Notifications & Due / Pending Queue"
-              >
-                <Bell className={`w-3.5 h-3.5 ${(commandCenterSummary?.overdueCount ?? 0) > 0 ? 'text-rose-400 animate-pulse' : 'text-amber-400'}`} />
-                <span className="hidden sm:inline">Alerts</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black font-mono ${
-                    (commandCenterSummary?.overdueCount ?? 0) > 0
-                      ? 'bg-rose-600 text-white'
-                      : (commandCenterSummary?.totalAlertsCount ?? 0) > 0
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'bg-slate-800 text-slate-400'
-                  }`}
-                >
-                  {commandCenterSummary?.totalAlertsCount ?? 0}
-                </span>
-              </button>
-
-              {notificationDrawerOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-slate-950 border border-slate-800 shadow-2xl z-50 p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-                    <div>
-                      <p className="text-xs font-black text-white flex items-center gap-1.5">
-                        <Bell className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Admin Alert Center</span>
-                      </p>
-                      <p className="text-[10px] text-slate-400">
-                        {commandCenterSummary?.yieldDueCount ?? 0} yield due • {commandCenterSummary?.overdueCount ?? 0} overdue • {commandCenterSummary?.totalPendingCount ?? 0} pending
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setNotificationDrawerOpen(false)}
-                      className="text-slate-400 hover:text-white cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
-                    {(!commandCenterSummary?.alerts || commandCenterSummary.alerts.length === 0) ? (
-                      <div className="p-4 text-center text-xs text-slate-500">
-                        No active alerts or overdue requests right now.
-                      </div>
-                    ) : (
-                      commandCenterSummary.alerts.slice(0, 8).map((al: any) => (
-                        <button
-                          key={al.id}
-                          type="button"
-                          onClick={() => {
-                            setNotificationDrawerOpen(false);
-                            setActiveTab('alerts');
-                          }}
-                          className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer space-y-1 ${
-                            al.isOverdue
-                              ? 'bg-rose-950/30 border-rose-500/40 hover:border-rose-400'
-                              : al.urgency === 'DUE_TODAY'
-                              ? 'bg-emerald-950/25 border-emerald-500/40 hover:border-emerald-400'
-                              : 'bg-slate-900 border-slate-800 hover:border-slate-700'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-black uppercase font-mono text-amber-300 truncate">
-                              {al.typeLabel} • {al.code}
-                            </span>
-                            <span
-                              className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase whitespace-nowrap ${
-                                al.isOverdue
-                                  ? 'bg-rose-500/20 text-rose-300'
-                                  : al.urgency === 'DUE_TODAY'
-                                  ? 'bg-emerald-500/20 text-emerald-300'
-                                  : 'bg-slate-800 text-slate-300'
-                              }`}
-                            >
-                              {al.ageLabel}
-                            </span>
-                          </div>
-                          <p className="text-xs font-bold text-white truncate">{al.title}</p>
-                          <p className="text-[10px] text-slate-400 truncate">
-                            {al.customerName} ({al.customerEmail})
-                          </p>
-                        </button>
-                      ))
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNotificationDrawerOpen(false);
-                      setActiveTab('alerts');
-                    }}
-                    className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black transition-colors cursor-pointer"
-                  >
-                    Open Full Alerts &amp; Pending Queue ({commandCenterSummary?.totalActionItems ?? 0}) →
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <button
-              onClick={() => loadData()}
-              className="text-xs font-bold text-slate-300 hover:text-white px-3 py-1.5 rounded-xl border border-slate-800 hover:bg-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-              title={lastSyncedTime ? `Last synced: ${lastSyncedTime}` : 'Sync all data'}
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-rose-400" />
-              <span className="hidden md:inline">{lastSyncedTime ? `Synced ${lastSyncedTime}` : 'Sync Data'}</span>
-            </button>
-            <button
-              onClick={handlePurgeDemoData}
-              disabled={purgingDemo}
-              className="text-xs font-bold text-amber-400 hover:text-amber-300 px-3 py-1.5 rounded-xl border border-amber-500/30 hover:bg-amber-500/10 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">{purgingDemo ? 'Purging...' : 'Purge Demo'}</span>
-            </button>
-            <Link
-              href="/dashboard"
-              className="text-xs font-bold text-slate-400 hover:text-white px-3 py-1.5 rounded-xl border border-slate-800 hover:bg-slate-800 transition-colors"
-            >
-              Client Dashboard
-            </Link>
           </div>
         </div>
       </header>

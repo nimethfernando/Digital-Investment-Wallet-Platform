@@ -548,24 +548,24 @@ export const Header: React.FC = () => {
               </button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl py-2 z-[60]">
+                <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl py-2 z-[60]">
                   <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 space-y-1">
                     <p className="text-[11px] font-medium text-slate-400">Avora Private Banking</p>
                     <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{user.email}</p>
                     <div className="flex items-center gap-1.5 pt-1">
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                        <ShieldCheck className="w-2.5 h-2.5" />
+                        <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
                         {user.role}
                       </span>
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
                           user.isAvailable === false
                             ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                             : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                         }`}
                       >
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                             user.isAvailable === false ? 'bg-slate-400' : 'bg-emerald-500'
                           }`}
                         />
@@ -574,30 +574,30 @@ export const Header: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Unified P2P + OTC + Service Availability Toggle */}
-                  <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                        P2P Marketplace Status
+                  {/* Independent P2P Marketplace Availability Toggle */}
+                  <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2.5">
+                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                        P2P Status
                       </span>
                       <button
                         type="button"
                         onClick={() => updateAvailability(user.isAvailable === false)}
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-black transition-all cursor-pointer flex items-center gap-1.5 ${
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                           user.isAvailable === false
-                            ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-600 hover:text-white'
-                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-slate-800 hover:text-white'
+                            ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-emerald-600 hover:text-white'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 hover:bg-slate-800 hover:text-white'
                         }`}
                       >
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                             user.isAvailable === false ? 'bg-slate-400' : 'bg-emerald-500'
                           }`}
                         />
                         <span>{user.isAvailable === false ? 'Go Online' : 'Mark Offline'}</span>
                       </button>
                     </div>
-                    <p className="text-[10px] text-slate-400 leading-tight">
+                    <p className="text-[10px] text-slate-400 leading-snug">
                       Controls P2P offer availability only (separate from your OTC Counter Open/Closed status).
                     </p>
                   </div>
