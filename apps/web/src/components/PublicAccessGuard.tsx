@@ -171,7 +171,7 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
   if (isSecureAdminRoute && !isAdminOrStaff) {
     return (
       <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
-        <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl text-center space-y-4">
+        <div className="max-w-md w-full p-5 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl text-center space-y-4">
           <div className="text-4xl font-black font-mono text-slate-300 dark:text-slate-700">404</div>
           <h1 className="text-lg font-black text-slate-900 dark:text-white">Page Not Found</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -195,7 +195,7 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
     const encodedRedirect = encodeURIComponent(pathname);
     return (
       <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
-        <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl text-center space-y-5">
+        <div className="max-w-md w-full p-5 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl text-center space-y-5">
           <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
             <LockKeyhole className="w-6 h-6" />
           </div>
@@ -242,7 +242,7 @@ export const PublicAccessGuard: React.FC<{ children: React.ReactNode }> = ({ chi
       : disabledRouteFeature.effectiveStatus.replace(/_/g, ' ');
     return (
       <div className="min-h-[75vh] flex items-center justify-center px-4 py-12">
-        <div className="max-w-lg w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-amber-500/30 shadow-2xl text-center space-y-5">
+        <div className="max-w-lg w-full p-5 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-amber-500/30 shadow-2xl text-center space-y-5">
           <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto">
             {isComingSoon ? (
               <Clock className="w-7 h-7" />

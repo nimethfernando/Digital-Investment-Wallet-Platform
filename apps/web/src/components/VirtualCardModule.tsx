@@ -526,7 +526,7 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
         </div>
 
         {/* 4 REDOTPAY CIRCULAR ACTION BUTTONS UNDER CARD */}
-        <div className="w-full max-w-md grid grid-cols-4 gap-4 px-2">
+        <div className="w-full max-w-md grid grid-cols-4 gap-2 sm:gap-4 px-1 sm:px-2">
           
           {/* Button 1: View (PCI Ephemeral Reveal) */}
           <button
@@ -683,8 +683,8 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
 
       {/* LIMIT MODAL */}
       {limitModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 max-w-sm w-full space-y-6 shadow-2xl">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 max-w-sm w-full max-h-[92vh] overflow-y-auto space-y-6 shadow-2xl my-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
                 <Sliders className="w-5 h-5 text-rose-600" />
@@ -750,8 +750,8 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
 
       {/* SETTINGS MODAL */}
       {settingsModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 max-w-sm w-full space-y-5 shadow-2xl">
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 max-w-sm w-full max-h-[92vh] overflow-y-auto space-y-5 shadow-2xl my-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
                 <Settings className="w-5 h-5 text-rose-600" />
@@ -846,7 +846,7 @@ export const VirtualCardModule: React.FC<VirtualCardModuleProps> = ({
       {/* CHOOSE CARD MODAL (Direct RedotPay Match - Screenshots 2, 3, 5) */}
       {chooseCardModalOpen && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-black text-white rounded-3xl border border-slate-800 p-6 max-w-sm w-full space-y-5 shadow-2xl relative my-auto animate-in zoom-in-95">
+          <div className="bg-black text-white rounded-3xl border border-slate-800 p-5 sm:p-6 max-w-sm w-full max-h-[92vh] overflow-y-auto space-y-5 shadow-2xl relative my-auto animate-in zoom-in-95">
             {/* Top Bar: Back/Close & Title */}
             <div className="flex items-center justify-between pb-1">
               <button

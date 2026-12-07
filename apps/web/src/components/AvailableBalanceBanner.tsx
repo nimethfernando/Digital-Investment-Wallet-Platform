@@ -299,7 +299,7 @@ export const AvailableBalanceBanner: React.FC<AvailableBalanceBannerProps> = ({
       {!hasLoaded ? (
         <div className={`text-xs font-mono ${mutedText}`}>Loading your live wallet balance...</div>
       ) : mode === 'usd_or_usdt' ? (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <div className={`px-3 py-2 rounded-xl border ${chipBg}`}>
             <span className={`text-[10px] font-bold uppercase block ${mutedText}`}>USD Wallet (Primary)</span>
             <span

@@ -1516,7 +1516,7 @@ export default function AdminUsersTab({
                   No recorded ledger transactions for this account yet.
                 </div>
               ) : (
-                <div className="border border-slate-800 rounded-2xl overflow-hidden max-h-60 overflow-y-auto">
+                <div className="border border-slate-800 rounded-2xl overflow-x-auto max-h-60 overflow-y-auto">
                   <table className="w-full text-left text-xs text-slate-300">
                     <thead className="bg-slate-900 border-b border-slate-800 text-[10px] font-mono uppercase text-slate-400">
                       <tr>

@@ -1345,11 +1345,11 @@ export function QrTransferModal({
                   ))}
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <select
                   value={sendCurrency}
                   onChange={(e) => setSendCurrency(e.target.value)}
-                  className="col-span-1 px-3 py-2.5 rounded-2xl text-xs font-black border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none cursor-pointer"
+                  className="sm:col-span-1 px-3 py-2.5 rounded-2xl text-xs font-black border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none cursor-pointer"
                 >
                   <option value="USD">USD ($)</option>
                   <option value="USDT">USDT (₮)</option>

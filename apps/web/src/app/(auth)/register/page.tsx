@@ -340,8 +340,8 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center px-4 py-12">
-      <div className="max-w-lg w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
+    <div className="min-h-[85vh] flex items-center justify-center px-3 sm:px-4 py-8 sm:py-12">
+      <div className="max-w-lg w-full p-5 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
         
         {/* Header Branding */}
         <div className="text-center space-y-3">
@@ -465,7 +465,7 @@ export default function RegisterPage() {
 
           {/* Unique Display Name / Trader Handle */}
           <div className="space-y-1">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-1">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Unique Display Name / Trader Handle <span className="text-rose-500">*</span>
               </label>
@@ -538,7 +538,7 @@ export default function RegisterPage() {
 
           {/* Phone Number with Mandatory Country Calling Code & Strict Word/Length Limit */}
           <div className="space-y-1" ref={dropdownRef}>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-1">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Phone Number (with Country Code)
               </label>
@@ -564,7 +564,7 @@ export default function RegisterPage() {
               </button>
 
               {/* Number Input (Strict Digits Only, Max 15 Digits) */}
-              <div className="relative flex-1">
+              <div className="relative flex-1 min-w-0">
                 <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3.5" />
                 <input
                   type="tel"

@@ -72,7 +72,7 @@ export const ListingDateFilterAndExport: React.FC<ListingDateFilterAndExportProp
 
           {/* Quick Presets */}
           {onPresetSelect && (
-            <div className="inline-flex rounded-xl bg-slate-950 dark:bg-slate-900 p-0.5 border border-slate-800 text-[11px]">
+            <div className="inline-flex flex-wrap max-w-full rounded-xl bg-slate-950 dark:bg-slate-900 p-0.5 border border-slate-800 text-[11px]">
               {presets.map((p) => {
                 const isSelected = activePreset === p.id;
                 return (
@@ -94,7 +94,7 @@ export const ListingDateFilterAndExport: React.FC<ListingDateFilterAndExportProp
           )}
 
           {/* From Date - To Date Inputs */}
-          <div className="flex items-center gap-1.5 bg-slate-950 dark:bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1">
+          <div className="flex flex-wrap items-center gap-1.5 max-w-full bg-slate-950 dark:bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 sm:py-1">
             <span className="text-[10px] font-bold uppercase text-slate-400">From:</span>
             <input
               type="date"
@@ -139,7 +139,7 @@ export const ListingDateFilterAndExport: React.FC<ListingDateFilterAndExportProp
         </div>
 
         {/* Right: Export Actions */}
-        <div className="flex items-center gap-2 self-start lg:self-auto shrink-0">
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto shrink-0 max-w-full">
           {onExportCsv && (
             <button
               type="button"

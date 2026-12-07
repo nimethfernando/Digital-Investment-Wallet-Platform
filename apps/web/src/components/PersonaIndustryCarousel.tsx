@@ -199,8 +199,8 @@ export function PersonaIndustryCarousel() {
 
   const scrollByDirection = (direction: 'left' | 'right') => {
     if (!scrollRef.current) return;
-    const cardWidth = 360; // Card width + gap
-    const scrollAmount = direction === 'left' ? -cardWidth : cardWidth;
+    const step = Math.min(360, Math.round(scrollRef.current.clientWidth * 0.85));
+    const scrollAmount = direction === 'left' ? -step : step;
     scrollRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
     setTimeout(checkScrollability, 350);
   };
@@ -247,7 +247,7 @@ export function PersonaIndustryCarousel() {
   };
 
   return (
-    <section className="relative overflow-hidden py-16 sm:py-24 border-b border-slate-200 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-950/60">
+    <section className="relative overflow-hidden py-12 sm:py-24 border-b border-slate-200 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-950/60">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
         {/* Wallester Freelancers Style Navigation Pills Bar */}
@@ -300,7 +300,7 @@ export function PersonaIndustryCarousel() {
               onClick={() => scrollByDirection('left')}
               disabled={!canScrollLeft}
               aria-label="Previous slide"
-              className="w-12 h-12 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-white flex items-center justify-center transition-all hover:border-emerald-500/50 hover:bg-emerald-500/10 disabled:opacity-30 disabled:cursor-not-allowed shadow-sm cursor-pointer"
+              className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-white flex items-center justify-center transition-all hover:border-emerald-500/50 hover:bg-emerald-500/10 disabled:opacity-30 disabled:cursor-not-allowed shadow-sm cursor-pointer"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
@@ -309,7 +309,7 @@ export function PersonaIndustryCarousel() {
               onClick={() => scrollByDirection('right')}
               disabled={!canScrollRight}
               aria-label="Next slide"
-              className="w-12 h-12 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-white flex items-center justify-center transition-all hover:border-emerald-500/50 hover:bg-emerald-500/10 disabled:opacity-30 disabled:cursor-not-allowed shadow-sm cursor-pointer"
+              className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-white flex items-center justify-center transition-all hover:border-emerald-500/50 hover:bg-emerald-500/10 disabled:opacity-30 disabled:cursor-not-allowed shadow-sm cursor-pointer"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
@@ -339,7 +339,7 @@ export function PersonaIndustryCarousel() {
             return (
               <div
                 key={persona.id}
-                className={`group relative shrink-0 w-[300px] sm:w-[340px] h-[460px] sm:h-[490px] rounded-[28px] overflow-hidden border shadow-xl transition-all duration-500 hover:-translate-y-2 hover:shadow-2xl snap-start ${
+                className={`group relative shrink-0 w-[84vw] max-w-[320px] sm:w-[340px] sm:max-w-none h-[440px] sm:h-[490px] rounded-[28px] overflow-hidden border shadow-xl transition-all duration-500 hover:-translate-y-2 hover:shadow-2xl snap-start ${
                   isTabActive
                     ? 'border-emerald-400 ring-2 ring-emerald-400/40 shadow-emerald-500/10'
                     : 'border-slate-200/90 dark:border-white/10'
@@ -367,7 +367,7 @@ export function PersonaIndustryCarousel() {
                 {/* Card Foreground Content */}
                 <div className="relative z-10 h-full p-5 sm:p-6 flex flex-col justify-between">
                   {/* Top Badges */}
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-mono text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-950/70 text-slate-300 border border-white/10 backdrop-blur-md">
                       {persona.tag}
                     </span>

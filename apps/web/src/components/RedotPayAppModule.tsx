@@ -1291,8 +1291,8 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
           </div>
 
           {/* Card B: Global Remittance & Send Calculator */}
-          <div className="p-6 sm:p-7 rounded-3xl bg-white dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-xl space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/80 pb-4">
+          <div className="p-4 sm:p-7 rounded-3xl bg-white dark:bg-slate-900/80 border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-xl space-y-5 sm:space-y-6">
+            <div className="flex flex-wrap items-start sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800/80 pb-4">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                   <Coins className="w-5 h-5" />
@@ -1811,8 +1811,8 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
 
       {/* Modal 1: Services Hub */}
       {servicesModalOpen && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-[100] flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto space-y-6 text-slate-900 dark:text-white shadow-2xl animate-in zoom-in-95">
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 max-w-md w-full max-h-[90vh] overflow-y-auto space-y-6 text-slate-900 dark:text-white shadow-2xl my-auto animate-in zoom-in-95">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
               <h3 className="font-extrabold text-base flex items-center gap-2">
                 <span>Avora Hub</span>
@@ -1887,8 +1887,8 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
 
       {/* Modal 2: Support Ticket Desk */}
       {ticketCenterOpen && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 max-w-2xl w-full max-h-[92vh] overflow-y-auto space-y-4 text-slate-900 dark:text-white shadow-2xl relative animate-in zoom-in-95">
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-6 max-w-2xl w-full max-h-[92vh] overflow-y-auto space-y-4 text-slate-900 dark:text-white shadow-2xl relative my-auto animate-in zoom-in-95">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-full bg-rose-600 flex items-center justify-center font-bold text-white text-xs">
@@ -1915,8 +1915,8 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
       {swapReceipt && (() => {
         const isPendingApproval = Boolean(swapReceipt.queued || swapReceipt.status === 'PENDING_APPROVAL');
         return (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-[100] flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-sm w-full space-y-5 text-slate-900 dark:text-white shadow-2xl animate-in zoom-in-95">
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-md z-[100] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 max-w-sm w-full max-h-[92vh] overflow-y-auto space-y-5 text-slate-900 dark:text-white shadow-2xl my-auto animate-in zoom-in-95">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div
@@ -2584,7 +2584,7 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
       {/* Modal 6: Scan & Calculate Bill Modal */}
       {scanInvoiceModalOpen && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-md z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 w-full max-w-md rounded-t-[32px] sm:rounded-3xl p-6 space-y-5 text-slate-900 dark:text-white shadow-2xl animate-in slide-in-from-bottom duration-200 select-none">
+          <div className="bg-white dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 space-y-5 text-slate-900 dark:text-white shadow-2xl animate-in slide-in-from-bottom duration-200 select-none">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-zinc-900">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-600 dark:text-sky-400">

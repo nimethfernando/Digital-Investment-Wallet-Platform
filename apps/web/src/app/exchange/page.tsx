@@ -2269,7 +2269,7 @@ export default function ExchangeDeskPage() {
                     </div>
 
                     {/* Security Deposit Badge */}
-                    <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-500/30 flex items-center justify-between text-xs">
+                    <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2">
                         <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         <div>
@@ -2788,7 +2788,7 @@ export default function ExchangeDeskPage() {
       {/* SECTION 2: LIVE QUOTE CALCULATOR & DYNAMIC COMMISSION BREAKDOWN */}
       {/* ========================================================================= */}
       <div id="otc-calculator" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start scroll-mt-20">
-        <div className="lg:col-span-7 p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
+        <div className="lg:col-span-7 p-4 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
           <div className="space-y-1">
             <h3 className="text-xl font-black text-slate-900 dark:text-white">
               Institutional OTC Rate Calculator
@@ -4697,12 +4697,12 @@ export default function ExchangeDeskPage() {
       {/* CLOSE OTC DESK & REFUND SECURITY DEPOSIT CONFIRMATION MODAL */}
       {closeDeskConfirmOpen && myDesk && (
         <div
-          className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in"
+          className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain animate-in fade-in"
           onClick={() => setCloseDeskConfirmOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-slate-900 dark:text-white shadow-2xl space-y-5"
+            className="w-full max-w-md max-h-[92vh] overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-6 text-slate-900 dark:text-white shadow-2xl space-y-5 my-auto"
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
@@ -4771,7 +4771,7 @@ export default function ExchangeDeskPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setCloseDeskConfirmOpen(false)}

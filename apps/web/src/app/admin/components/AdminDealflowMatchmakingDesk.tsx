@@ -807,7 +807,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
               </div>
 
               {/* Search Box */}
-              <div className="relative min-w-[240px]">
+              <div className="relative w-full sm:w-auto sm:min-w-[240px]">
                 <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -1070,7 +1070,7 @@ export default function AdminDealflowMatchmakingDesk({ onFeedback }: AdminDealfl
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-1.5 text-center">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-center">
                           <div className="p-1.5 rounded-xl bg-slate-900 border border-slate-800">
                             <span className="text-[10px] text-slate-400 block">Received</span>
                             <strong className="font-mono text-white">{opp.applicantCount || 0}</strong>

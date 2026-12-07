@@ -487,7 +487,7 @@ export default function AdminTokenTab({
                   <span>Quick Price Adjust:</span>
                   <span className="text-purple-400">Step In/Decrease</span>
                 </div>
-                <div className="grid grid-cols-6 gap-1">
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
                   {[
                     { label: '-$0.05', delta: -0.05, isMinus: true },
                     { label: '-$0.02', delta: -0.02, isMinus: true },

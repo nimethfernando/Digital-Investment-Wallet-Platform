@@ -665,23 +665,23 @@ export default function BlogPostDetailPage() {
       </div>
 
       {/* Institutional CTA Box */}
-      <div className="p-8 rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white border border-emerald-500/30 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-6">
+      <div className="p-5 sm:p-8 rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white border border-emerald-500/30 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5 sm:gap-6">
         <div className="space-y-2">
-          <h3 className="text-xl font-black">Experience Avora Bank’s Private Facilities</h3>
+          <h3 className="text-lg sm:text-xl font-black">Experience Avora Bank’s Private Facilities</h3>
           <p className="text-xs text-slate-300 max-w-xl">
             Open your institutional digital wallet to access 1% monthly yield packages, global FX remittance corridors, startup equity crowdfunding, and our Tbilisi OTC counter.
           </p>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0 w-full sm:w-auto">
           <Link
             href="/register"
-            className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-lg transition-all"
+            className="flex-1 sm:flex-none text-center px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-lg transition-all"
           >
             Open Account
           </Link>
           <Link
             href="/login"
-            className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold text-xs transition-all"
+            className="flex-1 sm:flex-none text-center px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold text-xs transition-all"
           >
             Sign In
           </Link>

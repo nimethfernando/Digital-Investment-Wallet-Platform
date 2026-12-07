@@ -76,7 +76,7 @@ function TrackTransferContent() {
   return (
     <div className="min-h-screen bg-slate-950 text-white selection:bg-rose-500 selection:text-white font-sans">
       {/* Top Navigation */}
-      <header className="px-6 py-4 border-b border-slate-900 bg-slate-950/80 backdrop-blur-md sticky top-0 z-50 flex items-center justify-between">
+      <header className="px-3 sm:px-6 py-3 sm:py-4 border-b border-slate-900 bg-slate-950/80 backdrop-blur-md sticky top-0 z-50 flex flex-wrap items-center justify-between gap-2">
         <Link href="/" className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-rose-600 to-red-500 flex items-center justify-center font-black text-white text-sm shadow-md">
             A
@@ -127,7 +127,7 @@ function TrackTransferContent() {
               value={trackingCode}
               onChange={(e) => setTrackingCode(e.target.value.toUpperCase())}
               placeholder="Enter Tracking Reference (e.g. GMT-123456)"
-              className="w-full px-5 py-4 pl-12 rounded-2xl bg-zinc-900 border border-zinc-800 text-white font-mono text-sm uppercase placeholder-zinc-500 outline-none focus:border-rose-500 transition-colors shadow-lg"
+              className="w-full pl-11 sm:pl-12 pr-24 py-3.5 sm:py-4 rounded-2xl bg-zinc-900 border border-zinc-800 text-white font-mono text-xs sm:text-sm uppercase placeholder-zinc-500 outline-none focus:border-rose-500 transition-colors shadow-lg"
             />
             <Search className="w-5 h-5 text-zinc-500 absolute left-4 pointer-events-none" />
             <button

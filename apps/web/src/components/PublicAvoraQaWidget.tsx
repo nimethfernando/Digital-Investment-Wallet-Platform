@@ -56,7 +56,7 @@ export default function PublicAvoraQaWidget() {
   };
 
   return (
-    <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white via-slate-50 to-emerald-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/30 p-6 sm:p-8 shadow-xl space-y-5">
+    <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-gradient-to-br from-white via-slate-50 to-emerald-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/30 p-4 sm:p-8 shadow-xl space-y-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold uppercase tracking-wider">
@@ -124,7 +124,7 @@ export default function PublicAvoraQaWidget() {
 
       {/* Answer Display */}
       {answerData && (
-        <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-4 shadow-sm animate-in fade-in duration-150">
+        <div className="p-4 sm:p-6 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-4 shadow-sm animate-in fade-in duration-150">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -140,7 +140,7 @@ export default function PublicAvoraQaWidget() {
               </h3>
             </div>
 
-            <div className="flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 text-xs font-bold shrink-0">
+            <div className="flex flex-wrap items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 text-xs font-bold shrink-0 max-w-full">
               <button
                 type="button"
                 onClick={() => setViewMode('SHORT')}

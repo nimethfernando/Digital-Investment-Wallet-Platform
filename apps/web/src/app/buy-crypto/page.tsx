@@ -1211,15 +1211,15 @@ export default function BuyCryptoPage() {
                                 {activeBankAccount.currency}
                               </span>
                             </div>
-                            <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-slate-500">Beneficiary:</span>
                               <button
                                 type="button"
                                 onClick={() => handleCopyText(activeBankAccount.beneficiaryName, 'ben')}
-                                className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white hover:text-emerald-500 cursor-pointer"
+                                className="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-white hover:text-emerald-500 cursor-pointer min-w-0"
                               >
-                                <span>{activeBankAccount.beneficiaryName}</span>
-                                {copiedField === 'ben' ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-slate-400" />}
+                                <span className="truncate max-w-[180px] sm:max-w-none">{activeBankAccount.beneficiaryName}</span>
+                                {copiedField === 'ben' ? <Check className="w-3 h-3 text-emerald-500 shrink-0" /> : <Copy className="w-3 h-3 text-slate-400 shrink-0" />}
                               </button>
                             </div>
                             <div className="flex items-center justify-between gap-2">
@@ -1229,7 +1229,7 @@ export default function BuyCryptoPage() {
                                 onClick={() => handleCopyText(activeBankAccount.accountNumberOrIban, 'iban')}
                                 className="inline-flex items-center gap-1 font-mono font-bold text-slate-900 dark:text-white hover:text-emerald-500 cursor-pointer"
                               >
-                                <span className="truncate max-w-[200px]">{activeBankAccount.accountNumberOrIban}</span>
+                                <span className="truncate max-w-[160px] sm:max-w-[200px]">{activeBankAccount.accountNumberOrIban}</span>
                                 {copiedField === 'iban' ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3 text-slate-400" />}
                               </button>
                             </div>

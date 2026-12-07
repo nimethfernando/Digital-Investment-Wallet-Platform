@@ -43,11 +43,11 @@ export const Footer: React.FC = () => {
 
   return (
     <footer className="border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 transition-colors">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16">
         
         {/* Avora Financial Intelligence Newsletter Banner (Authenticated members only) */}
         {user && (
-        <div className="mb-14 p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 border border-slate-800 text-white shadow-2xl relative overflow-hidden">
+        <div className="mb-10 sm:mb-14 p-5 sm:p-8 rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 border border-slate-800 text-white shadow-2xl relative overflow-hidden">
           <div className="absolute right-0 top-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
           <div className="relative z-10 flex flex-col lg:flex-row items-center justify-between gap-6">
             <div className="space-y-1.5 text-center lg:text-left">
@@ -97,7 +97,7 @@ export const Footer: React.FC = () => {
         </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-8 sm:gap-10">
           
           <div className="lg:col-span-2 space-y-4">
             <AvoraBankLogo variant="emerald" size="md" />
@@ -300,7 +300,7 @@ export const Footer: React.FC = () => {
 
         </div>
 
-        <div className="mt-12 pt-8 border-t border-slate-200 dark:border-slate-800/80">
+        <div className="mt-8 sm:mt-12 pt-6 sm:pt-8 border-t border-slate-200 dark:border-slate-800/80">
           {user ? (
             <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 leading-relaxed flex items-start gap-3">
               <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />

@@ -2616,8 +2616,8 @@ function P2PPageContent() {
     const isCancelled = ['CANCELLED', 'DECLINED', 'EXPIRED'].includes(activeChatOrder.status);
 
     return (
-      <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
-        <div className="flex items-center justify-between gap-4">
+      <div className="max-w-4xl mx-auto px-3 sm:px-4 py-5 sm:py-8 space-y-4 sm:space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -2639,9 +2639,9 @@ function P2PPageContent() {
           </button>
         </div>
 
-        <div className="bg-slate-950 text-white rounded-3xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col min-h-[680px]">
+        <div className="bg-slate-950 text-white rounded-3xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col min-h-[540px] sm:min-h-[680px]">
           {/* Header */}
-          <div className="p-5 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between">
+          <div className="p-3.5 sm:p-5 border-b border-slate-800 bg-slate-900/60 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <button
                 type="button"
@@ -2831,7 +2831,7 @@ function P2PPageContent() {
               chatMessages.map((msg) => (
                 <div key={msg.id} className={`flex ${msg.isSystem ? 'justify-center' : msg.isMe ? 'justify-end' : 'justify-start'}`}>
                   <div
-                    className={`max-w-[78%] p-3.5 rounded-2xl text-xs leading-relaxed space-y-2 ${
+                    className={`max-w-[88%] sm:max-w-[78%] p-3.5 rounded-2xl text-xs leading-relaxed space-y-2 ${
                       msg.isSystem
                         ? 'bg-slate-900/80 border border-slate-800 text-slate-400 text-[11px] max-w-[90%]'
                         : msg.isAdmin && !msg.isMe
@@ -2885,7 +2885,7 @@ function P2PPageContent() {
           </div>
 
           {/* Chat Input with Receipt Attachment */}
-          <form onSubmit={handleSendMessage} className="p-4 bg-slate-900 border-t border-slate-800 flex items-center gap-2.5">
+          <form onSubmit={handleSendMessage} className="p-3 sm:p-4 bg-slate-900 border-t border-slate-800 flex items-center gap-2">
             <input
               ref={chatAttachmentInputRef}
               type="file"
@@ -2907,12 +2907,12 @@ function P2PPageContent() {
               placeholder="Type message or attach receipt..."
               value={chatInputText}
               onChange={(e) => setChatInputText(e.target.value)}
-              className="flex-1 bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-500 transition-colors"
+              className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-2xl px-3 sm:px-4 py-2.5 sm:py-3 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-500 transition-colors"
             />
             <button
               type="submit"
               disabled={!chatInputText.trim() || sendingMsg}
-              className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 sm:px-5 py-2.5 sm:py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Send className="w-4 h-4" />
               <span>Send</span>
@@ -3100,7 +3100,7 @@ function P2PPageContent() {
       {/* PILLAR 1: EXPRESS VIEW (Direct Match to Screenshot 3177171f) */}
       {/* -------------------------------------------------------------------- */}
       {bottomNav === 'p2p' && p2pTopTab === 'express' && (
-        <div className="max-w-md mx-auto bg-black border border-zinc-800 rounded-3xl p-6 space-y-6 shadow-2xl animate-in fade-in duration-200">
+        <div className="max-w-md mx-auto bg-black border border-zinc-800 rounded-3xl p-4 sm:p-6 space-y-5 sm:space-y-6 shadow-2xl animate-in fade-in duration-200">
           
           {/* Corridor Clarity Note */}
           <div className="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800 text-[11px] text-zinc-400 space-y-1">
@@ -3122,8 +3122,8 @@ function P2PPageContent() {
           </div>
 
           {/* Header Row: [Buy | Sell] and [INR ▾] Currency Selector */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center bg-zinc-900 border border-zinc-800 rounded-2xl p-1 w-44">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center bg-zinc-900 border border-zinc-800 rounded-2xl p-1 w-36 sm:w-44">
               <button
                 type="button"
                 onClick={() => setExpressSide('BUY')}
@@ -3246,7 +3246,7 @@ function P2PPageContent() {
                 <span className="text-zinc-500">⇅ {expressCrypto}</span>
                 <span>1 {expressCrypto} ≈ {expressRate.toLocaleString()} {expressCurrency}</span>
               </div>
-              <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-zinc-500 font-mono">
                 <span>
                   Limit: {expressMinLimit} - {expressMaxLimit} {expressCurrency}
                   {expressDeskBounds ? ` (${expressMinUsdtNum}–${expressMaxUsdtNum} ${expressCrypto})` : ''}
@@ -3923,15 +3923,15 @@ function P2PPageContent() {
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:flex-none">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={marketSearch}
                     onChange={(e) => setMarketSearch(e.target.value)}
                     placeholder="Search trader, offer, city, rail..."
-                    className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:border-emerald-500 w-52 sm:w-64"
+                    className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white outline-none focus:border-emerald-500 w-full sm:w-64"
                   />
                 </div>
                 <button onClick={fetchOffers} className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer" title="Refresh Listings">
@@ -4020,7 +4020,7 @@ function P2PPageContent() {
                       }`}
                     >
                     {/* Column 1: Trader Info (Clickable Real Profile) */}
-                    <div className="flex items-center gap-3.5 min-w-[260px]">
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <div className="relative shrink-0">
                         <button
                           type="button"

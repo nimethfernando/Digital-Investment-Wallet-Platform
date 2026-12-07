@@ -183,7 +183,7 @@ export default function BlogListingPage() {
           ))}
         </div>
 
-        <div className="relative min-w-[240px]">
+        <div className="relative w-full md:w-72 md:min-w-[240px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -244,7 +244,7 @@ export default function BlogListingPage() {
                 </div>
 
                 {/* Card Body */}
-                <div className="p-6 space-y-3.5">
+                <div className="p-4 sm:p-6 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="px-2.5 py-1 rounded-full bg-emerald-600/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[11px] font-bold tracking-wide">
                       {post.category}

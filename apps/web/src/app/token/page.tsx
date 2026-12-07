@@ -450,7 +450,7 @@ export default function AvoraTokenPage() {
 
           {user && (
             <div className="space-y-3">
-              <div className="grid grid-cols-3 gap-2 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                 {(['USD', 'USDT', 'USDC'] as const).map((cur) => {
                   const avail = balanceLoaded
                     ? getAvailable(cur)
@@ -507,7 +507,7 @@ export default function AvoraTokenPage() {
 
           <div className="space-y-4">
             <div>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                   Purchase Amount ({payCurrency})
                 </label>

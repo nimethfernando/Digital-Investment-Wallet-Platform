@@ -591,7 +591,7 @@ export default function AdminKycTab({
               ))}
             </div>
 
-            <div className="relative min-w-[240px]">
+            <div className="relative w-full sm:w-auto sm:min-w-[240px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
@@ -1189,7 +1189,7 @@ export default function AdminKycTab({
                           className="accent-emerald-500 w-4 h-4"
                         />
                       </label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
                           <span className="text-[10px] text-slate-400 block">Cooldown (Hours)</span>
                           <input

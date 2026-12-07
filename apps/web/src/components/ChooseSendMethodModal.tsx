@@ -39,7 +39,7 @@ export const ChooseSendMethodModal: React.FC<ChooseSendMethodModalProps> = ({
       }}
       className="fixed inset-0 bg-black/70 backdrop-blur-md z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
     >
-      <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 w-full max-w-md rounded-t-[32px] sm:rounded-3xl p-6 pb-8 sm:pb-6 space-y-5 text-slate-900 dark:text-white shadow-2xl animate-in slide-in-from-bottom sm:zoom-in-95 duration-200 select-none">
+      <div className="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 pb-8 sm:pb-6 space-y-5 text-slate-900 dark:text-white shadow-2xl animate-in slide-in-from-bottom sm:zoom-in-95 duration-200 select-none">
         
         {/* Mobile Pull Indicator */}
         <div className="w-12 h-1 bg-slate-300 dark:bg-slate-800 rounded-full mx-auto -mt-2 mb-2 sm:hidden" />

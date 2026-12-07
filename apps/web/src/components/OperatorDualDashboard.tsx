@@ -1172,11 +1172,11 @@ export default function OperatorDualDashboard({
       {editOtcLimitsOpen && otcData?.desk && (
         <div
           onClick={() => setEditOtcLimitsOpen(false)}
-          className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-3xl bg-slate-900 border border-emerald-500/40 p-6 text-white shadow-2xl space-y-4"
+            className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl bg-slate-900 border border-emerald-500/40 p-4 sm:p-6 text-white shadow-2xl space-y-4 my-auto"
           >
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
@@ -1329,11 +1329,11 @@ export default function OperatorDualDashboard({
       {editingOffer && (
         <div
           onClick={() => setEditingOffer(null)}
-          className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl bg-slate-900 border border-indigo-500/40 p-6 text-white shadow-2xl space-y-4"
+            className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl bg-slate-900 border border-indigo-500/40 p-4 sm:p-6 text-white shadow-2xl space-y-4 my-auto"
           >
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>

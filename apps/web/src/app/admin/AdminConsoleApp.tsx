@@ -2872,7 +2872,7 @@ export default function AdminPortalPage() {
               </div>
               <div className="min-w-0">
                 <h1 className="text-sm sm:text-base font-black tracking-tight text-white flex flex-wrap items-center gap-2">
-                  <span className="whitespace-nowrap">AVORA BANK · GLOBAL ADMIN CONTROL</span>
+                  <span className="sm:whitespace-nowrap">AVORA BANK · GLOBAL ADMIN CONTROL</span>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-500/20 text-rose-400 border border-rose-500/30 whitespace-nowrap">
                     {user?.role}
                   </span>
@@ -2922,14 +2922,14 @@ export default function AdminPortalPage() {
 
             <div className="flex items-center gap-2 flex-wrap xl:justify-end">
               {/* Global Transaction ID Inspector Search */}
-              <form onSubmit={(e) => handleTransactionLookup(e)} className="relative flex items-center">
+              <form onSubmit={(e) => handleTransactionLookup(e)} className="relative flex items-center w-full sm:w-auto">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
                 <input
                   type="text"
                   value={txLookupQuery}
                   onChange={(e) => setTxLookupQuery(e.target.value)}
                   placeholder="Search TX / DEP / WTH / INV ID..."
-                  className="w-52 sm:w-64 pl-8 pr-16 py-1.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-slate-600 focus:border-emerald-500 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
+                  className="w-full sm:w-64 pl-8 pr-16 py-1.5 rounded-xl bg-slate-950 border border-slate-700 hover:border-slate-600 focus:border-emerald-500 text-xs font-mono text-white placeholder-slate-500 outline-none transition-colors"
                   title="Search any Ledger Transaction ID, Deposit, Withdrawal, Package, Venture, P2P, OTC or Remittance reference"
                 />
                 <button
@@ -2968,7 +2968,7 @@ export default function AdminPortalPage() {
                 </button>
 
                 {notificationDrawerOpen && (
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-slate-950 border border-slate-800 shadow-2xl z-50 p-4 space-y-3">
+                  <div className="fixed inset-x-3 top-[68px] sm:inset-auto sm:absolute sm:right-0 sm:top-auto sm:mt-2 sm:w-96 rounded-2xl bg-slate-950 border border-slate-800 shadow-2xl z-50 p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
                       <div>
                         <p className="text-xs font-black text-white flex items-center gap-1.5">
@@ -4597,7 +4597,7 @@ export default function AdminPortalPage() {
                       <span className="text-[11px] font-black uppercase font-mono text-cyan-400 block">
                         Global Remittance Corridors &amp; Delivery Reach
                       </span>
-                      <div className="grid grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <div className="space-y-1">
                           <label className="text-[10px] font-bold text-slate-400 uppercase font-mono">
                             Corridors Count
@@ -7016,7 +7016,7 @@ export default function AdminPortalPage() {
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
                           <div>
                             <span className="text-slate-500 block text-[9px] uppercase font-bold">Range</span>
                             <span className="font-mono font-bold text-white">
@@ -11684,7 +11684,7 @@ export default function AdminPortalPage() {
 
             <div>
               <label className="text-xs text-slate-300 block mb-1">Or Exit Return Multiplier</label>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {['1.5', '2.0', '3.0', '5.0'].map((mul) => (
                   <button
                     key={mul}

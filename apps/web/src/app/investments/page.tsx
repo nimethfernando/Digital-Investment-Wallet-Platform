@@ -1941,7 +1941,7 @@ export default function InvestmentsMarketplacePage() {
                               {yMeta.label}
                             </span>
                           </div>
-                          <div className="grid grid-cols-3 gap-2 text-[11px] pt-1">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] pt-1">
                             <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
                               <span className="text-[10px] text-slate-400 block">Annual Revenue / Turnover</span>
                               <strong className="font-mono text-slate-900 dark:text-white">
@@ -3077,7 +3077,7 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Funding Target (USD)</label>
                   <input
@@ -3126,7 +3126,7 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Current Stage</label>
                   <select
@@ -3181,7 +3181,7 @@ export default function InvestmentsMarketplacePage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Lead Founder Name</label>
                   <input
@@ -3228,7 +3228,7 @@ export default function InvestmentsMarketplacePage() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Official Website URL</label>
                   <input
@@ -3301,7 +3301,7 @@ export default function InvestmentsMarketplacePage() {
       {/* ========================================================================= */}
       {dashboardOpen && investorData && (
         <div className="fixed inset-0 z-[100] flex items-center justify-end bg-slate-950/70 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-4xl h-full p-6 sm:p-8 border-l border-slate-200 dark:border-slate-800 shadow-2xl relative space-y-6 overflow-y-auto">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-4xl h-full p-4 sm:p-8 border-l border-slate-200 dark:border-slate-800 shadow-2xl relative space-y-6 overflow-y-auto">
             <button
               onClick={() => setDashboardOpen(false)}
               className="absolute right-5 top-5 p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white"
@@ -3319,7 +3319,7 @@ export default function InvestmentsMarketplacePage() {
             </div>
 
             {/* Fee & Profit-Sharing Summary Cards */}
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1">
                 <span className="text-slate-400 block font-semibold">Total Gross Paid (Principal + Fee)</span>
                 <span className="text-lg font-black font-mono text-slate-900 dark:text-white">

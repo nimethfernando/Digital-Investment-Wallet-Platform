@@ -2378,7 +2378,7 @@ export default function AdminStartupsTab({
             </div>
 
             {/* 3-Tab Switcher */}
-            <div className="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-slate-900 border border-slate-800 text-xs font-bold">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1 rounded-2xl bg-slate-900 border border-slate-800 text-xs font-bold">
               {[
                 { id: 'ROUND', label: 'Round, Value & Lock-In' },
                 { id: 'DOCS', label: `Docs, Links & Risks (${editDocs.length})` },
@@ -4353,7 +4353,7 @@ export default function AdminStartupsTab({
 
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-slate-400 uppercase font-mono">Quick Multiplier Presets</label>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {['1.5', '2.0', '3.0', '5.0'].map((mul) => (
                     <button
                       key={mul}

@@ -737,11 +737,11 @@ export default function OtcCounterTerminalModal({
                   <label className="font-bold text-slate-700 dark:text-slate-300">
                     Fiat Currency &amp; Payout Method
                   </label>
-                  <div className="grid grid-cols-5 gap-2 mt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 mt-1">
                     <select
                       value={fiatCurrency}
                       onChange={(e) => setFiatCurrency(e.target.value)}
-                      className="col-span-2 px-2.5 py-2.5 rounded-xl font-mono font-bold text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                      className="sm:col-span-2 px-2.5 py-2.5 rounded-xl font-mono font-bold text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
                     >
                       {deskFiatCurrencies.map((c) => (
                         <option key={c} value={c}>
@@ -752,7 +752,7 @@ export default function OtcCounterTerminalModal({
                     <select
                       value={fiatPaymentMethod}
                       onChange={(e) => setFiatPaymentMethod(e.target.value)}
-                      className="col-span-3 px-2.5 py-2.5 rounded-xl font-bold text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
+                      className="sm:col-span-3 px-2.5 py-2.5 rounded-xl font-bold text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white outline-none"
                     >
                       {deskMethods.map((m) => (
                         <option key={m} value={m}>

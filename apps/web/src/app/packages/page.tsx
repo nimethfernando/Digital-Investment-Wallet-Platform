@@ -398,7 +398,7 @@ export default function PackagesPage() {
           return (
             <div
               key={plan.id}
-              className={`p-8 rounded-2xl bg-white dark:bg-slate-900 border transition-all flex flex-col justify-between ${
+              className={`p-5 sm:p-8 rounded-2xl bg-white dark:bg-slate-900 border transition-all flex flex-col justify-between ${
                 isPlanSelected
                   ? 'border-emerald-600 shadow-xl ring-2 ring-emerald-500/20'
                   : plan.isFeatured
@@ -594,7 +594,7 @@ export default function PackagesPage() {
       )}
 
       {/* CUSTOM ALLOCATOR & RETURN CALCULATOR */}
-      <div id="fd-allocation-desk" className="max-w-3xl mx-auto rounded-3xl p-8 sm:p-10 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md space-y-8">
+      <div id="fd-allocation-desk" className="max-w-3xl mx-auto rounded-3xl p-5 sm:p-10 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md space-y-6 sm:space-y-8">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -638,9 +638,9 @@ export default function PackagesPage() {
 
         {/* AMOUNT SLIDER & PRESETS */}
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap justify-between items-center gap-2">
             <span className="text-xs uppercase font-bold text-slate-500">Package Value</span>
-            <span className="font-mono text-3xl font-black text-emerald-600 dark:text-emerald-400">
+            <span className="font-mono text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400">
               ${effectiveSelectedAmount.toLocaleString()} USD
             </span>
           </div>

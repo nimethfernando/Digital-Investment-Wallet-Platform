@@ -1895,7 +1895,7 @@ function DashboardContent() {
                   </button>
                 </div>
                 <span>•</span>
-                <span>{viewedUser?.email}</span>
+                <span className="truncate max-w-full">{viewedUser?.email}</span>
               </div>
             </div>
 
@@ -2112,7 +2112,7 @@ function DashboardContent() {
       </div>
 
       {/* MAIN CONTENT AREA */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 sm:pb-12 space-y-6 sm:space-y-8">
 
         {/* DUAL OPERATOR HUB TAB (A. OTC COUNTER DASHBOARD + B. P2P MARKETPLACE DASHBOARD) */}
         {activeTab === 'operator' && (
@@ -2736,7 +2736,7 @@ function DashboardContent() {
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 text-[10px]">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800 text-[10px]">
                             <div>
                               <span className="text-slate-400 block">Current Value</span>
                               <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
@@ -2753,7 +2753,7 @@ function DashboardContent() {
                                   : `${inv.lockInMonths ?? 12}m Lock`}
                               </span>
                             </div>
-                            <div className="text-right">
+                            <div className="sm:text-right">
                               <span className="text-slate-400 block">{inv.investmentCode}</span>
                               <span className="text-amber-600 dark:text-amber-400 font-bold group-hover:underline">
                                 Full Details →
@@ -3288,7 +3288,7 @@ function DashboardContent() {
             {/* 1. FIXED DEPOSITS SECTION */}
             {(portfolioSubTab === 'ALL' || portfolioSubTab === 'FD') && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <Package className="w-5 h-5 text-emerald-500" />
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">
@@ -3918,7 +3918,7 @@ function DashboardContent() {
             {/* 3. AVORA TOKEN ALLOCATIONS SECTION */}
             {(portfolioSubTab === 'ALL' || portfolioSubTab === 'TOKEN') && (
               <div className="space-y-4 pt-4 border-t border-slate-200 dark:border-slate-800">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <Coins className="w-5 h-5 text-purple-500" />
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">
@@ -4310,7 +4310,7 @@ function DashboardContent() {
             </div>
 
             {/* Stream Table */}
-            <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
+            <div className="p-4 sm:p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
               {(() => {
                 const streamItems = transactions.filter((tx) => {
                   if (earningsSubTab === 'FD') return tx.type === 'MONTHLY_RETURN';
@@ -4334,7 +4334,8 @@ function DashboardContent() {
                 }
 
                 return (
-                  <table className="w-full text-left text-xs">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase font-semibold">
                       <tr>
                         <th className="pb-3">Reference / Code</th>
@@ -4424,7 +4425,8 @@ function DashboardContent() {
                         );
                       })}
                     </tbody>
-                  </table>
+                    </table>
+                  </div>
                 );
               })()}
             </div>
@@ -4584,13 +4586,14 @@ function DashboardContent() {
               itemLabel="transactions"
             />
 
-            <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
+            <div className="p-4 sm:p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
               {filteredTransactions.length === 0 ? (
                 <div className="text-center py-12 text-slate-400 text-xs">
                   No transaction records matched the current filter criteria.
                 </div>
               ) : (
-                <table className="w-full text-left text-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase font-semibold">
                     <tr>
                       <th className="pb-3">Reference Code</th>
@@ -4717,6 +4720,7 @@ function DashboardContent() {
                     })}
                   </tbody>
                 </table>
+                </div>
               )}
               {filteredTransactions.length > 0 && (
                 <PaginationControls
@@ -4935,11 +4939,11 @@ function DashboardContent() {
             </div>
 
             {withdrawals.length === 0 ? (
-              <div className="p-12 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-slate-400 text-xs">
+              <div className="p-6 sm:p-12 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-slate-400 text-xs">
                 No withdrawal requests on record.
               </div>
             ) : (
-              <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 overflow-x-auto">
+              <div className="p-4 sm:p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <h4 className="font-bold text-sm text-slate-900 dark:text-white">
                     Withdrawal Requests ({filteredWithdrawals.length} of {withdrawals.length})
@@ -4976,6 +4980,7 @@ function DashboardContent() {
                     No withdrawal requests match &ldquo;{wthSearch}&rdquo;.
                   </div>
                 ) : (
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase font-semibold">
                     <tr>
@@ -5094,6 +5099,7 @@ function DashboardContent() {
                     })}
                   </tbody>
                 </table>
+                </div>
                 )}
                 <PaginationControls
                   currentPage={wthPagination.page}
@@ -5984,7 +5990,7 @@ function DashboardContent() {
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Each bucket is held separately: USD Wallet does <strong>not</strong> include your USDT Vault or still-locked FD Principal. (Already-released matured FDs &amp; 1% monthly yields are credited into USD Wallet.)
               </p>
-              <div className="grid grid-cols-3 gap-2 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                 <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                   <span className="text-[10px] text-slate-400 block">Available USD (Fiat)</span>
                   <span className="font-mono font-black text-slate-900 dark:text-white">
@@ -6905,7 +6911,7 @@ function DashboardContent() {
       {/* Floating Support Inquiries & Admin Chat Launcher */}
       <button
         onClick={() => setInquiryChatOpen(true)}
-        className="fixed bottom-6 right-6 z-40 px-4 py-3 rounded-full bg-slate-900 hover:bg-black dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-extrabold text-xs shadow-2xl shadow-emerald-950/40 border border-emerald-500/40 flex items-center gap-2.5 transition-all hover:scale-105 active:scale-95 group cursor-pointer"
+        className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-full bg-slate-900 hover:bg-black dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-extrabold text-xs shadow-2xl shadow-emerald-950/40 border border-emerald-500/40 flex items-center gap-2 transition-all hover:scale-105 active:scale-95 group cursor-pointer"
         title="Open Support Inquiries & Admin Chat"
       >
         <div className="relative">
@@ -7189,7 +7195,7 @@ function DashboardContent() {
                 </div>
               </div>
 
-              <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
                 <Link
                   href="/investments"
                   className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
@@ -7214,8 +7220,8 @@ function DashboardContent() {
 
       {/* Fixed Deposit Detail Modal */}
       {selectedFdDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-4 sm:p-6 space-y-4 my-auto">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
                 <span className="font-mono text-xs font-bold text-emerald-600">{selectedFdDetail.packageCode}</span>
@@ -7458,8 +7464,8 @@ function DashboardContent() {
 
       {/* FD Early Redemption ("Breaking an FD") Request Modal */}
       {fdEarlyRedeemModalPkg && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-4 sm:p-6 space-y-4 my-auto">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
                 <span className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
@@ -7641,8 +7647,8 @@ function DashboardContent() {
 
       {/* Avora Token ($AVR) Position Modal */}
       {showTokenDetailModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-4 sm:p-6 space-y-4 my-auto">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
                 <span className="font-mono text-xs font-bold text-purple-600 dark:text-purple-400">$AVR TOKEN ALLOCATION</span>
@@ -7686,7 +7692,7 @@ function DashboardContent() {
                 </span>
               </div>
             </div>
-            <div className="flex justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
               <Link
                 href="/token"
                 className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold inline-flex items-center gap-1.5"

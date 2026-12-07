@@ -258,9 +258,9 @@ export default function HomePage() {
   // CONTROLLED PUBLIC LANDING EXPERIENCE FOR NON-REGISTERED / FIRST-TIME VISITORS
   if (!user) {
     return (
-      <div className="flex flex-col gap-16 pb-20">
+      <div className="flex flex-col gap-12 sm:gap-16 pb-12 sm:pb-20">
         {/* Controlled Public Hero */}
-        <section className="relative overflow-hidden pt-14 pb-20 lg:pt-24 lg:pb-28 border-b border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950">
+        <section className="relative overflow-hidden pt-10 pb-14 sm:pt-14 sm:pb-20 lg:pt-24 lg:pb-28 border-b border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950">
           <div className="absolute inset-0 bg-[linear-gradient(to_right,#0ea5e908_1px,transparent_1px),linear-gradient(to_bottom,#0ea5e908_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none" />
           <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[780px] h-[440px] bg-gradient-to-tr from-emerald-500/15 via-cyan-500/10 to-indigo-500/10 blur-[120px] pointer-events-none rounded-full" />
 
@@ -301,16 +301,16 @@ export default function HomePage() {
                   </Link>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3 pt-6 border-t border-slate-200 dark:border-slate-800/80">
-                  <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 pt-6 border-t border-slate-200 dark:border-slate-800/80">
+                  <div className="p-3 sm:p-3.5 rounded-2xl bg-white/70 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800">
                     <p className="text-xs font-bold text-slate-900 dark:text-white">Verified Custody</p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Segregated Client Accounts</p>
                   </div>
-                  <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800">
+                  <div className="p-3 sm:p-3.5 rounded-2xl bg-white/70 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800">
                     <p className="text-xs font-bold text-slate-900 dark:text-white">Global Settlement</p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Multi-Currency Clearing</p>
                   </div>
-                  <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800">
+                  <div className="p-3 sm:p-3.5 rounded-2xl bg-white/70 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800">
                     <p className="text-xs font-bold text-slate-900 dark:text-white">24/7 Concierge</p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Dedicated Client Desk</p>
                   </div>
@@ -319,7 +319,7 @@ export default function HomePage() {
 
               {/* Controlled Access Notice Card */}
               <div className="lg:col-span-5">
-                <div className="rounded-3xl p-6 sm:p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-5">
+                <div className="rounded-3xl p-5 sm:p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-5">
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                       <LockKeyhole className="w-6 h-6" />
@@ -483,10 +483,10 @@ export default function HomePage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <a
                     href="mailto:avorabank@gmail.com"
-                    className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200"
+                    className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 min-w-0"
                   >
                     <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
-                    <span>avorabank@gmail.com</span>
+                    <span className="truncate">avorabank@gmail.com</span>
                   </a>
                   <Link
                     href="/contact"
@@ -580,7 +580,7 @@ export default function HomePage() {
 
         {/* Minimal Client Onboarding Call to Action */}
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-          <div className="rounded-3xl p-8 sm:p-12 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white text-center shadow-2xl border border-slate-800 space-y-5">
+          <div className="rounded-3xl p-6 sm:p-12 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white text-center shadow-2xl border border-slate-800 space-y-5">
             <h3 className="text-2xl sm:text-3xl font-black tracking-tight">
               Access Your Avora Bank Account
             </h3>
@@ -614,10 +614,10 @@ export default function HomePage() {
   }
 
   return (
-    <div className="flex flex-col gap-20 pb-20">
+    <div className="flex flex-col gap-14 sm:gap-20 pb-14 sm:pb-20">
       
       {/* HERO SECTION */}
-      <section className="relative overflow-hidden pt-12 pb-20 lg:pt-24 lg:pb-32 border-b border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950">
+      <section className="relative overflow-hidden pt-10 pb-14 sm:pt-12 sm:pb-20 lg:pt-24 lg:pb-32 border-b border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950">
         {/* Cyber-Decentralized Background Matrix & Ambient Glow (Cyrene / NetSepio Style) */}
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#0ea5e908_1px,transparent_1px),linear-gradient(to_bottom,#0ea5e908_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none" />
         <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[850px] h-[500px] bg-gradient-to-tr from-emerald-500/15 via-cyan-500/10 to-indigo-500/10 blur-[120px] pointer-events-none rounded-full" />
@@ -728,30 +728,30 @@ export default function HomePage() {
                     <button
                       type="button"
                       onClick={() => setHeroVisualTab('card')}
-                      className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      className={`flex-1 py-2 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer min-w-0 ${
                         heroVisualTab === 'card'
                           ? 'bg-emerald-500 text-slate-950 shadow-md font-black'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      <span>3D Virtual Visa Card</span>
-                      <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-slate-950/20 text-slate-950 uppercase font-mono font-black">
+                      <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">3D Visa Card</span>
+                      <span className="hidden xs:inline text-[9px] px-1.5 py-0.5 rounded-full bg-slate-950/20 text-slate-950 uppercase font-mono font-black shrink-0">
                         BaaS
                       </span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setHeroVisualTab('otc')}
-                      className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                      className={`flex-1 py-2 px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer min-w-0 ${
                         heroVisualTab === 'otc'
                           ? 'bg-emerald-500 text-slate-950 shadow-md font-black'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      <ArrowRightLeft className="w-3.5 h-3.5" />
-                      <span>OTC Quotes</span>
-                      <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 uppercase font-mono font-bold">
+                      <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">OTC Quotes</span>
+                      <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 uppercase font-mono font-bold shrink-0">
                         Live
                       </span>
                     </button>
@@ -827,7 +827,7 @@ export default function HomePage() {
                             </div>
 
                             {/* Card Number */}
-                            <div className="flex items-center justify-between font-mono text-sm sm:text-base tracking-[0.18em] font-extrabold text-slate-100 drop-shadow">
+                            <div className="flex items-center justify-between font-mono text-xs sm:text-base tracking-[0.12em] sm:tracking-[0.18em] font-extrabold text-slate-100 drop-shadow whitespace-nowrap">
                               <span>{cardRevealed ? '4532 9982 7102 8842' : '4532  ••••  ••••  8842'}</span>
                               <button
                                 type="button"
@@ -911,7 +911,7 @@ export default function HomePage() {
                 ) : (
                   /* LIVE OTC QUOTE BOX */
                   <div className="space-y-3.5 animate-in fade-in zoom-in-95 duration-300">
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 dark:border-slate-700/60">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/80 dark:border-slate-700/60">
                       <div className="flex items-center gap-2">
                         <span className="relative flex h-2.5 w-2.5">
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
@@ -926,7 +926,7 @@ export default function HomePage() {
                       </span>
                     </div>
 
-                    <div className="p-4 rounded-2xl bg-white/70 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-700/60 flex items-center justify-between backdrop-blur-md hover:border-emerald-500/40 transition-colors">
+                    <div className="p-3.5 sm:p-4 rounded-2xl bg-white/70 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-700/60 flex flex-wrap items-center justify-between gap-2 backdrop-blur-md hover:border-emerald-500/40 transition-colors">
                       <div>
                         <p className="text-[10px] font-mono uppercase text-slate-400">Benchmark Pair</p>
                         <p className="font-bold text-base text-slate-900 dark:text-white font-mono flex items-center gap-1.5">
@@ -1038,23 +1038,23 @@ export default function HomePage() {
 
         {/* Member Access Gateway Banner */}
         {!user ? (
-          <div className="mb-12 p-6 rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white border border-emerald-500/30 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden">
+          <div className="mb-12 p-4 sm:p-6 rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white border border-emerald-500/30 shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-5 sm:gap-6 relative overflow-hidden">
             <div className="absolute top-0 right-0 w-80 h-40 bg-emerald-500/10 blur-3xl pointer-events-none" />
-            <div className="flex items-center gap-4 relative z-10">
-              <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-emerald-500/20 via-slate-900 to-cyan-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shrink-0 shadow-[0_0_25px_rgba(16,185,129,0.2)]">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3.5 sm:gap-4 relative z-10 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500/20 via-slate-900 to-cyan-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shrink-0 shadow-[0_0_25px_rgba(16,185,129,0.2)]">
                 <LockKeyhole className="w-6 h-6" />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-mono font-bold uppercase tracking-wider">
                   [SECURITY_SHIELD // GUEST_PREVIEW]
                 </div>
-                <h4 className="text-lg font-black tracking-tight">Sign In to Unlock All Platform Facilities</h4>
+                <h4 className="text-base sm:text-lg font-black tracking-tight">Sign In to Unlock All Platform Facilities</h4>
                 <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
                   Browse our full suite of banking facilities below. To fund global transfers, invest in startup equity, open an OTC desk, or access your wallet, please sign in.
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-3 shrink-0 w-full sm:w-auto justify-end relative z-10">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0 w-full md:w-auto justify-start md:justify-end relative z-10">
               <Link
                 href="/login"
                 className="px-5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-1.5"
@@ -1071,22 +1071,22 @@ export default function HomePage() {
             </div>
           </div>
         ) : (
-          <div className="mb-12 p-6 rounded-3xl bg-gradient-to-r from-emerald-950/70 via-slate-900 to-teal-950/70 text-white border border-emerald-500/30 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center font-black shrink-0 shadow-lg shadow-emerald-500/30">
-                <Check className="w-6 h-6" />
+          <div className="mb-12 p-4 sm:p-6 rounded-3xl bg-gradient-to-r from-emerald-950/70 via-slate-900 to-teal-950/70 text-white border border-emerald-500/30 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center font-black shrink-0 shadow-lg shadow-emerald-500/30">
+                <Check className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs text-emerald-300 font-mono font-bold">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>SESSION_AUTHENTICATED // {user.email}</span>
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs text-emerald-300 font-mono font-bold max-w-full">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <span className="truncate">SESSION_AUTHENTICATED // {user.email}</span>
                 </div>
-                <h4 className="text-base font-black tracking-tight">All 8 Core Banking Facilities Fully Unlocked</h4>
+                <h4 className="text-sm sm:text-base font-black tracking-tight">All 8 Core Banking Facilities Fully Unlocked</h4>
               </div>
             </div>
             <Link
               href="/dashboard"
-              className="px-5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md transition-all shrink-0 flex items-center gap-1.5"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md transition-all shrink-0 flex items-center justify-center gap-1.5"
             >
               <span>Open Private Dashboard</span>
               <ChevronRight className="w-4 h-4" />
@@ -1172,7 +1172,7 @@ export default function HomePage() {
                 Crowdfunding nominee platform. Invest as low as {platformVars.startup_min_investment} in verified seed and growth startups — or choose <strong>“I Want to List My Startup”</strong> so our institutional desk can help review your proposal and connect you with qualified capital.
               </p>
             </div>
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
               <Link
                 href="/investments?action=list-startup"
                 className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 font-mono"
@@ -1407,8 +1407,8 @@ export default function HomePage() {
       </section>
 
       {/* CALCULATOR SECTION */}
-      <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="p-8 sm:p-12 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-8">
+      <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div className="p-5 sm:p-12 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6 sm:space-y-8">
           <div className="text-center space-y-2">
             <h3 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
               Interactive Investment Package Calculator
@@ -1500,7 +1500,7 @@ export default function HomePage() {
           </div>
 
           <div className="space-y-4">
-            <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-900 dark:text-white">
               <span>Select Package Size (USD):</span>
               <span className="font-mono text-emerald-600 dark:text-emerald-400 text-lg">${clampedCalcAmount.toLocaleString()} USD</span>
             </div>
@@ -1515,7 +1515,7 @@ export default function HomePage() {
               className="w-full accent-emerald-600 cursor-pointer"
             />
 
-            <div className="flex justify-between text-[11px] text-slate-400 font-mono">
+            <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-400 font-mono">
               <span>${pkgMinNum.toLocaleString()} (Min)</span>
               <span>${midPresetAmt.toLocaleString()}</span>
               <span>${pkgMaxNum.toLocaleString()} (Max per Package)</span>
@@ -1695,10 +1695,10 @@ export default function HomePage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <a
                   href="mailto:avorabank@gmail.com"
-                  className="p-3 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-500 shadow-sm"
+                  className="p-3 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-500 shadow-sm min-w-0"
                 >
                   <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>avorabank@gmail.com</span>
+                  <span className="truncate">avorabank@gmail.com</span>
                 </a>
 
                 <Link
@@ -1829,8 +1829,8 @@ export default function HomePage() {
       </section>
 
       {/* AVORA FINANCIAL INTELLIGENCE BRIEFING (HOMEPAGE NEWSLETTER CARD) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="rounded-3xl p-8 sm:p-12 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white shadow-2xl relative overflow-hidden border border-emerald-500/30">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div className="rounded-3xl p-5 sm:p-12 bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 text-white shadow-2xl relative overflow-hidden border border-emerald-500/30">
           <div className="absolute right-0 top-0 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
           
           <div className="relative z-10 max-w-3xl mx-auto text-center space-y-5">
@@ -1839,7 +1839,7 @@ export default function HomePage() {
               Institutional Publication
             </div>
 
-            <h3 className="text-3xl sm:text-4xl font-black tracking-tight text-white leading-tight">
+            <h3 className="text-2xl sm:text-4xl font-black tracking-tight text-white leading-tight">
               Avora Financial Intelligence Briefing
             </h3>
 
@@ -1883,25 +1883,25 @@ export default function HomePage() {
       </section>
 
       {/* FINAL CTA */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="rounded-3xl p-10 sm:p-14 bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white text-center shadow-2xl relative overflow-hidden border border-slate-800">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
+        <div className="rounded-3xl p-6 sm:p-14 bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white text-center shadow-2xl relative overflow-hidden border border-slate-800">
           <div className="relative z-10 max-w-2xl mx-auto space-y-5">
-            <h3 className="text-3xl sm:text-4xl font-black tracking-tight">
+            <h3 className="text-2xl sm:text-4xl font-black tracking-tight">
               Ready to Join Avora Bank?
             </h3>
             <p className="text-slate-300 text-sm leading-relaxed">
               Open your private client account, access your unique Avora Account Number, and deploy capital with immutable double-entry ledger protection.
             </p>
-            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 pt-2">
               <Link
                 href="/register"
-                className="px-8 py-3.5 rounded-2xl font-black text-xs text-slate-950 bg-emerald-400 hover:bg-emerald-300 shadow-lg transition-all hover:scale-105"
+                className="w-full sm:w-auto px-7 sm:px-8 py-3.5 rounded-2xl font-black text-xs text-slate-950 bg-emerald-400 hover:bg-emerald-300 shadow-lg transition-all hover:scale-105 text-center"
               >
                 Open Client Account
               </Link>
               <Link
                 href="/contact"
-                className="px-8 py-3.5 rounded-2xl font-bold text-xs text-white border border-slate-700 hover:bg-white/10 transition-colors"
+                className="w-full sm:w-auto px-7 sm:px-8 py-3.5 rounded-2xl font-bold text-xs text-white border border-slate-700 hover:bg-white/10 transition-colors text-center"
               >
                 Contact OTC Desk
               </Link>

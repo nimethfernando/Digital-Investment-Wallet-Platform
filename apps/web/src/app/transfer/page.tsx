@@ -740,20 +740,20 @@ export default function GlobalMoneyTransferPage() {
       )}
 
       {/* Progress Steps Header */}
-      <div className="max-w-2xl mx-auto flex items-center justify-between text-xs font-bold text-slate-400 border-b border-slate-200 dark:border-slate-800 pb-4">
-        <div className={`flex items-center gap-2 ${step >= 1 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
-          <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center font-mono">1</span>
-          <span>Transfer Details</span>
+      <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs font-bold text-slate-400 border-b border-slate-200 dark:border-slate-800 pb-4">
+        <div className={`flex items-center gap-1.5 sm:gap-2 ${step >= 1 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
+          <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center font-mono shrink-0">1</span>
+          <span>Details</span>
         </div>
-        <ChevronRight className="w-4 h-4 text-slate-300" />
-        <div className={`flex items-center gap-2 ${step >= 2 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
-          <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center font-mono">2</span>
-          <span>Recipient Bank</span>
+        <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-300 shrink-0" />
+        <div className={`flex items-center gap-1.5 sm:gap-2 ${step >= 2 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
+          <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center font-mono shrink-0">2</span>
+          <span>Recipient</span>
         </div>
-        <ChevronRight className="w-4 h-4 text-slate-300" />
-        <div className={`flex items-center gap-2 ${step >= 3 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
-          <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center font-mono">3</span>
-          <span>Track Transfer</span>
+        <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-300 shrink-0" />
+        <div className={`flex items-center gap-1.5 sm:gap-2 ${step >= 3 ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
+          <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center font-mono shrink-0">3</span>
+          <span>Track</span>
         </div>
       </div>
 
@@ -762,14 +762,14 @@ export default function GlobalMoneyTransferPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 max-w-5xl mx-auto items-start">
           
           {/* Left Form: Inputs */}
-          <div className="lg:col-span-7 p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
+          <div className="lg:col-span-7 p-4 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
             <h3 className="text-lg font-black text-slate-900 dark:text-white">
               Enter Transfer Details
             </h3>
 
             {/* Destination Country Dropdown Selector */}
             <div className="space-y-3" ref={dropdownRef}>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Destination Country (Global Coverage)
                 </label>
@@ -1069,8 +1069,8 @@ export default function GlobalMoneyTransferPage() {
 
       {/* STEP 2: RECIPIENT INFORMATION & CONFIRMATION */}
       {step === 2 && (
-        <form onSubmit={handleConfirmAndFund} className="max-w-2xl mx-auto p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
+        <form onSubmit={handleConfirmAndFund} className="max-w-2xl mx-auto p-4 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
               <h3 className="text-lg font-black text-slate-900 dark:text-white">
                 Provide Recipient Information
@@ -1170,7 +1170,7 @@ export default function GlobalMoneyTransferPage() {
           <div className="space-y-5">
             {/* 1. BENEFICIARY / RECIPIENT INFORMATION */}
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
                 <span className="flex items-center gap-1.5 uppercase tracking-wider text-[11px] text-emerald-600 dark:text-emerald-400">
                   <User className="w-3.5 h-3.5" />
                   <span>1. Beneficiary Information (As registered on bank account)</span>
@@ -1298,7 +1298,7 @@ export default function GlobalMoneyTransferPage() {
               </div>
 
               <div>
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
                   <label className="font-bold text-slate-700 dark:text-slate-300">
                     Recipient Email Address <span className="text-slate-400 font-normal">(Optional for Live Tracking)</span>
                   </label>
@@ -1480,7 +1480,7 @@ export default function GlobalMoneyTransferPage() {
 
             {/* 4. INTERMEDIARY / CORRESPONDENT BANK (OPTIONAL) */}
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1858,7 +1858,7 @@ export default function GlobalMoneyTransferPage() {
 
       {/* USER PAST TRANSFERS TABLE */}
       {myTransfers.length > 0 && (
-        <div className="max-w-5xl mx-auto p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+        <div className="max-w-5xl mx-auto p-4 sm:p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Your Global Transfer History

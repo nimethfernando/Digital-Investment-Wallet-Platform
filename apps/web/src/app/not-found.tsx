@@ -13,8 +13,8 @@ export default function NotFoundPage() {
 
   return (
     <div className="min-h-[75vh] flex items-center justify-center px-4 py-16">
-      <div className="max-w-md w-full p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl text-center space-y-4">
-        <div className="text-5xl font-black font-mono text-slate-300 dark:text-slate-700">404</div>
+      <div className="max-w-md w-full p-5 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl text-center space-y-4">
+        <div className="text-4xl sm:text-5xl font-black font-mono text-slate-300 dark:text-slate-700">404</div>
         <h1 className="text-xl font-black text-slate-900 dark:text-white">Page Not Found</h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
           The page you requested could not be found or has moved.

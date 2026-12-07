@@ -1347,7 +1347,7 @@ export default function AdminLiquidityTab({
               <p className="text-gray-400">
                 Client: {reviewSwapModal.swap.userEmail} • Est P&amp;L Impact: {fmtUsd(reviewSwapModal.swap.estimatedPnlImpactUsd)}
               </p>
-              <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-gray-800/80 font-mono text-[11px]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-gray-800/80 font-mono text-[11px]">
                 <div>
                   <span className="text-gray-500 block text-[10px]">Original Buy Price</span>
                   <span className="text-amber-300 font-bold">

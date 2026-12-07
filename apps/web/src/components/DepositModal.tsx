@@ -1172,7 +1172,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                         />
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 pt-1 text-[11px]">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
                         <div className="p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
                           <span className="text-[10px] text-slate-400 block">Token</span>
                           <span className="font-bold text-slate-900 dark:text-white">USDT</span>
@@ -1267,7 +1267,7 @@ export const DepositModal: React.FC<DepositModalProps> = ({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-5 gap-1.5 text-center text-[10px] font-bold">
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center text-[10px] font-bold">
                         {[
                           { step: 1, label: 'Awaiting Payment' },
                           { step: 2, label: 'Payment Detected' },
