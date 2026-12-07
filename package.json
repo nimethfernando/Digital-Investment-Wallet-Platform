@@ -10,6 +10,7 @@
     "dev:web": "cd apps/web && npm run dev",
     "build:server": "cd apps/server && npm run build",
     "build:web": "cd apps/web && npm run build",
+    "build:hostinger": "node scripts/build-hostinger.mjs",
     "build": "npm run build:server && npm run build:web",
     "db:generate": "cd apps/server && npm run db:generate",
     "db:push": "cd apps/server && npm run db:push",

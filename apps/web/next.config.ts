@@ -1,10 +1,31 @@
 import type { NextConfig } from 'next';
 import path from 'path';
 
-const internalApiUrl = process.env.SERVER_URL || process.env.INTERNAL_API_URL || 'https://digital-investment-wallet-platform.onrender.com';
+const isStaticExport = process.env.STATIC_EXPORT === 'true';
+const internalApiUrl =
+  process.env.SERVER_URL ||
+  process.env.INTERNAL_API_URL ||
+  'https://digital-investment-wallet-platform.onrender.com';
 
 const nextConfig: NextConfig = {
-  ...(process.env.BUILD_STANDALONE ? { output: 'standalone' as const, outputFileTracingRoot: path.join(__dirname, '../../') } : {}),
+  ...(isStaticExport
+    ? {
+        output: 'export' as const,
+        trailingSlash: true,
+        images: {
+          unoptimized: true,
+        },
+        experimental: {
+          cpus: 2,
+          workerThreads: false,
+        },
+      }
+    : process.env.BUILD_STANDALONE
+    ? {
+        output: 'standalone' as const,
+        outputFileTracingRoot: path.join(__dirname, '../../'),
+      }
+    : {}),
   reactStrictMode: true,
   typescript: {
     ignoreBuildErrors: true,
@@ -12,18 +33,22 @@ const nextConfig: NextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
-  async rewrites() {
-    return [
-      {
-        source: '/api/v1/:path*',
-        destination: `${internalApiUrl}/api/v1/:path*`,
-      },
-      {
-        source: '/uploads/:path*',
-        destination: `${internalApiUrl}/uploads/:path*`,
-      },
-    ];
-  },
+  ...(!isStaticExport
+    ? {
+        async rewrites() {
+          return [
+            {
+              source: '/api/v1/:path*',
+              destination: `${internalApiUrl}/api/v1/:path*`,
+            },
+            {
+              source: '/uploads/:path*',
+              destination: `${internalApiUrl}/uploads/:path*`,
+            },
+          ];
+        },
+      }
+    : {}),
 };
 
 export default nextConfig;

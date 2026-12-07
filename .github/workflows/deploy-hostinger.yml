@@ -1,0 +1,190 @@
+name: Deploy Static Frontend to Hostinger
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-hostinger-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    name: Build Static Export & Deploy to Hostinger
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Frontend Dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --workspace=apps/web --no-audit --no-fund
+          else
+            npm install --workspace=apps/web --no-audit --no-fund
+          fi
+
+      - name: TypeScript Verification
+        run: npx tsc -p apps/web/tsconfig.json --noEmit
+
+      - name: Build Hostinger Static Export
+        env:
+          NEXT_PUBLIC_API_URL: ${{ secrets.NEXT_PUBLIC_API_URL || 'https://digital-investment-wallet-platform.onrender.com/api/v1' }}
+          NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL || 'https://www.avorabank.com' }}
+          NEXT_PUBLIC_RAZORPAY_KEY_ID: ${{ secrets.NEXT_PUBLIC_RAZORPAY_KEY_ID }}
+          NEXT_PUBLIC_ADMIN_PORTAL_PATH: ${{ secrets.NEXT_PUBLIC_ADMIN_PORTAL_PATH || '/ops-vault-9x4k' }}
+          NEXT_PUBLIC_ADMIN_API_PATH: ${{ secrets.NEXT_PUBLIC_ADMIN_API_PATH || '/ops-console' }}
+        run: npm run build:hostinger
+
+      - name: Prepare Optional PHP Mail Relay Config
+        if: ${{ secrets.EMAIL_PASS != '' || secrets.EMAIL_RELAY_SECRET != '' }}
+        env:
+          EMAIL_USER: ${{ secrets.EMAIL_USER || 'gnbmailsender@gmail.com' }}
+          EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
+          EMAIL_HOST: ${{ secrets.EMAIL_HOST || 'smtp.gmail.com' }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM || 'Avora Bank <gnbmailsender@gmail.com>' }}
+          EMAIL_RELAY_SECRET: ${{ secrets.EMAIL_RELAY_SECRET || secrets.EMAIL_PASS }}
+        run: |
+          php -r '
+            $cfg = [
+              "EMAIL_USER" => getenv("EMAIL_USER") ?: "gnbmailsender@gmail.com",
+              "EMAIL_PASS" => getenv("EMAIL_PASS") ?: "",
+              "EMAIL_HOST" => getenv("EMAIL_HOST") ?: "smtp.gmail.com",
+              "EMAIL_FROM" => getenv("EMAIL_FROM") ?: "Avora Bank <gnbmailsender@gmail.com>",
+              "EMAIL_RELAY_SECRET" => getenv("EMAIL_RELAY_SECRET") ?: "",
+            ];
+            file_put_contents("apps/web/out/mail-dispatch.env.php", "<?php\nreturn " . var_export($cfg, true) . ";\n");
+          '
+
+      - name: Validate Hostinger Deployment Secrets
+        id: check_secrets
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ secrets.FTP_PROTOCOL }}
+          FTP_PORT: ${{ secrets.FTP_PORT }}
+          FTP_SERVER_DIR: ${{ secrets.FTP_SERVER_DIR }}
+        run: |
+          if [ -z "$FTP_SERVER" ] || [ -z "$FTP_USERNAME" ] || [ -z "$FTP_PASSWORD" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Hostinger Deployment Pending FTP/SFTP Secrets"
+              echo ""
+              echo "Static export build succeeded (\`apps/web/out/\`), but Hostinger FTP/SFTP upload was skipped because required GitHub secrets are not configured yet:"
+              echo "- \`FTP_SERVER\`"
+              echo "- \`FTP_USERNAME\`"
+              echo "- \`FTP_PASSWORD\`"
+              echo ""
+              echo "Add those secrets under **GitHub Repo -> Settings -> Secrets and variables -> Actions**, then re-run this workflow. See \`HOSTINGER_MIGRATION.md\` for full setup."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::Missing FTP_SERVER, FTP_USERNAME, or FTP_PASSWORD GitHub Secrets. Static build succeeded; add secrets to enable live Hostinger upload."
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::Manual workflow_dispatch triggered without Hostinger FTP/SFTP secrets."
+              exit 1
+            fi
+            exit 0
+          fi
+
+          PROTO=$(echo "${FTP_PROTOCOL:-ftps}" | tr '[:upper:]' '[:lower:]')
+          case "$PROTO" in
+            ftps|ftp|sftp) ;;
+            *)
+              echo "::error::Invalid FTP_PROTOCOL '$PROTO'. Allowed values: ftps, ftp, sftp."
+              exit 1
+              ;;
+          esac
+
+          PORT="$FTP_PORT"
+          if [ -z "$PORT" ]; then
+            if [ "$PROTO" = "sftp" ]; then
+              PORT="65002"
+            else
+              PORT="21"
+            fi
+          fi
+
+          RAW_DIR="${FTP_SERVER_DIR:-/}"
+          case "$RAW_DIR" in
+            ""|"/")
+              FTP_DIR="./"
+              SFTP_DIR="."
+              ;;
+            "./")
+              FTP_DIR="./"
+              SFTP_DIR="."
+              ;;
+            *)
+              FTP_DIR="${RAW_DIR%/}/"
+              SFTP_DIR="${RAW_DIR%/}"
+              ;;
+          esac
+
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "protocol=$PROTO" >> "$GITHUB_OUTPUT"
+          echo "port=$PORT" >> "$GITHUB_OUTPUT"
+          echo "ftp_dir=$FTP_DIR" >> "$GITHUB_OUTPUT"
+          echo "sftp_dir=$SFTP_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy Static Bundle via FTPS / FTP
+        if: steps.check_secrets.outputs.ready == 'true' && steps.check_secrets.outputs.protocol != 'sftp'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ${{ steps.check_secrets.outputs.protocol }}
+          port: ${{ steps.check_secrets.outputs.port }}
+          local-dir: ./apps/web/out/
+          server-dir: ${{ steps.check_secrets.outputs.ftp_dir }}
+          exclude: |
+            .well-known/**
+            .well-known*
+            cgi-bin/**
+            cgi-bin*
+            .git*
+            .git/**
+
+      - name: Deploy Static Bundle via SFTP (Port 65002)
+        if: steps.check_secrets.outputs.ready == 'true' && steps.check_secrets.outputs.protocol == 'sftp'
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PORT: ${{ steps.check_secrets.outputs.port }}
+          SFTP_DIR: ${{ steps.check_secrets.outputs.sftp_dir }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+          lftp <<EOF
+          set cmd:fail-exit yes
+          set sftp:auto-confirm yes
+          set net:max-retries 3
+          set net:timeout 30
+          open -u "${FTP_USERNAME}","${FTP_PASSWORD}" "sftp://${FTP_SERVER}:${FTP_PORT}"
+          mirror --reverse --delete --verbose --parallel=2 \
+            --exclude '^\.well-known/' \
+            --exclude '^cgi-bin/' \
+            --exclude '^\.git' \
+            "apps/web/out" "${SFTP_DIR}"
+          bye
+          EOF
+
+      - name: Deployment Summary
+        if: steps.check_secrets.outputs.ready == 'true'
+        run: |
+          {
+            echo "### Hostinger Static Frontend Deployed"
+            echo ""
+            echo "- Protocol: \`${{ steps.check_secrets.outputs.protocol }}\` (Port \`${{ steps.check_secrets.outputs.port }}\`)"
+            echo "- Target Directory: \`${{ steps.check_secrets.outputs.sftp_dir }}\`"
+            echo "- Artifact Source: \`apps/web/out/\`"
+          } >> "$GITHUB_STEP_SUMMARY"
