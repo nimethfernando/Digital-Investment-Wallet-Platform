@@ -74,27 +74,27 @@ export const HeaderBalancePill: React.FC = () => {
           setOpen(next);
           if (next) refreshBalances(true);
         }}
-        className="flex items-center gap-1.5 px-2 min-[1620px]:px-2.5 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-all cursor-pointer shrink-0"
+        className="flex items-center gap-1 sm:gap-1.5 px-2 min-[1620px]:px-2.5 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-all cursor-pointer shrink-0"
         title="Live Available Balance — click to view all currency wallets"
       >
-        <Wallet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        <Wallet className="hidden sm:block w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
         <div className="flex flex-col items-start leading-none">
           <span className="text-[9px] uppercase tracking-wider font-extrabold text-emerald-600/80 dark:text-emerald-400/80 hidden min-[1560px]:block">
             Available
           </span>
-          <span className="font-mono font-black text-xs text-slate-900 dark:text-white whitespace-nowrap">
+          <span className="font-mono font-black text-[11px] sm:text-xs text-slate-900 dark:text-white whitespace-nowrap">
             {hasLoaded ? `$${formattedTotal}` : '...'}
           </span>
         </div>
         <ChevronDown
-          className={`w-3 h-3 text-emerald-600 dark:text-emerald-400 transition-transform duration-150 ${
+          className={`hidden sm:block w-3 h-3 text-emerald-600 dark:text-emerald-400 transition-transform duration-150 ${
             open ? 'rotate-180' : ''
           }`}
         />
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-4 z-[70] space-y-3 animate-in fade-in slide-in-from-top-1 duration-150">
+        <div className="fixed inset-x-3 top-[68px] sm:inset-auto sm:absolute sm:right-0 sm:top-auto sm:mt-2 sm:w-80 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-4 z-[70] space-y-3 animate-in fade-in slide-in-from-top-1 duration-150">
           {/* Popover Header */}
           <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
             <div>

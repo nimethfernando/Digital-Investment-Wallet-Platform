@@ -11,6 +11,7 @@ interface AvoraBankLogoProps {
   className?: string;
   symbolOnly?: boolean;
   showSubtitle?: boolean;
+  hideSubtitleOnMobile?: boolean;
 }
 
 /**
@@ -23,14 +24,15 @@ export const AvoraBankLogo: React.FC<AvoraBankLogoProps> = ({
   className = '',
   symbolOnly = false,
   showSubtitle = true,
+  hideSubtitleOnMobile = false,
 }) => {
   const dimensions = {
     sm: {
-      iconSize: 30,
+      iconSize: 28,
       radius: 'rounded-[8px]',
-      titleSize: 'text-base',
+      titleSize: 'text-sm sm:text-base',
       subSize: 'text-[6.5px]',
-      gap: 'gap-2',
+      gap: 'gap-1.5 sm:gap-2',
     },
     md: {
       iconSize: 40,
@@ -75,7 +77,9 @@ export const AvoraBankLogo: React.FC<AvoraBankLogoProps> = ({
 
           {showSubtitle && (
             <span
-              className={`mt-1 font-semibold uppercase tracking-[0.18em] ${dimensions.subSize} text-slate-500 dark:text-slate-400 whitespace-nowrap`}
+              className={`mt-1 font-semibold uppercase tracking-[0.18em] ${dimensions.subSize} text-slate-500 dark:text-slate-400 whitespace-nowrap ${
+                hideSubtitleOnMobile ? 'hidden sm:inline' : ''
+              }`}
             >
               Digital Banking for a New Era
             </span>

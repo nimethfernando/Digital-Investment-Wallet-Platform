@@ -569,7 +569,7 @@ export const CustomerNotificationBell: React.FC = () => {
         </button>
 
         {popoverOpen && (
-          <div className="absolute right-0 mt-2 w-[340px] sm:w-[410px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl z-[70] overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
+          <div className="fixed inset-x-3 top-[68px] sm:inset-auto sm:absolute sm:right-0 sm:top-auto sm:mt-2 sm:w-[410px] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl z-[70] overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
             {/* Header */}
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-950/60">
               <div className="flex items-center gap-2">
