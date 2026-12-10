@@ -25,15 +25,15 @@ jobs:
           node-version: '20'
 
       - name: Install Frontend Dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci --workspace=apps/web --no-audit --no-fund
-          else
-            npm install --workspace=apps/web --no-audit --no-fund
-          fi
+        run: npm --prefix apps/web install --no-audit --no-fund
 
       - name: TypeScript Verification
-        run: npx tsc -p apps/web/tsconfig.json --noEmit
+        run: |
+          if [ -x apps/web/node_modules/.bin/tsc ]; then
+            ./apps/web/node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit
+          else
+            npx tsc -p apps/web/tsconfig.json --noEmit
+          fi
 
       - name: Build Hostinger Static Export
         env:
@@ -45,7 +45,6 @@ jobs:
         run: npm run build:hostinger
 
       - name: Prepare Optional PHP Mail Relay Config
-        if: ${{ secrets.EMAIL_PASS != '' || secrets.EMAIL_RELAY_SECRET != '' }}
         env:
           EMAIL_USER: ${{ secrets.EMAIL_USER || 'gnbmailsender@gmail.com' }}
           EMAIL_PASS: ${{ secrets.EMAIL_PASS }}
@@ -53,16 +52,24 @@ jobs:
           EMAIL_FROM: ${{ secrets.EMAIL_FROM || 'Avora Bank <gnbmailsender@gmail.com>' }}
           EMAIL_RELAY_SECRET: ${{ secrets.EMAIL_RELAY_SECRET || secrets.EMAIL_PASS }}
         run: |
-          php -r '
-            $cfg = [
-              "EMAIL_USER" => getenv("EMAIL_USER") ?: "gnbmailsender@gmail.com",
-              "EMAIL_PASS" => getenv("EMAIL_PASS") ?: "",
-              "EMAIL_HOST" => getenv("EMAIL_HOST") ?: "smtp.gmail.com",
-              "EMAIL_FROM" => getenv("EMAIL_FROM") ?: "Avora Bank <gnbmailsender@gmail.com>",
-              "EMAIL_RELAY_SECRET" => getenv("EMAIL_RELAY_SECRET") ?: "",
-            ];
-            file_put_contents("apps/web/out/mail-dispatch.env.php", "<?php\nreturn " . var_export($cfg, true) . ";\n");
-          '
+          if [ -n "$EMAIL_PASS" ] || [ -n "$EMAIL_RELAY_SECRET" ]; then
+            node -e '
+              const fs = require("fs");
+              const esc = (v) => String(v || "").replace(/[\r\n]/g, "").replace(/\\/g, "\\\\").replace(/\x27/g, "\\\x27");
+              const pairs = [
+                ["EMAIL_USER", process.env.EMAIL_USER || "gnbmailsender@gmail.com"],
+                ["EMAIL_PASS", process.env.EMAIL_PASS || ""],
+                ["EMAIL_HOST", process.env.EMAIL_HOST || "smtp.gmail.com"],
+                ["EMAIL_FROM", process.env.EMAIL_FROM || "Avora Bank <gnbmailsender@gmail.com>"],
+                ["EMAIL_RELAY_SECRET", process.env.EMAIL_RELAY_SECRET || ""],
+              ];
+              const body = pairs.map(([k, v]) => `  \x27${k}\x27 => \x27${esc(v)}\x27,`).join("\n");
+              fs.writeFileSync("apps/web/out/mail-dispatch.env.php", `<?php\nreturn [\n${body}\n];\n`);
+            '
+            echo "Generated apps/web/out/mail-dispatch.env.php for Hostinger PHP mail relay."
+          else
+            echo "Skipping optional mail-dispatch.env.php (EMAIL_PASS / EMAIL_RELAY_SECRET not set)."
+          fi
 
       - name: Validate Hostinger Deployment Secrets
         id: check_secrets
@@ -93,6 +100,13 @@ jobs:
             fi
             exit 0
           fi
+
+          case "$FTP_SERVER" in
+            *://*)
+              echo "::error::FTP_SERVER must be only the IP/hostname without a protocol prefix (use '45.130.228.238', not 'ftp://45.130.228.238')."
+              exit 1
+              ;;
+          esac
 
           PROTO=$(echo "${FTP_PROTOCOL:-ftps}" | tr '[:upper:]' '[:lower:]')
           case "$PROTO" in
@@ -143,6 +157,7 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ${{ steps.check_secrets.outputs.protocol }}
           port: ${{ steps.check_secrets.outputs.port }}
+          security: loose
           local-dir: ./apps/web/out/
           server-dir: ${{ steps.check_secrets.outputs.ftp_dir }}
           exclude: |
