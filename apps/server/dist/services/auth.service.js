@@ -295,7 +295,7 @@ class AuthService {
             emailVerificationSent: emailDelivery.delivered,
             emailDeliveryError: emailDelivery.delivered
                 ? undefined
-                : 'Account created, but the verification email could not be delivered right now. Please click Resend on the next screen or contact avorabank@gmail.com.',
+                : 'Account created, but the verification email could not be delivered right now. Please click Resend on the next screen or contact desk@avorabank.com.',
             user: {
                 id: user.id,
                 email: user.email,
@@ -462,7 +462,7 @@ class AuthService {
                 },
             })
                 .catch(() => { });
-            throw Object.assign(new Error('Unable to send verification email right now due to mail server connectivity. Please try again in a moment or contact support at avorabank@gmail.com.'), { statusCode: 503, code: 'EMAIL_DELIVERY_FAILED' });
+            throw Object.assign(new Error('Unable to send verification email right now due to mail server connectivity. Please try again in a moment or contact support at desk@avorabank.com.'), { statusCode: 503, code: 'EMAIL_DELIVERY_FAILED' });
         }
         return {
             success: true,
@@ -675,7 +675,7 @@ class AuthService {
           </div>
 
           <p style="color: #64748b; font-size: 11px; line-height: 1.5; margin-top: 24px; border-top: 1px solid #1e293b; padding-top: 16px;">
-            This security link is valid for 1 hour. If you did not request a password reset, please disregard this email or notify our security team at avorabank@gmail.com.
+            This security link is valid for 1 hour. If you did not request a password reset, please disregard this email or notify our security team at desk@avorabank.com.
           </p>
         </div>
       `,

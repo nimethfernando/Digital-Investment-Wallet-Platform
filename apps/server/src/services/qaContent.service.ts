@@ -591,7 +591,7 @@ export const VERIFIED_KNOWLEDGE_TOPICS: QaTopicDefinition[] = [
       'Operating from Georgia, Avora Bank unifies multi-currency fiat & digital-asset wallets, escrow-protected P2P trading, regional OTC liquidity desks, cross-border remittances, Fixed Deposit packages, and startup investor tracking on one append-only double-entry ledger.',
       'Before using restricted trading, OTC, investment, or withdrawal features, users must be 18+ and complete KYC identity verification.',
       'Users should enable TOTP 2FA, review product-specific lock-in periods and fee schedules (such as the 2% BEP-20 withdrawal fee), read the Risk Disclosure Policy, and keep 100% of P2P/OTC communications and settlements inside official Avora escrow.',
-      'Official client support and compliance inquiries are handled via avorabank@gmail.com, the in-platform Support Desk, and the official Avora Bank Telegram channel.',
+      'Official client support and compliance inquiries are handled via desk@avorabank.com, the in-platform Support Desk, and the official Avora Bank Telegram channel.',
     ],
     shortSummary: () =>
       'Avora Bank combines multi-currency wallets, escrow-protected P2P and regional OTC liquidity desks, global money transfers, and investment portfolio tracking on a single append-only double-entry ledger. Before getting started, users should complete KYC verification, enable 2FA, review applicable fee and lock-in disclosures, and keep every P2P and OTC trade strictly inside official platform escrow.',
@@ -606,7 +606,7 @@ export const VERIFIED_KNOWLEDGE_TOPICS: QaTopicDefinition[] = [
       },
       {
         heading: 'Official Support & Transparency Channels',
-        body: 'For account assistance, compliance questions, or dispute reviews, users can open an in-platform Support Ticket or reach official support at avorabank@gmail.com.',
+        body: 'For account assistance, compliance questions, or dispute reviews, users can open an in-platform Support Ticket or reach official support at desk@avorabank.com.',
       },
     ],
   },

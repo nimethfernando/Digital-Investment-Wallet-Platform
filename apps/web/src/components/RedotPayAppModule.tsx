@@ -1696,13 +1696,13 @@ export const RedotPayAppModule: React.FC<RedotPayAppModuleProps> = ({
                 <span className="w-2 h-2 rounded-full bg-sky-500 dark:bg-sky-400 animate-pulse" />
                 <span className="text-[11px] font-bold text-sky-700 dark:text-sky-400 uppercase tracking-wider">Official Support Desk</span>
               </div>
-              <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">avorabank@gmail.com</h4>
+              <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">desk@avorabank.com</h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xs">
                 Connect with official Avora Bank support or reach us via our Official Avora Bank Telegram channel.
               </p>
             </div>
             <a
-              href="mailto:avorabank@gmail.com"
+              href="mailto:desk@avorabank.com"
               className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shadow-md shadow-sky-500/20 shrink-0 z-10 transition-all cursor-pointer active:scale-95"
             >
               Contact Desk ↗

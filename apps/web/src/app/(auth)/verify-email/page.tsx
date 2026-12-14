@@ -47,7 +47,7 @@ function VerifyEmailContent() {
 
     if (deliveryWarn === '1') {
       setError(
-        'Your account was created, but our mail server could not deliver the verification email automatically. Click "Resend Verification Code" below or contact avorabank@gmail.com.'
+        'Your account was created, but our mail server could not deliver the verification email automatically. Click "Resend Verification Code" below or contact desk@avorabank.com.'
       );
     }
 
@@ -144,7 +144,7 @@ function VerifyEmailContent() {
       setError(
         extractErrorMessage(
           err,
-          'Unable to send verification email right now. Please try again shortly or contact avorabank@gmail.com.'
+          'Unable to send verification email right now. Please try again shortly or contact desk@avorabank.com.'
         )
       );
     } finally {

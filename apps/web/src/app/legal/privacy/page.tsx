@@ -38,8 +38,8 @@ export default function PrivacyPage() {
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">3. Session &amp; Account Security</h2>
           <p>
             Authentication tokens, optional two-factor authentication (2FA), and audit logs are used to protect client sessions against unauthorized access. Clients may contact{' '}
-            <a href="mailto:avorabank@gmail.com" className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">
-              avorabank@gmail.com
+            <a href="mailto:desk@avorabank.com" className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">
+              desk@avorabank.com
             </a>{' '}
             for privacy or account data inquiries.
           </p>

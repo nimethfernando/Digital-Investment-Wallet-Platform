@@ -154,8 +154,8 @@ export default function HomePage() {
       category: 'account' as const,
       badge: 'Account Registration & KYC',
       q: 'How do I register an Avora Bank account and complete KYC identity verification?',
-      a: 'Register with a valid email address and strong credentials to receive your unique Avora Account Number. To activate financial features—including deposits, withdrawals, Fixed Deposit (FD) packages, startup allocations, and P2P/OTC trading—upload a valid government-issued identity document (Passport, National ID, or Driver\'s License) through the KYC Verification modal in your dashboard or submit via avorabank@gmail.com.',
-      highlights: ['Unique Avora Account Number upon registration', 'Government ID verification required for financial operations', 'Fast compliance review via dashboard upload or avorabank@gmail.com'],
+      a: 'Register with a valid email address and strong credentials to receive your unique Avora Account Number. To activate financial features—including deposits, withdrawals, Fixed Deposit (FD) packages, startup allocations, and P2P/OTC trading—upload a valid government-issued identity document (Passport, National ID, or Driver\'s License) through the KYC Verification modal in your dashboard or submit via desk@avorabank.com.',
+      highlights: ['Unique Avora Account Number upon registration', 'Government ID verification required for financial operations', 'Fast compliance review via dashboard upload or desk@avorabank.com'],
     },
     {
       id: '02',
@@ -246,8 +246,8 @@ export default function HomePage() {
       category: 'security' as const,
       badge: 'Official Support Channels',
       q: 'How can I contact official Avora Bank support?',
-      a: 'For account assistance, KYC compliance, deposit/withdrawal reconciliation, or investment inquiries, contact our official support team exclusively via email at avorabank@gmail.com or through the Official Avora Bank Telegram contact/channel and the in-app Client Support ticket desk.',
-      highlights: ['Official Email: avorabank@gmail.com', 'Official Avora Bank Telegram contact/channel', '24/7 in-app Client Support & Inquiry ticket desk'],
+      a: 'For account assistance, KYC compliance, deposit/withdrawal reconciliation, or investment inquiries, contact our official support team exclusively via email at desk@avorabank.com or through the Official Avora Bank Telegram contact/channel and the in-app Client Support ticket desk.',
+      highlights: ['Official Email: desk@avorabank.com', 'Official Avora Bank Telegram contact/channel', '24/7 in-app Client Support & Inquiry ticket desk'],
     },
   ];
 
@@ -482,11 +482,11 @@ export default function HomePage() {
                 <p className="text-xs font-bold text-slate-900 dark:text-white">Official Avora Bank Contact Channels</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <a
-                    href="mailto:avorabank@gmail.com"
+                    href="mailto:desk@avorabank.com"
                     className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 min-w-0"
                   >
                     <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
-                    <span className="truncate">avorabank@gmail.com</span>
+                    <span className="truncate">desk@avorabank.com</span>
                   </a>
                   <Link
                     href="/contact"
@@ -1694,11 +1694,11 @@ export default function HomePage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <a
-                  href="mailto:avorabank@gmail.com"
+                  href="mailto:desk@avorabank.com"
                   className="p-3 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 transition-all flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-500 shadow-sm min-w-0"
                 >
                   <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span className="truncate">avorabank@gmail.com</span>
+                  <span className="truncate">desk@avorabank.com</span>
                 </a>
 
                 <Link

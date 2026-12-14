@@ -1999,7 +1999,7 @@ function DashboardContent() {
                       ? 'Your KYC documents are currently under review by Compliance. Restricted financial features will unlock once approved.'
                       : viewedUser.kycNotes
                       ? `Compliance Note: ${viewedUser.kycNotes}`
-                      : 'Registered accounts have limited access until identity verification (KYC) is approved by Administration. Upload documents or submit via avorabank@gmail.com.'}
+                      : 'Registered accounts have limited access until identity verification (KYC) is approved by Administration. Upload documents or submit via desk@avorabank.com.'}
                   </p>
                 </div>
               </div>

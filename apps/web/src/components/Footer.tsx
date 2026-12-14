@@ -111,8 +111,8 @@ export const Footer: React.FC = () => {
             <div className="pt-2 space-y-2 text-xs text-slate-600 dark:text-slate-400">
               <div className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <a href="mailto:avorabank@gmail.com" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
-                  avorabank@gmail.com
+                <a href="mailto:desk@avorabank.com" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
+                  desk@avorabank.com
                 </a>
               </div>
               <div className="flex items-center gap-2.5">

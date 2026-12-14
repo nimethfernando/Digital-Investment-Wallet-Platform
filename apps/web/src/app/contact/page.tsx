@@ -96,8 +96,8 @@ export default function ContactPage() {
                 <div>
                   <p className="font-semibold text-slate-900 dark:text-white">Official Support Email</p>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    <a href="mailto:avorabank@gmail.com" className="hover:text-emerald-600 dark:hover:text-emerald-400 font-semibold transition-colors">
-                      avorabank@gmail.com
+                    <a href="mailto:desk@avorabank.com" className="hover:text-emerald-600 dark:hover:text-emerald-400 font-semibold transition-colors">
+                      desk@avorabank.com
                     </a>
                   </p>
                 </div>

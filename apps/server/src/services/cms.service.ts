@@ -569,13 +569,14 @@ export class CmsService {
       .replace(/Avora LLC/gi, 'Avora Bank')
       .replace(/https?:\/\/t\.me\/avorallc/gi, '/contact')
       .replace(/@avorallc/gi, 'Official Avora Bank Telegram')
-      .replace(/\+995\s*555433091/g, 'avorabank@gmail.com')
+      .replace(/\+995\s*555433091/g, 'desk@avorabank.com')
       .replace(/Freedom Square\s*&\s*Chavchavadze Ave 37M,\s*Tbilisi 0162,\s*Georgia/gi, 'Georgia')
       .replace(/Chavchavadze Ave 37M,\s*Vake District,\s*Tbilisi 0162,\s*Georgia/gi, 'Georgia')
       .replace(/Chavchavadze Ave 37M,\s*Tbilisi(?: 0162)?,\s*Georgia/gi, 'Georgia')
       .replace(/at our Freedom Square \/ Chavchavadze counter in Tbilisi/gi, 'through our verified OTC settlement desks')
-      .replace(/settlement@avorabank\.com\s*\|\s*desk@avorabank\.com/gi, 'avorabank@gmail.com')
-      .replace(/(?:desk|settlement|contact|investments)@avorabank\.com/gi, 'avorabank@gmail.com');
+      .replace(/settlement@avorabank\.com\s*\|\s*desk@avorabank\.com/gi, 'desk@avorabank.com')
+      .replace(/(?:settlement|contact|investments)@avorabank\.com/gi, 'desk@avorabank.com')
+      .replace(/avorabank@gmail\.com/gi, 'desk@avorabank.com');
   }
 
   private resolveBlogPostFields<T extends { title: string; summary: string; content: string; keyTakeaways?: string | null; tags?: string | null }>(
@@ -1041,7 +1042,7 @@ export class CmsService {
 
           <p style="color: #64748b; font-size: 11px; line-height: 1.5; margin-top: 24px; border-top: 1px solid #1e293b; padding-top: 16px;">
             Avora Bank • Institutional Operations &amp; Global OTC Liquidity Rails.<br>
-            Official Support Email: avorabank@gmail.com | Official Avora Bank Telegram
+            Official Support Email: desk@avorabank.com | Official Avora Bank Telegram
           </p>
         </div>
       `,

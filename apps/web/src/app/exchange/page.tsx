@@ -3022,10 +3022,10 @@ export default function ExchangeDeskPage() {
               <div>
                 Official Support Email:{' '}
                 <a
-                  href="mailto:avorabank@gmail.com"
+                  href="mailto:desk@avorabank.com"
                   className="font-mono text-emerald-400 font-bold hover:underline"
                 >
-                  avorabank@gmail.com
+                  desk@avorabank.com
                 </a>
               </div>
               <div>

@@ -59,8 +59,8 @@ export default function TermsPage() {
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">6. Official Contact &amp; Support</h2>
           <p>
             For official support or compliance inquiries, contact Avora Bank via email at{' '}
-            <a href="mailto:avorabank@gmail.com" className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">
-              avorabank@gmail.com
+            <a href="mailto:desk@avorabank.com" className="text-blue-600 dark:text-blue-400 font-semibold hover:underline">
+              desk@avorabank.com
             </a>{' '}
             or through the Official Avora Bank Telegram channel.
           </p>
