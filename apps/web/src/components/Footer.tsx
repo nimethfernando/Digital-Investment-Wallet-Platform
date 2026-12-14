@@ -323,7 +323,7 @@ export const Footer: React.FC = () => {
           )}
 
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-            <p>© {new Date().getFullYear()} Avora Bank Platform. All rights reserved.</p>
+            <p>© 2027 Avora Bank Platform. All rights reserved.</p>
             <p>Private Digital Wealth • Regulated Compliance &amp; Client Custody</p>
           </div>
         </div>
