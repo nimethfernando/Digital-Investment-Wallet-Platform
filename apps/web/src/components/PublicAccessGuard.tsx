@@ -16,11 +16,15 @@ const APPROVED_PUBLIC_PATHS = new Set([
   '/',
   '/about',
   '/contact',
+  '/blog',
+  '/announcements',
   '/legal/terms',
   '/legal/privacy',
   '/legal/risk',
   '/legal/aml',
 ]);
+
+const APPROVED_PUBLIC_PREFIXES = ['/blog/', '/announcements/'];
 
 /**
  * Guest-only authentication paths. Authenticated users are redirected away immediately.
@@ -43,7 +47,10 @@ const RETIRED_ADMIN_PATHS = new Set(['/admin', '/administrator', '/wp-admin', '/
 
 export function isApprovedPublicPath(pathname: string): boolean {
   const clean = (pathname || '/').split('?')[0].replace(/\/+$/, '') || '/';
-  return APPROVED_PUBLIC_PATHS.has(clean);
+  return (
+    APPROVED_PUBLIC_PATHS.has(clean) ||
+    APPROVED_PUBLIC_PREFIXES.some((prefix) => clean.startsWith(prefix))
+  );
 }
 
 export function isGuestOnlyAuthPath(pathname: string): boolean {

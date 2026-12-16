@@ -239,7 +239,7 @@ export default function PublicAvoraQaWidget() {
                 {answerData.relatedArticles.map((art: any) => (
                   <Link
                     key={art.slug}
-                    href={`/announcements/${art.slug}`}
+                    href={`/blog/${art.slug}`}
                     className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 flex items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
                   >
                     <span className="truncate">{art.title}</span>

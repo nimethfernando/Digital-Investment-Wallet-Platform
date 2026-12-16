@@ -15,6 +15,34 @@ export interface BlogPostItem {
   keyTakeaways: string[];
 }
 
+export interface LiveHighlight {
+  text: string;
+  source: string;
+  url?: string;
+}
+
+export interface NewsUpdateItem {
+  id: string;
+  headline: string;
+  summary: string;
+  sourceName: string;
+  sourceUrl: string;
+  sentiment: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  publishedAt: string;
+}
+
+export interface ExtendedBlogPost extends BlogPostItem {
+  ticker?: string | null;
+  lastPrice?: string | null;
+  priceChange?: string | null;
+  lastNewsSync?: string | null;
+  autoTrackNews?: boolean;
+  memeUrl?: string | null;
+  bannerMeta?: any | null;
+  highlights?: LiveHighlight[];
+  newsUpdates?: NewsUpdateItem[];
+}
+
 export const BLOG_POSTS_DATA: BlogPostItem[] = [
   {
     id: 'blog-1',

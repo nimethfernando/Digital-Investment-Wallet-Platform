@@ -294,12 +294,17 @@ export const Header: React.FC = () => {
   const guestNavGroups: NavGroup[] = [
     {
       id: 'about',
-      label: t('nav.about', 'About'),
+      label: t('nav.about', 'About Avora'),
       href: '/about',
     },
     {
+      id: 'blog',
+      label: t('nav.blog', 'Blogs & Announcements'),
+      href: '/blog',
+    },
+    {
       id: 'contact',
-      label: t('nav.contact', 'Contact'),
+      label: t('nav.contact', 'Contact & Desk'),
       href: '/contact',
     },
   ];
@@ -310,6 +315,9 @@ export const Header: React.FC = () => {
   const isPathActive = (href: string) => {
     const cleanHref = href.split('?')[0];
     if (cleanHref === '/') return pathname === '/';
+    if (cleanHref === '/blog' && (pathname === '/announcements' || pathname.startsWith('/announcements/'))) {
+      return true;
+    }
     return pathname === cleanHref || pathname.startsWith(cleanHref + '/');
   };
 
@@ -846,7 +854,13 @@ export const Header: React.FC = () => {
                   }`}
                 >
                   <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-900 flex items-center justify-center shrink-0 text-emerald-600 dark:text-emerald-400">
-                    <BookOpen className="w-4 h-4" />
+                    {group.id === 'about' ? (
+                      <Users className="w-4 h-4" />
+                    ) : group.id === 'contact' ? (
+                      <PhoneCall className="w-4 h-4" />
+                    ) : (
+                      <BookOpen className="w-4 h-4" />
+                    )}
                   </div>
                   <span>{group.label}</span>
                 </Link>

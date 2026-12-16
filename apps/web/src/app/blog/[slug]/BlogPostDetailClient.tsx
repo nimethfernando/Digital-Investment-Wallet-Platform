@@ -7,6 +7,9 @@ import { api, resolveMediaUrl } from '../../../lib/api';
 import {
   BLOG_POSTS_DATA,
   BlogPostItem,
+  ExtendedBlogPost,
+  LiveHighlight,
+  NewsUpdateItem,
   DEFAULT_BLOG_FALLBACK_COVER,
   appendCacheParam,
   formatBlogDate,
@@ -28,34 +31,6 @@ import {
   Smile,
 } from 'lucide-react';
 
-interface LiveHighlight {
-  text: string;
-  source: string;
-  url?: string;
-}
-
-interface NewsUpdateItem {
-  id: string;
-  headline: string;
-  summary: string;
-  sourceName: string;
-  sourceUrl: string;
-  sentiment: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
-  publishedAt: string;
-}
-
-interface ExtendedBlogPost extends BlogPostItem {
-  ticker?: string | null;
-  lastPrice?: string | null;
-  priceChange?: string | null;
-  lastNewsSync?: string | null;
-  autoTrackNews?: boolean;
-  memeUrl?: string | null;
-  bannerMeta?: any | null;
-  highlights?: LiveHighlight[];
-  newsUpdates?: NewsUpdateItem[];
-}
-
 function timeAgo(iso?: string | null): string {
   if (!iso) return 'recently';
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -67,7 +42,17 @@ function timeAgo(iso?: string | null): string {
   return `${days}d ago`;
 }
 
-export default function BlogPostDetailClient() {
+interface BlogPostDetailClientProps {
+  initialPost?: ExtendedBlogPost | null;
+  initialAllPosts?: BlogPostItem[];
+  basePath?: '/blog' | '/announcements';
+}
+
+export default function BlogPostDetailClient({
+  initialPost = null,
+  initialAllPosts,
+  basePath = '/blog',
+}: BlogPostDetailClientProps) {
   const params = useParams();
   const routeSlug = typeof params?.slug === 'string' ? params.slug : Array.isArray(params?.slug) ? params.slug[0] : '';
   const [resolvedBrowserSlug, setResolvedBrowserSlug] = useState<string | null>(null);
@@ -91,10 +76,13 @@ export default function BlogPostDetailClient() {
       : '';
 
   const [post, setPost] = useState<ExtendedBlogPost | null>(() => {
+    if (initialPost && (!slug || initialPost.slug === slug)) return initialPost;
     return slug ? BLOG_POSTS_DATA.find((b) => b.slug === slug) || null : null;
   });
-  const [allPosts, setAllPosts] = useState<BlogPostItem[]>(BLOG_POSTS_DATA);
-  const [loadingPost, setLoadingPost] = useState<boolean>(true);
+  const [allPosts, setAllPosts] = useState<BlogPostItem[]>(() =>
+    initialAllPosts && initialAllPosts.length > 0 ? initialAllPosts : BLOG_POSTS_DATA
+  );
+  const [loadingPost, setLoadingPost] = useState<boolean>(() => !initialPost && !(slug && BLOG_POSTS_DATA.some((b) => b.slug === slug)));
 
   useEffect(() => {
     api
@@ -162,6 +150,10 @@ export default function BlogPostDetailClient() {
           const cacheTag = b.lastNewsSync || b.updatedAt ? `?t=${new Date(b.lastNewsSync || b.updatedAt).getTime()}` : '';
           const rawCover = resolveMediaUrl(b.coverImage) || resolveMediaUrl(b.bannerSvgUrl);
           const rawMeme = resolveMediaUrl(b.memeUrl);
+
+          if (typeof document !== 'undefined' && b.title) {
+            document.title = `${b.title} | Avora Bank`;
+          }
 
           setPost({
             id: b.id,
@@ -233,11 +225,11 @@ export default function BlogPostDetailClient() {
           The requested announcement could not be located.
         </p>
         <Link
-          href="/announcements"
+          href={basePath}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to All Announcements
+          Back to All Blogs &amp; Announcements
         </Link>
       </div>
     );
@@ -250,11 +242,11 @@ export default function BlogPostDetailClient() {
       {/* Back Link */}
       <div>
         <Link
-          href="/announcements"
+          href={basePath}
           className="inline-flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to All Announcements</span>
+          <span>Back to All Blogs &amp; Announcements</span>
         </Link>
       </div>
 
@@ -680,7 +672,7 @@ export default function BlogPostDetailClient() {
         {post.tags.map((tag) => (
           <Link
             key={tag}
-            href="/announcements"
+            href={basePath}
             className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-emerald-500/20 hover:text-emerald-500 transition-colors"
           >
             #{tag}
@@ -712,16 +704,16 @@ export default function BlogPostDetailClient() {
         </div>
       </div>
 
-      {/* Related Announcements */}
+      {/* Related Blogs & Announcements */}
       <div className="pt-8 border-t border-slate-200 dark:border-slate-800 space-y-6">
         <h3 className="text-xl font-black text-slate-900 dark:text-white">
-          Related Announcements &amp; Updates
+          Related Blogs &amp; Announcements
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {relatedPosts.map((rel) => (
             <Link
               key={rel.id}
-              href={`/announcements/${rel.slug}`}
+              href={`${basePath}/${rel.slug}`}
               className="group p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-emerald-500/50 transition-all space-y-2.5 flex flex-col justify-between"
             >
               <div className="space-y-2">

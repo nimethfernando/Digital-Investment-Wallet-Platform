@@ -15,13 +15,14 @@ const HOSTINGER_DIR = path.join(REPO_ROOT, 'hostinger');
 const MAIL_DISPATCH_ROUTE = path.join(WEB_DIR, 'src', 'app', 'mail-dispatch', 'route.ts');
 const BACKUP_DIR = path.join(WEB_DIR, '.hostinger-build-backup');
 const BACKUP_MAIL_DISPATCH = path.join(BACKUP_DIR, 'mail-dispatch.route.ts');
+const BLOGS_CACHE_FILE = path.join(WEB_DIR, 'src', 'lib', '.hostinger-blogs-cache.json');
 
 const DEFAULT_API_URL = 'https://digital-investment-wallet-platform.onrender.com/api/v1';
 
-async function fetchPublishedBlogSlugs(apiBaseUrl) {
+async function fetchPublishedBlogs(apiBaseUrl) {
   const endpoint = `${apiBaseUrl.replace(/\/+$/, '')}/cms/blogs?limit=500`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
+  const timer = setTimeout(() => controller.abort(), 12000);
   try {
     const res = await fetch(endpoint, { signal: controller.signal });
     if (!res.ok) {
@@ -30,13 +31,13 @@ async function fetchPublishedBlogSlugs(apiBaseUrl) {
     const data = await res.json();
     const list = Array.isArray(data?.blogs) ? data.blogs : [];
     const slugs = list.map((b) => String(b?.slug || '').trim()).filter(Boolean);
-    console.log(`[build:hostinger] Fetched ${slugs.length} live CMS blog slugs from ${endpoint}`);
-    return slugs;
+    console.log(`[build:hostinger] Fetched ${slugs.length} live CMS blogs for SEO static pre-rendering from ${endpoint}`);
+    return { slugs, blogs: list };
   } catch (err) {
     console.warn(
-      `[build:hostinger] Live CMS blog slug fetch skipped (${err?.message || err}); falling back to local static posts + _live fallback.`
+      `[build:hostinger] Live CMS blog fetch skipped (${err?.message || err}); falling back to local static posts + _live fallback.`
     );
-    return [];
+    return { slugs: [], blogs: [] };
   } finally {
     clearTimeout(timer);
   }
@@ -115,6 +116,7 @@ function removeIfExists(targetPath) {
 }
 
 function restoreBuildState() {
+  removeIfExists(BLOGS_CACHE_FILE);
   if (fs.existsSync(BACKUP_MAIL_DISPATCH)) {
     fs.mkdirSync(path.dirname(MAIL_DISPATCH_ROUTE), { recursive: true });
     fs.copyFileSync(BACKUP_MAIL_DISPATCH, MAIL_DISPATCH_ROUTE);
@@ -140,7 +142,12 @@ async function main() {
 
   console.log('[build:hostinger] Preparing clean static export build for Hostinger Shared Hosting...');
 
-  const extraSlugs = await fetchPublishedBlogSlugs(apiUrl);
+  const { slugs: extraSlugs, blogs: liveBlogs } = await fetchPublishedBlogs(apiUrl);
+  if (liveBlogs.length > 0) {
+    fs.writeFileSync(BLOGS_CACHE_FILE, JSON.stringify(liveBlogs), 'utf8');
+  } else {
+    removeIfExists(BLOGS_CACHE_FILE);
+  }
 
   // Move Next.js API route handlers aside temporarily because `output: 'export'` rejects route handlers
   if (fs.existsSync(MAIL_DISPATCH_ROUTE)) {

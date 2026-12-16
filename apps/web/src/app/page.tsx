@@ -299,6 +299,14 @@ export default function HomePage() {
                   >
                     <span>Create Client Account</span>
                   </Link>
+
+                  <Link
+                    href="/blog"
+                    className="w-full sm:w-auto px-6 py-3.5 rounded-2xl font-bold text-sm text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors flex items-center justify-center gap-2"
+                  >
+                    <span>Blogs &amp; Announcements</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 pt-6 border-t border-slate-200 dark:border-slate-800/80">

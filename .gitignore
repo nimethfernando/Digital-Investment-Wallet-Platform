@@ -64,7 +64,11 @@ Thumbs.db
 *.bak
 *~
 
-# Temporary scratch scripts
+# Temporary scratch scripts & build caches
 test_write.js
 scratch/
 .system_generated/
+.hostinger-blogs-cache.json
+**/.hostinger-blogs-cache.json
+.hostinger-build-backup/
+**/.hostinger-build-backup/

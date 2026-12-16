@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { getAllStaticBlogSlugs } from '../lib/static-slugs';
+import { getAllPreRenderedBlogPosts, getAllStaticBlogSlugs } from '../lib/static-slugs';
 
 export const dynamic = 'force-static';
 
@@ -9,6 +9,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   const staticPaths = [
     '/',
+    '/blog/',
+    '/announcements/',
     '/about/',
     '/how-it-works/',
     '/strategy/',
@@ -22,8 +24,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     '/transfer/',
     '/transfer/track/',
     '/buy-crypto/',
-    '/blog/',
-    '/announcements/',
     '/legal/terms/',
     '/legal/privacy/',
     '/legal/risk/',
@@ -34,22 +34,26 @@ export default function sitemap(): MetadataRoute.Sitemap {
     url: `${siteUrl}${p}`,
     lastModified: now,
     changeFrequency: p === '/' || p === '/blog/' || p === '/announcements/' ? 'daily' : 'weekly',
-    priority: p === '/' ? 1.0 : 0.7,
+    priority: p === '/' ? 1.0 : p === '/blog/' ? 0.9 : 0.7,
   }));
+
+  const preRenderedPosts = getAllPreRenderedBlogPosts();
+  const dateBySlug = new Map<string, Date>();
+  for (const post of preRenderedPosts) {
+    const parsed = post.publishedAt ? new Date(post.publishedAt) : null;
+    if (parsed && !isNaN(parsed.getTime())) {
+      dateBySlug.set(post.slug, parsed);
+    }
+  }
 
   const blogSlugs = getAllStaticBlogSlugs().filter((s) => s !== '_live');
   for (const slug of blogSlugs) {
+    const postDate = dateBySlug.get(slug) || now;
     entries.push({
       url: `${siteUrl}/blog/${slug}/`,
-      lastModified: now,
+      lastModified: postDate,
       changeFrequency: 'weekly',
-      priority: 0.65,
-    });
-    entries.push({
-      url: `${siteUrl}/announcements/${slug}/`,
-      lastModified: now,
-      changeFrequency: 'weekly',
-      priority: 0.65,
+      priority: 0.8,
     });
   }
 

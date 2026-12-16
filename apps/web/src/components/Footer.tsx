@@ -234,6 +234,11 @@ export const Footer: React.FC = () => {
                     </Link>
                   </li>
                   <li>
+                    <Link href="/blog" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors font-medium">
+                      Blogs &amp; Announcements
+                    </Link>
+                  </li>
+                  <li>
                     <Link href="/contact" className="hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
                       Contact &amp; Inquiries
                     </Link>
