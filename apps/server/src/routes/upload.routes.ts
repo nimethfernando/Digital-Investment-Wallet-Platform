@@ -1,4 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import fs from 'fs';
 import { upload, getUploadPath, persistUploadedAsset } from '../services/storage.service';
 import { authenticateToken, requireAdmin, requireRole } from '../middleware/auth';
 import { Role } from '@prisma/client';
@@ -158,6 +159,67 @@ router.post(
         url,
         originalName: req.file.originalname,
         mimeType: req.file.mimetype,
+        sizeBytes: req.file.size,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/partner-logo',
+  authenticateToken,
+  requireAdmin,
+  upload.single('partner_logo'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ success: false, message: 'No partner logo image uploaded' });
+      }
+      const mime = (req.file.mimetype || '').toLowerCase();
+      const allowedImageMime = new Set([
+        'image/png',
+        'image/jpeg',
+        'image/jpg',
+        'image/webp',
+        'image/svg+xml',
+        'image/avif',
+        'image/gif',
+        'image/x-icon',
+      ]);
+      const isSvg = mime === 'image/svg+xml' || /\.svg$/i.test(req.file.originalname || '');
+      if (mime && !allowedImageMime.has(mime) && !isSvg) {
+        try { fs.unlinkSync(req.file.path); } catch {}
+        return res.status(400).json({
+          success: false,
+          message: 'Partner logo must be a PNG, JPG, WEBP, SVG, AVIF, or GIF image.',
+        });
+      }
+      if (isSvg) {
+        const svgContent = fs.readFileSync(req.file.path, 'utf8');
+        if (/<script\b|javascript:|on[a-z]+\s*=/i.test(svgContent)) {
+          try { fs.unlinkSync(req.file.path); } catch {}
+          return res.status(400).json({
+            success: false,
+            message: 'Uploaded SVG contains unsafe script content and was rejected.',
+          });
+        }
+      }
+      const url = getUploadPath('partners', req.file.filename);
+      await persistUploadedAsset({
+        urlPath: url,
+        filePath: req.file.path,
+        mimeType: isSvg ? 'image/svg+xml' : req.file.mimetype || 'image/png',
+        originalName: req.file.originalname,
+        sizeBytes: req.file.size,
+      });
+      res.json({
+        success: true,
+        message: 'Partner logo uploaded successfully',
+        url,
+        originalName: req.file.originalname,
+        mimeType: isSvg ? 'image/svg+xml' : req.file.mimetype,
         sizeBytes: req.file.size,
       });
     } catch (err) {

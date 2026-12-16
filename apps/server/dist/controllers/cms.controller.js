@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.runScheduledBlogJobNow = exports.cancelScheduledBlogJob = exports.createScheduledBlogJob = exports.listScheduledBlogJobs = exports.saveAiPublisherConfig = exports.getAiPublisherConfig = exports.syncBlogTokensAdmin = exports.seedDefaultBlogPostsAdmin = exports.deleteAdminBlogPost = exports.updateAdminBlogPost = exports.createAdminBlogPost = exports.getAdminBlogPosts = exports.triggerAutonomousFreshPublish = exports.syncAllTrackedBlogs = exports.syncBlogNewsAdmin = exports.autoPublishBlog = exports.getBlogMemeMedia = exports.getBlogBannerMedia = exports.getBlogPost = exports.getBlogPosts = exports.updateInquiryStatus = exports.getMyInquiries = exports.getInquiries = exports.submitInquiry = exports.updateSection = exports.getAllSections = exports.getPageSections = exports.updateSetting = exports.getPlatformVariables = exports.getSettings = exports.subscribeNewsletter = void 0;
+exports.deleteAdminPartner = exports.reorderAdminPartners = exports.updateAdminPartner = exports.createAdminPartnersBulk = exports.createAdminPartner = exports.updatePartnersVisibility = exports.getAdminPartners = exports.getPublicPartners = exports.runScheduledBlogJobNow = exports.cancelScheduledBlogJob = exports.createScheduledBlogJob = exports.listScheduledBlogJobs = exports.saveAiPublisherConfig = exports.getAiPublisherConfig = exports.syncBlogTokensAdmin = exports.seedDefaultBlogPostsAdmin = exports.deleteAdminBlogPost = exports.updateAdminBlogPost = exports.createAdminBlogPost = exports.getAdminBlogPosts = exports.triggerAutonomousFreshPublish = exports.syncAllTrackedBlogs = exports.syncBlogNewsAdmin = exports.autoPublishBlog = exports.getBlogMemeMedia = exports.getBlogBannerMedia = exports.getBlogPost = exports.getBlogPosts = exports.updateInquiryStatus = exports.getMyInquiries = exports.getInquiries = exports.submitInquiry = exports.updateSection = exports.getAllSections = exports.getPageSections = exports.updateSetting = exports.getPlatformVariables = exports.getSettings = exports.subscribeNewsletter = void 0;
 const zod_1 = require("zod");
 const cms_service_1 = require("../services/cms.service");
+const partners_service_1 = require("../services/partners.service");
 const autoContent_service_1 = require("../services/autoContent.service");
 const prisma_1 = require("../lib/prisma");
 const client_1 = require("@prisma/client");
@@ -532,3 +533,111 @@ const runScheduledBlogJobNow = async (req, res, next) => {
     }
 };
 exports.runScheduledBlogJobNow = runScheduledBlogJobNow;
+const getPublicPartners = async (_req, res, next) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+        const data = await partners_service_1.partnersService.listPublicPartners();
+        res.json({ success: true, ...data });
+    }
+    catch (err) {
+        next(err);
+    }
+};
+exports.getPublicPartners = getPublicPartners;
+const getAdminPartners = async (_req, res, next) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+        const data = await partners_service_1.partnersService.listAdminPartners();
+        res.json({ success: true, ...data });
+    }
+    catch (err) {
+        next(err);
+    }
+};
+exports.getAdminPartners = getAdminPartners;
+const updatePartnersVisibility = async (req, res, next) => {
+    try {
+        const raw = req.body?.enabled;
+        const enabled = raw === true || raw === 'true' || raw === 1 || raw === '1';
+        const saved = await partners_service_1.partnersService.setSectionVisible(enabled);
+        res.json({
+            success: true,
+            enabled: saved,
+            message: saved
+                ? 'Partners section is now visible on the public website.'
+                : 'Partners section is now hidden from the public website.',
+        });
+    }
+    catch (err) {
+        next(err);
+    }
+};
+exports.updatePartnersVisibility = updatePartnersVisibility;
+const createAdminPartner = async (req, res, next) => {
+    try {
+        const partner = await partners_service_1.partnersService.createPartner(req.body || {});
+        res.status(201).json({
+            success: true,
+            partner,
+            message: `Added partner "${partner.name}" successfully.`,
+        });
+    }
+    catch (err) {
+        res.status(400).json({ success: false, message: err?.message || 'Failed to add partner.' });
+    }
+};
+exports.createAdminPartner = createAdminPartner;
+const createAdminPartnersBulk = async (req, res, next) => {
+    try {
+        const items = Array.isArray(req.body?.partners) ? req.body.partners : [];
+        const created = await partners_service_1.partnersService.createPartnersBulk(items);
+        res.status(201).json({
+            success: true,
+            partners: created,
+            count: created.length,
+            message: `Added ${created.length} partner${created.length === 1 ? '' : 's'} successfully.`,
+        });
+    }
+    catch (err) {
+        res.status(400).json({ success: false, message: err?.message || 'Failed to add partners in bulk.' });
+    }
+};
+exports.createAdminPartnersBulk = createAdminPartnersBulk;
+const updateAdminPartner = async (req, res, next) => {
+    try {
+        const id = String(req.params.id || '');
+        const partner = await partners_service_1.partnersService.updatePartner(id, req.body || {});
+        res.json({
+            success: true,
+            partner,
+            message: `Updated partner "${partner.name}".`,
+        });
+    }
+    catch (err) {
+        const status = /not found/i.test(err?.message || '') ? 404 : 400;
+        res.status(status).json({ success: false, message: err?.message || 'Failed to update partner.' });
+    }
+};
+exports.updateAdminPartner = updateAdminPartner;
+const reorderAdminPartners = async (req, res, next) => {
+    try {
+        const orderedIds = Array.isArray(req.body?.orderedIds) ? req.body.orderedIds : [];
+        const partners = await partners_service_1.partnersService.reorderPartners(orderedIds);
+        res.json({ success: true, partners });
+    }
+    catch (err) {
+        res.status(400).json({ success: false, message: err?.message || 'Failed to reorder partners.' });
+    }
+};
+exports.reorderAdminPartners = reorderAdminPartners;
+const deleteAdminPartner = async (req, res, next) => {
+    try {
+        const id = String(req.params.id || '');
+        await partners_service_1.partnersService.deletePartner(id);
+        res.json({ success: true, message: 'Partner deleted.' });
+    }
+    catch (err) {
+        next(err);
+    }
+};
+exports.deleteAdminPartner = deleteAdminPartner;

@@ -93,7 +93,8 @@ export const resolveMediaUrl = (url?: string | null): string => {
     !cleanUrl.startsWith('/uploads/branding/') &&
     !cleanUrl.startsWith('/uploads/brochures/') &&
     !cleanUrl.startsWith('/uploads/ai-covers/') &&
-    !cleanUrl.startsWith('/uploads/venture-assets/');
+    !cleanUrl.startsWith('/uploads/venture-assets/') &&
+    !cleanUrl.startsWith('/uploads/partners/');
 
   if (isBrowser && isProtectedUpload && !/[?&]token=/.test(resolved)) {
     const token = localStorage.getItem('avora_token') || localStorage.getItem('nexis_token');

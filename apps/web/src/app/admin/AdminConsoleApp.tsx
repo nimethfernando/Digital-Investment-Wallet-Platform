@@ -21,6 +21,7 @@ import AdminFeatureControlTab from './components/AdminFeatureControlTab';
 import AdminKycTab from './components/AdminKycTab';
 import AdminSystemTab from './components/AdminSystemTab';
 import AdminAuditLogsTab from './components/AdminAuditLogsTab';
+import AdminPartnersTab from './components/AdminPartnersTab';
 import AdminActionModals from './components/AdminActionModals';
 import AdminCreateP2PDeskModal from './components/AdminCreateP2PDeskModal';
 import AdminCreateOtcDeskModal from './components/AdminCreateOtcDeskModal';
@@ -111,7 +112,7 @@ export default function AdminPortalPage() {
   const [togglingAdminStatus, setTogglingAdminStatus] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'live' | 'alerts' | 'users' | 'liquidity' | 'features' | 'packages' | 'remittance' | 'investments' | 'investorManagement' | 'token' | 'newsletter' | 'p2p' | 'otc' | 'deposits' | 'withdrawals' | 'kyc' | 'treasury' | 'addresses' | 'config' | 'system' | 'audit' | 'disputes' | 'content'
+    'overview' | 'live' | 'alerts' | 'users' | 'liquidity' | 'features' | 'packages' | 'remittance' | 'investments' | 'investorManagement' | 'token' | 'newsletter' | 'p2p' | 'otc' | 'deposits' | 'withdrawals' | 'kyc' | 'treasury' | 'addresses' | 'config' | 'system' | 'audit' | 'disputes' | 'content' | 'partners'
   >('overview');
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
@@ -199,6 +200,7 @@ export default function AdminPortalPage() {
     remittance_margin_percent: '2.0',
     show_remittance_spread_controls: 'false',
     show_about_leadership_section: 'false',
+    show_partners_section: 'false',
     remittance_corridors_count: '7',
     remittance_countries_count: '110+',
     remittance_delivery_days: '2',
@@ -699,7 +701,7 @@ export default function AdminPortalPage() {
       'overview', 'live', 'alerts', 'users', 'liquidity', 'features', 'packages',
       'remittance', 'investments', 'investorManagement', 'token', 'newsletter', 'p2p', 'otc', 'deposits',
       'withdrawals', 'kyc', 'treasury', 'addresses', 'config', 'system', 'audit',
-      'disputes', 'content',
+      'disputes', 'content', 'partners',
     ]);
 
     const applyUrlParams = (rawSearch: string, defaultToOverview = false) => {
@@ -2802,7 +2804,7 @@ export default function AdminPortalPage() {
       'overview', 'live', 'alerts', 'users', 'liquidity', 'features', 'packages',
       'remittance', 'investments', 'investorManagement', 'token', 'newsletter', 'p2p', 'otc', 'deposits',
       'withdrawals', 'kyc', 'treasury', 'addresses', 'config', 'system', 'audit',
-      'disputes', 'content',
+      'disputes', 'content', 'partners',
     ]);
     const cat = String(item?.category || '').toUpperCase();
     const fallbackByCategory: Record<string, string> = {
@@ -3197,6 +3199,7 @@ export default function AdminPortalPage() {
             { id: 'system', label: 'System & Maintenance', icon: Settings },
             { id: 'audit', label: 'Audit Logs', icon: FileText },
             { id: 'content', label: 'Announcements CMS', icon: Sparkles },
+            { id: 'partners', label: 'Partners & Logos', icon: Building2 },
             { id: 'newsletter', label: `Newsletter (${overviewAnalytics?.newsletterSubscribersCount ?? newsletterData?.total ?? 0})`, icon: Mail },
             { id: 'disputes', label: `Inquiries & Chat (${tabBadgeCounts.disputes})`, icon: MessageSquare },
           ].map((t) => {
@@ -4862,6 +4865,46 @@ export default function AdminPortalPage() {
                             ? 'Shown to Users'
                             : 'Hidden (Default)'}
                         </button>
+                      </div>
+
+                      {/* Visibility Toggle + Shortcut for Public Partners & Logos Showcase */}
+                      <div className="p-3 rounded-xl bg-slate-950 border border-emerald-500/25 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-[11px] font-bold text-white">
+                            Show &ldquo;Strategic Partners &amp; Logos&rdquo; Showcase on Website
+                          </div>
+                          <p className="text-[10px] text-slate-400">
+                            Toggle visibility of your uploaded partner names and logos on the Home and About pages (renders only when ON and at least one active partner is uploaded).
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('partners')}
+                            className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 transition-colors cursor-pointer"
+                          >
+                            Upload Partners &rarr;
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPlatformConfig({
+                                ...platformConfig,
+                                show_partners_section:
+                                  platformConfig.show_partners_section === 'true' ? 'false' : 'true',
+                              })
+                            }
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                              platformConfig.show_partners_section === 'true'
+                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-600'
+                            }`}
+                          >
+                            {platformConfig.show_partners_section === 'true'
+                              ? 'Shown to Users'
+                              : 'Hidden (Default)'}
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -9834,6 +9877,19 @@ export default function AdminPortalPage() {
           <AutoContentPublisher
             onFeedback={(text, type) => setFeedback({ text, type })}
             onOpenRatesConfig={() => setActiveTab('config')}
+          />
+        )}
+
+        {/* TAB 6C: STRATEGIC PARTNERS & LOGO MANAGER */}
+        {activeTab === 'partners' && (
+          <AdminPartnersTab
+            onFeedback={(f) => setFeedback(f)}
+            onVisibilityChanged={(enabled) =>
+              setPlatformConfig((prev) => ({
+                ...prev,
+                show_partners_section: enabled ? 'true' : 'false',
+              }))
+            }
           />
         )}
 

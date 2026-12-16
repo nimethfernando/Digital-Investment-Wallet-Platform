@@ -97,7 +97,8 @@ app.use(['/uploads', '/api/v1/uploads', '/api/uploads'], async (req, res, next) 
       safeRelPath.startsWith('/branding/') ||
       safeRelPath.startsWith('/brochures/') ||
       safeRelPath.startsWith('/ai-covers/') ||
-      safeRelPath.startsWith('/venture-assets/');
+      safeRelPath.startsWith('/venture-assets/') ||
+      safeRelPath.startsWith('/partners/');
     const isUpiQrAsset = safeRelPath.startsWith('/upi-qr/');
 
     // Backward-compat: legacy startup logos/covers or blog cover images uploaded to /uploads/documents/

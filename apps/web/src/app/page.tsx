@@ -15,6 +15,7 @@ import {
   buildPlatformVariablesFromSettings,
 } from '../lib/blog-data';
 import { PersonaIndustryCarousel } from '../components/PersonaIndustryCarousel';
+import PartnersShowcaseSection from '../components/PartnersShowcaseSection';
 import {
   TrendingUp,
   ShieldCheck,
@@ -1026,6 +1027,9 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* DYNAMIC STRATEGIC PARTNERS & LOGOS SHOWCASE (ADMIN CONTROLLED) */}
+      <PartnersShowcaseSection variant="home" />
 
       {/* WHO IT'S FOR: WALLESTER-STYLE PERSONA & INDUSTRY CAROUSEL */}
       <PersonaIndustryCarousel />

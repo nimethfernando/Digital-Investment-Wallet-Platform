@@ -29,6 +29,7 @@ router.get('/media/banner/:slug', cms_controller_1.getBlogBannerMedia);
 router.get('/media/meme/:slug', cms_controller_1.getBlogMemeMedia);
 router.post('/inquiry', auth_1.optionalAuthenticateToken, cms_controller_1.submitInquiry);
 router.post('/newsletter', cms_controller_1.subscribeNewsletter);
+router.get('/partners', auth_1.optionalAuthenticateToken, cms_controller_1.getPublicPartners);
 router.get('/my-tickets', auth_1.authenticateToken, cms_controller_1.getMyInquiries);
 // Admin-only CMS & Auto-Publisher routes
 router.get('/admin/sections', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.getAllSections);
@@ -55,4 +56,13 @@ router.post('/admin/ai-config', auth_1.authenticateToken, auth_1.requireAdmin, c
 router.post('/admin/qa/suggest-questions', auth_1.authenticateToken, auth_1.requireAdmin, (req, res, next) => qaContent_controller_1.qaContentController.adminSuggestQuestions(req, res, next));
 router.post('/admin/qa/answer', auth_1.authenticateToken, auth_1.requireAdmin, (req, res, next) => qaContent_controller_1.qaContentController.adminAnswerQuestion(req, res, next));
 router.post('/admin/qa/generate-blog', auth_1.authenticateToken, auth_1.requireAdmin, (req, res, next) => qaContent_controller_1.qaContentController.adminGenerateBlogFromQa(req, res, next));
+router.get('/admin/partners', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.getAdminPartners);
+router.put('/admin/partners/visibility', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.updatePartnersVisibility);
+router.patch('/admin/partners/visibility', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.updatePartnersVisibility);
+router.put('/admin/partners/reorder', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.reorderAdminPartners);
+router.post('/admin/partners/bulk', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.createAdminPartnersBulk);
+router.post('/admin/partners', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.createAdminPartner);
+router.put('/admin/partners/:id', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.updateAdminPartner);
+router.patch('/admin/partners/:id', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.updateAdminPartner);
+router.delete('/admin/partners/:id', auth_1.authenticateToken, auth_1.requireAdmin, cms_controller_1.deleteAdminPartner);
 exports.default = router;

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../../lib/api';
+import PartnersShowcaseSection from '../../components/PartnersShowcaseSection';
 import {
   Building2,
   ShieldCheck,
@@ -118,6 +119,8 @@ export default function AboutPage() {
           </p>
         </div>
       </div>
+
+      <PartnersShowcaseSection variant="about" />
 
       {showLeadershipSection && (
       <div className="space-y-10">

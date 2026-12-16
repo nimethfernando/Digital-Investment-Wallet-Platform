@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { cmsService } from '../services/cms.service';
+import { partnersService } from '../services/partners.service';
 import { autoContentService, extractEditorialTopicAndBrief } from '../services/autoContent.service';
 import { prisma } from '../lib/prisma';
 import { InquiryType } from '@prisma/client';
@@ -528,5 +529,105 @@ export const runScheduledBlogJobNow = async (req: Request, res: Response, next: 
     res.json({ success: true, ...result, message: `Published scheduled post "${result.post?.title || ''}" immediately!` });
   } catch (err: any) {
     res.status(400).json({ success: false, message: err?.message || 'Failed to run scheduled job.' });
+  }
+};
+
+export const getPublicPartners = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const data = await partnersService.listPublicPartners();
+    res.json({ success: true, ...data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const getAdminPartners = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const data = await partnersService.listAdminPartners();
+    res.json({ success: true, ...data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const updatePartnersVisibility = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const raw = req.body?.enabled;
+    const enabled = raw === true || raw === 'true' || raw === 1 || raw === '1';
+    const saved = await partnersService.setSectionVisible(enabled);
+    res.json({
+      success: true,
+      enabled: saved,
+      message: saved
+        ? 'Partners section is now visible on the public website.'
+        : 'Partners section is now hidden from the public website.',
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const createAdminPartner = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const partner = await partnersService.createPartner(req.body || {});
+    res.status(201).json({
+      success: true,
+      partner,
+      message: `Added partner "${partner.name}" successfully.`,
+    });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err?.message || 'Failed to add partner.' });
+  }
+};
+
+export const createAdminPartnersBulk = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const items = Array.isArray(req.body?.partners) ? req.body.partners : [];
+    const created = await partnersService.createPartnersBulk(items);
+    res.status(201).json({
+      success: true,
+      partners: created,
+      count: created.length,
+      message: `Added ${created.length} partner${created.length === 1 ? '' : 's'} successfully.`,
+    });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err?.message || 'Failed to add partners in bulk.' });
+  }
+};
+
+export const updateAdminPartner = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = String(req.params.id || '');
+    const partner = await partnersService.updatePartner(id, req.body || {});
+    res.json({
+      success: true,
+      partner,
+      message: `Updated partner "${partner.name}".`,
+    });
+  } catch (err: any) {
+    const status = /not found/i.test(err?.message || '') ? 404 : 400;
+    res.status(status).json({ success: false, message: err?.message || 'Failed to update partner.' });
+  }
+};
+
+export const reorderAdminPartners = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const orderedIds = Array.isArray(req.body?.orderedIds) ? req.body.orderedIds : [];
+    const partners = await partnersService.reorderPartners(orderedIds);
+    res.json({ success: true, partners });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err?.message || 'Failed to reorder partners.' });
+  }
+};
+
+export const deleteAdminPartner = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const id = String(req.params.id || '');
+    await partnersService.deletePartner(id);
+    res.json({ success: true, message: 'Partner deleted.' });
+  } catch (err) {
+    next(err);
   }
 };

@@ -31,6 +31,14 @@ import {
   createScheduledBlogJob,
   cancelScheduledBlogJob,
   runScheduledBlogJobNow,
+  getPublicPartners,
+  getAdminPartners,
+  updatePartnersVisibility,
+  createAdminPartner,
+  createAdminPartnersBulk,
+  updateAdminPartner,
+  reorderAdminPartners,
+  deleteAdminPartner,
 } from '../controllers/cms.controller';
 import { qaContentController } from '../controllers/qaContent.controller';
 import { authenticateToken, optionalAuthenticateToken, requireAdmin } from '../middleware/auth';
@@ -60,6 +68,7 @@ router.get('/media/banner/:slug', getBlogBannerMedia);
 router.get('/media/meme/:slug', getBlogMemeMedia);
 router.post('/inquiry', optionalAuthenticateToken, submitInquiry);
 router.post('/newsletter', subscribeNewsletter);
+router.get('/partners', optionalAuthenticateToken, getPublicPartners);
 router.get('/my-tickets', authenticateToken, getMyInquiries);
 
 // Admin-only CMS & Auto-Publisher routes
@@ -93,5 +102,14 @@ router.post('/admin/qa/answer', authenticateToken, requireAdmin, (req, res, next
 router.post('/admin/qa/generate-blog', authenticateToken, requireAdmin, (req, res, next) =>
   qaContentController.adminGenerateBlogFromQa(req, res, next)
 );
+router.get('/admin/partners', authenticateToken, requireAdmin, getAdminPartners);
+router.put('/admin/partners/visibility', authenticateToken, requireAdmin, updatePartnersVisibility);
+router.patch('/admin/partners/visibility', authenticateToken, requireAdmin, updatePartnersVisibility);
+router.put('/admin/partners/reorder', authenticateToken, requireAdmin, reorderAdminPartners);
+router.post('/admin/partners/bulk', authenticateToken, requireAdmin, createAdminPartnersBulk);
+router.post('/admin/partners', authenticateToken, requireAdmin, createAdminPartner);
+router.put('/admin/partners/:id', authenticateToken, requireAdmin, updateAdminPartner);
+router.patch('/admin/partners/:id', authenticateToken, requireAdmin, updateAdminPartner);
+router.delete('/admin/partners/:id', authenticateToken, requireAdmin, deleteAdminPartner);
 
 export default router;

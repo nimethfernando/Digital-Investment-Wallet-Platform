@@ -32,6 +32,7 @@ exports.PUBLIC_PLATFORM_CONFIG_DEFAULTS = {
     remittance_min_amount_usd: '10.0',
     show_remittance_spread_controls: 'false',
     show_about_leadership_section: 'false',
+    show_partners_section: 'false',
     remittance_corridors_count: '7',
     remittance_countries_count: '110+',
     remittance_delivery_days: '2',
@@ -412,12 +413,14 @@ class CmsService {
             'favicon_url',
             'enabled_languages',
             'show_about_leadership_section',
+            'show_partners_section',
         ];
         const rows = await prisma_1.prisma.cmsSetting.findMany({
             where: { key: { in: guestAllowedKeys } },
         });
         const map = {
             show_about_leadership_section: 'false',
+            show_partners_section: 'false',
         };
         for (const r of rows) {
             map[r.key] = r.value;
@@ -434,6 +437,7 @@ class CmsService {
             'brochure_enabled',
             'enabled_languages',
             'show_about_leadership_section',
+            'show_partners_section',
         ]);
         const settings = await prisma_1.prisma.cmsSetting.findMany({
             where: { key: { in: Array.from(allowedAuthenticatedKeys) } },

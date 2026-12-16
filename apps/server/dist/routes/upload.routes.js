@@ -1,6 +1,10 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
+const fs_1 = __importDefault(require("fs"));
 const storage_service_1 = require("../services/storage.service");
 const auth_1 = require("../middleware/auth");
 const client_1 = require("@prisma/client");
@@ -131,6 +135,67 @@ router.post('/venture-asset', auth_1.authenticateToken, (0, auth_1.requireRole)(
             url,
             originalName: req.file.originalname,
             mimeType: req.file.mimetype,
+            sizeBytes: req.file.size,
+        });
+    }
+    catch (err) {
+        next(err);
+    }
+});
+router.post('/partner-logo', auth_1.authenticateToken, auth_1.requireAdmin, storage_service_1.upload.single('partner_logo'), async (req, res, next) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ success: false, message: 'No partner logo image uploaded' });
+        }
+        const mime = (req.file.mimetype || '').toLowerCase();
+        const allowedImageMime = new Set([
+            'image/png',
+            'image/jpeg',
+            'image/jpg',
+            'image/webp',
+            'image/svg+xml',
+            'image/avif',
+            'image/gif',
+            'image/x-icon',
+        ]);
+        const isSvg = mime === 'image/svg+xml' || /\.svg$/i.test(req.file.originalname || '');
+        if (mime && !allowedImageMime.has(mime) && !isSvg) {
+            try {
+                fs_1.default.unlinkSync(req.file.path);
+            }
+            catch { }
+            return res.status(400).json({
+                success: false,
+                message: 'Partner logo must be a PNG, JPG, WEBP, SVG, AVIF, or GIF image.',
+            });
+        }
+        if (isSvg) {
+            const svgContent = fs_1.default.readFileSync(req.file.path, 'utf8');
+            if (/<script\b|javascript:|on[a-z]+\s*=/i.test(svgContent)) {
+                try {
+                    fs_1.default.unlinkSync(req.file.path);
+                }
+                catch { }
+                return res.status(400).json({
+                    success: false,
+                    message: 'Uploaded SVG contains unsafe script content and was rejected.',
+                });
+            }
+        }
+        const url = (0, storage_service_1.getUploadPath)('partners', req.file.filename);
+        await (0, storage_service_1.persistUploadedAsset)({
+            urlPath: url,
+            filePath: req.file.path,
+            mimeType: isSvg ? 'image/svg+xml' : req.file.mimetype || 'image/png',
+            originalName: req.file.originalname,
+            sizeBytes: req.file.size,
+        });
+        res.json({
+            success: true,
+            message: 'Partner logo uploaded successfully',
+            url,
+            originalName: req.file.originalname,
+            mimeType: isSvg ? 'image/svg+xml' : req.file.mimetype,
             sizeBytes: req.file.size,
         });
     }
