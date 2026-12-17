@@ -168,16 +168,18 @@ jobs:
 
           node -e '
             const fs = require("fs");
+            const { execFileSync } = require("child_process");
             const scriptPath = process.argv[1];
+            const probePath = `${scriptPath}.probe`;
             const host = (process.env.FTP_SERVER || "").trim();
             const user = process.env.FTP_USERNAME || "";
             const pass = process.env.FTP_PASSWORD || "";
             const proto = (process.env.FTP_PROTOCOL || "ftps").toLowerCase();
             const port = (process.env.FTP_PORT || (proto === "sftp" ? "65002" : "21")).trim();
-            const targetDir = (process.env.TARGET_DIR || ".").trim() || ".";
+            let targetDir = (process.env.TARGET_DIR || ".").trim() || ".";
             const q = (v) => "\"" + String(v).replace(/\\/g, "\\\\").replace(/\"/g, "\\\"") + "\"";
 
-            const lines = [
+            const baseConnectLines = [
               "set cmd:fail-exit yes",
               "set net:max-retries 4",
               "set net:reconnect-interval-base 5",
@@ -186,23 +188,63 @@ jobs:
 
             let openUrl = "";
             if (proto === "sftp") {
-              lines.push("set sftp:auto-confirm yes");
+              baseConnectLines.push("set sftp:auto-confirm yes");
               openUrl = `sftp://${host}:${port}`;
             } else if (proto === "ftp") {
-              lines.push("set ftp:ssl-allow no");
-              lines.push("set ftp:passive-mode yes");
+              baseConnectLines.push("set ftp:ssl-allow no");
+              baseConnectLines.push("set ftp:passive-mode yes");
               openUrl = `ftp://${host}:${port}`;
             } else {
-              lines.push("set ftp:ssl-allow yes");
-              lines.push("set ftp:ssl-force yes");
-              lines.push("set ftp:ssl-protect-data yes");
-              lines.push("set ssl:verify-certificate no");
-              lines.push("set ftp:passive-mode yes");
+              baseConnectLines.push("set ftp:ssl-allow yes");
+              baseConnectLines.push("set ftp:ssl-force yes");
+              baseConnectLines.push("set ftp:ssl-protect-data yes");
+              baseConnectLines.push("set ssl:verify-certificate no");
+              baseConnectLines.push("set ftp:passive-mode yes");
               openUrl = `ftp://${host}:${port}`;
             }
 
-            lines.push(`open -u ${q(`${user},${pass}`)} ${q(openUrl)}`);
+            baseConnectLines.push(`open -u ${q(`${user},${pass}`)} ${q(openUrl)}`);
 
+            // If FTP_SERVER_DIR was set to public_html/, verify whether the FTP account already lands inside public_html
+            if (/^(?:\.?\/)?public_html$/i.test(targetDir)) {
+              const probeLines = [
+                ...baseConnectLines,
+                "cls -1a",
+                "bye",
+              ];
+              fs.writeFileSync(probePath, probeLines.join("\n") + "\n", { mode: 0o600 });
+              try {
+                const rawListing = execFileSync("lftp", ["-f", probePath], {
+                  encoding: "utf8",
+                  stdio: ["ignore", "pipe", "pipe"],
+                });
+                const entries = new Set(
+                  rawListing
+                    .split(/\r?\n/)
+                    .map((l) => l.trim().replace(/\/$/, ""))
+                    .filter(Boolean)
+                );
+                const hasWebRootMarker =
+                  entries.has("_next") ||
+                  entries.has("avora-emblem.png") ||
+                  entries.has("404.html") ||
+                  entries.has(".ftp-deploy-sync-state.json") ||
+                  (entries.has("index.html") && entries.has("robots.txt"));
+                const hasParentAccountDirs = entries.has("domains");
+                if (hasWebRootMarker && !hasParentAccountDirs) {
+                  console.log(
+                    "[deploy] FTP login folder already contains the live website root (_next / robots.txt / 404.html). Switching target directory to \".\" so files publish directly to the domain root instead of /public_html/."
+                  );
+                  targetDir = ".";
+                }
+              } catch (err) {
+                console.warn("[deploy] Root probe skipped; using configured target directory:", err?.message || err);
+              } finally {
+                try { fs.unlinkSync(probePath); } catch {}
+              }
+            }
+
+            const lines = [...baseConnectLines];
             if (targetDir !== ".") {
               lines.push("set cmd:fail-exit no");
               lines.push(`mkdir -p ${q(targetDir)}`);
@@ -214,6 +256,7 @@ jobs:
               `--exclude "^\\.well-known($|/)" ` +
               `--exclude "^cgi-bin($|/)" ` +
               `--exclude "^\\.git($|/)" ` +
+              `--exclude "^domains($|/)" ` +
               `--exclude "^\\.ftpquota$" ` +
               `--exclude "^error_log$" ` +
               `"apps/web/out" ${q(targetDir)}`
