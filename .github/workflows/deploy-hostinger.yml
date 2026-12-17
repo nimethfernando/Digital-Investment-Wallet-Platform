@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: deploy-hostinger-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
@@ -17,12 +17,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Install Frontend Dependencies
         run: npm --prefix apps/web install --no-audit --no-fund
@@ -128,70 +128,102 @@ jobs:
 
           RAW_DIR="${FTP_SERVER_DIR:-/}"
           case "$RAW_DIR" in
-            ""|"/")
-              FTP_DIR="./"
-              SFTP_DIR="."
-              ;;
-            "./")
-              FTP_DIR="./"
-              SFTP_DIR="."
+            ""|"/"|"./")
+              TARGET_DIR="."
               ;;
             *)
-              FTP_DIR="${RAW_DIR%/}/"
-              SFTP_DIR="${RAW_DIR%/}"
+              TARGET_DIR="${RAW_DIR%/}"
+              ;;
+          esac
+
+          case "$RAW_DIR" in
+            *public_html*)
+              echo "::warning::FTP_SERVER_DIR targets a public_html subfolder. If your Hostinger FTP user already starts inside public_html (e.g., domain.com/public_html/ exists), change FTP_SERVER_DIR to '/' in GitHub Secrets so deployments go to the live root."
               ;;
           esac
 
           echo "ready=true" >> "$GITHUB_OUTPUT"
           echo "protocol=$PROTO" >> "$GITHUB_OUTPUT"
           echo "port=$PORT" >> "$GITHUB_OUTPUT"
-          echo "ftp_dir=$FTP_DIR" >> "$GITHUB_OUTPUT"
-          echo "sftp_dir=$SFTP_DIR" >> "$GITHUB_OUTPUT"
+          echo "target_dir=$TARGET_DIR" >> "$GITHUB_OUTPUT"
 
-      - name: Deploy Static Bundle via FTPS / FTP
-        if: steps.check_secrets.outputs.ready == 'true' && steps.check_secrets.outputs.protocol != 'sftp'
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ${{ steps.check_secrets.outputs.protocol }}
-          port: ${{ steps.check_secrets.outputs.port }}
-          security: loose
-          local-dir: ./apps/web/out/
-          server-dir: ${{ steps.check_secrets.outputs.ftp_dir }}
-          exclude: |
-            .well-known/**
-            .well-known*
-            cgi-bin/**
-            cgi-bin*
-            .git*
-            .git/**
-
-      - name: Deploy Static Bundle via SFTP (Port 65002)
-        if: steps.check_secrets.outputs.ready == 'true' && steps.check_secrets.outputs.protocol == 'sftp'
+      - name: Deploy Static Bundle to Hostinger (lftp)
+        if: steps.check_secrets.outputs.ready == 'true'
         env:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_PROTOCOL: ${{ steps.check_secrets.outputs.protocol }}
           FTP_PORT: ${{ steps.check_secrets.outputs.port }}
-          SFTP_DIR: ${{ steps.check_secrets.outputs.sftp_dir }}
+          TARGET_DIR: ${{ steps.check_secrets.outputs.target_dir }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq lftp
-          lftp <<EOF
-          set cmd:fail-exit yes
-          set sftp:auto-confirm yes
-          set net:max-retries 3
-          set net:timeout 30
-          open -u "${FTP_USERNAME}","${FTP_PASSWORD}" "sftp://${FTP_SERVER}:${FTP_PORT}"
-          mirror --reverse --delete --verbose --parallel=2 \
-            --exclude '^\.well-known/' \
-            --exclude '^cgi-bin/' \
-            --exclude '^\.git' \
-            "apps/web/out" "${SFTP_DIR}"
-          bye
-          EOF
+          if ! command -v lftp >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq lftp
+          fi
+
+          LFTP_SCRIPT=$(mktemp)
+          chmod 600 "$LFTP_SCRIPT"
+          trap 'rm -f "$LFTP_SCRIPT"' EXIT
+
+          node -e '
+            const fs = require("fs");
+            const scriptPath = process.argv[1];
+            const host = (process.env.FTP_SERVER || "").trim();
+            const user = process.env.FTP_USERNAME || "";
+            const pass = process.env.FTP_PASSWORD || "";
+            const proto = (process.env.FTP_PROTOCOL || "ftps").toLowerCase();
+            const port = (process.env.FTP_PORT || (proto === "sftp" ? "65002" : "21")).trim();
+            const targetDir = (process.env.TARGET_DIR || ".").trim() || ".";
+            const q = (v) => "\"" + String(v).replace(/\\/g, "\\\\").replace(/\"/g, "\\\"") + "\"";
+
+            const lines = [
+              "set cmd:fail-exit yes",
+              "set net:max-retries 4",
+              "set net:reconnect-interval-base 5",
+              "set net:timeout 45",
+            ];
+
+            let openUrl = "";
+            if (proto === "sftp") {
+              lines.push("set sftp:auto-confirm yes");
+              openUrl = `sftp://${host}:${port}`;
+            } else if (proto === "ftp") {
+              lines.push("set ftp:ssl-allow no");
+              lines.push("set ftp:passive-mode yes");
+              openUrl = `ftp://${host}:${port}`;
+            } else {
+              lines.push("set ftp:ssl-allow yes");
+              lines.push("set ftp:ssl-force yes");
+              lines.push("set ftp:ssl-protect-data yes");
+              lines.push("set ssl:verify-certificate no");
+              lines.push("set ftp:passive-mode yes");
+              openUrl = `ftp://${host}:${port}`;
+            }
+
+            lines.push(`open -u ${q(`${user},${pass}`)} ${q(openUrl)}`);
+
+            if (targetDir !== ".") {
+              lines.push("set cmd:fail-exit no");
+              lines.push(`mkdir -p ${q(targetDir)}`);
+              lines.push("set cmd:fail-exit yes");
+            }
+
+            lines.push(
+              `mirror --reverse --delete --verbose=1 --parallel=3 --no-perms --no-umask ` +
+              `--exclude "^\\.well-known($|/)" ` +
+              `--exclude "^cgi-bin($|/)" ` +
+              `--exclude "^\\.git($|/)" ` +
+              `--exclude "^\\.ftpquota$" ` +
+              `--exclude "^error_log$" ` +
+              `"apps/web/out" ${q(targetDir)}`
+            );
+            lines.push("bye");
+
+            fs.writeFileSync(scriptPath, lines.join("\n") + "\n", { mode: 0o600 });
+          ' "$LFTP_SCRIPT"
+
+          lftp -f "$LFTP_SCRIPT"
 
       - name: Deployment Summary
         if: steps.check_secrets.outputs.ready == 'true'
@@ -200,6 +232,6 @@ jobs:
             echo "### Hostinger Static Frontend Deployed"
             echo ""
             echo "- Protocol: \`${{ steps.check_secrets.outputs.protocol }}\` (Port \`${{ steps.check_secrets.outputs.port }}\`)"
-            echo "- Target Directory: \`${{ steps.check_secrets.outputs.sftp_dir }}\`"
+            echo "- Target Directory: \`${{ steps.check_secrets.outputs.target_dir }}\`"
             echo "- Artifact Source: \`apps/web/out/\`"
           } >> "$GITHUB_STEP_SUMMARY"
